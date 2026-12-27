@@ -2,8 +2,9 @@
 //! roof, sides and belly go straight on in it. Its front corners are cut off at 45 degrees and its underside rises to the nose. It is made
 //! like the boxes of the wreck's engines: a thick dark rim round one band of windows, across the front, over the cut corners and back
 //! along both sides; behind its lip a bright reveal goes in to the glass, with a post on each corner of that; the wall under the windows
-//! is set back at the front, with the guns on it. It is Reloaded's own, to the design that the product owner chose for it (#982's square
-//! cockpit, "A5"); its pictures are the wreck's, laid on as the wreck's own engine boxes have them. What is inside is `super::rooms`.
+//! is set back at the front, with the housing of the guns on it (`super::turret`). It is Reloaded's own, to the design that the product owner
+//! chose for it (#982's square cockpit, "A5"); its pictures are the wreck's, laid on as the wreck's own engine boxes have them. What is
+//! inside is `super::rooms`.
 //!
 //! All of it is on the right side of the ship; the left side is its mirror image (`super::hull`). The ship's frame: x to the right, y up, z
 //! to the tail (the nose at -z), in metres.
@@ -12,8 +13,9 @@ use std::f32::consts::SQRT_2;
 
 use bevy::math::{Vec2, Vec3};
 
+use super::dress::{plated, wound, Dress, Plate};
 use super::front::{BELLY, HALF, JOINT, ROOF};
-use crate::ship_rooms::clip::{area, Vertex};
+use crate::ship_rooms::clip::Vertex;
 
 /// Where the rim's front edge is (z).
 const FRONT: f32 = -10.8;
@@ -70,59 +72,8 @@ pub fn post(k: usize, out: f32, y: f32) -> [Vec3; 3] {
     [c[k] + (c[k - 1] - c[k]).normalize() * POST.0, c[k], c[k] + (c[k + 1] - c[k]).normalize() * POST.0]
 }
 
-/// Which of the wreck's pictures a piece of the shell has.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Dress {
-    /// the hull's plates (`super::hull::PLATES`)
-    Plates,
-    /// the dark panels of its engine boxes' rims (texture h_ff111bc0)
-    Rim,
-    /// the bright lip and the recess behind it (texture h_0b80260e)
-    Reveal,
-}
-
-impl Dress {
-    /// The wreck's material with that picture.
-    pub fn material(self) -> u32 {
-        match self {
-            Dress::Plates => super::hull::PLATES,
-            Dress::Rim => 0xF090_362B,
-            Dress::Reveal => 0xF3D2_92F0,
-        }
-    }
-}
-
-/// How many times a metre the picture of the plates repeats on the wreck's engine boxes, measured on its side pod: on what stands upright
-/// up it and along it, as it lies there a quarter turned, and on what lies flat.
-const PLATE_SCALE: (Vec2, f32) = (Vec2::new(0.83, 0.53), 0.2);
-
-/// A corner at `at` of a plate that faces `n`, its picture as on the engine boxes.
-pub fn plated(at: Vec3, n: Vec3) -> Vertex {
-    /// What faces up or down more than this (the sine of how far) counts as flat: the edges cut off the front hull, at 45 degrees, don't.
-    const FLAT: f32 = 0.8;
-    let (upright, flat) = PLATE_SCALE;
-    // (level along the plate, toward the tail, or across the ship to the right)
-    let level = Vec3::new(-n.z, 0.0, n.x).normalize_or_zero();
-    let along = at.dot(level) * if level.z < -0.01 || level.z < 0.01 && level.x < 0.0 { -1.0 } else { 1.0 };
-    Vertex { at, normal: n, uv: if n.y.abs() > FLAT { Vec2::new(at.x, -at.z) * flat } else { Vec2::new(at.y, -along) * upright } }
-}
-
-/// These corners of a flat shape, each with what goes with it, wound so that it faces `toward` (a direction it leans to), the first one kept
-/// first; and the way it faces.
-pub fn wound<T>(mut corners: Vec<T>, at: impl Fn(&T) -> Vec3, toward: Vec3) -> (Vec<T>, Vec3) {
-    let n = area(&corners.iter().map(at).collect::<Vec<_>>()).normalize_or_zero();
-    if n.dot(toward) >= 0.0 {
-        return (corners, n);
-    }
-    corners[1..].reverse();
-    (corners, -n)
-}
-
-/// A flat piece of the shell.
-pub type Piece = (Dress, Vec<Vertex>);
-
 /// A piece in one of the pictures of the rim and what is in it: its corners with their places on that, and a direction it leans to.
-fn piece(dress: Dress, corners: [(Vec3, Vec2); 4], toward: Vec3) -> Piece {
+fn piece(dress: Dress, corners: [(Vec3, Vec2); 4], toward: Vec3) -> Plate {
     let (corners, n) = wound(corners.to_vec(), |c| c.0, toward);
     (dress, corners.into_iter().map(|(at, uv)| Vertex { at, normal: n, uv }).collect())
 }
@@ -132,7 +83,7 @@ pub const RIM_SCALE: f32 = 0.6;
 
 /// The rim (from EDGE to LIP) or the reveal (from LIP to GLASS), from the line `a` to the line `b`: the pieces over and under the windows, at
 /// the front, on the cut and at the side, and the one behind the side window.
-fn frame(a: &Line, b: &Line, dress: Dress) -> Vec<Piece> {
+fn frame(a: &Line, b: &Line, dress: Dress) -> Vec<Plate> {
     /// Where across its picture (u) the rim's outer edge is, and how much of the picture lies across a metre of it. On the wreck's rims, 0.72 m
     /// wide, 0.45 of the picture is across them; these are narrower.
     const RIM: (f32, f32) = (0.7, 0.75);
@@ -167,7 +118,7 @@ fn frame(a: &Line, b: &Line, dress: Dress) -> Vec<Piece> {
 }
 
 /// The posts' outer parts, in the rim's picture: from behind the lip to the glass, their ends 3 cm into the reveal over and under them.
-fn posts() -> Vec<Piece> {
+fn posts() -> Vec<Plate> {
     /// Where the two sides of a face of theirs are across the picture (u).
     const ACROSS: [f32; 2] = [0.8, 1.1];
     let [outer, glass, _] = POST.1;
@@ -190,14 +141,12 @@ fn posts() -> Vec<Piece> {
     all
 }
 
-/// Its plates: the roof, the wall under the windows with the rim's underside before it, the belly and the slope from that up to the nose, a block
-/// behind each pair of guns, and one over the nose leg, which stands under the slope.
+/// Its plates: the roof, the wall under the windows with the rim's underside before it, the belly and the slope from that up to the nose, and
+/// a block over the nose leg, which stands under the slope.
 fn plates() -> Vec<(Vec<Vec3>, Vec3)> {
     /// Where the underside begins to rise (z).
     const RISE: f32 = -7.3;
-    /// The block behind the guns: between which places across (x), its front (z), and between which heights (y) it is. It goes 3 cm into the wall.
-    const MOUNT: ((f32, f32), f32, (f32, f32)) = ((1.98, 2.86), -10.62, (-2.98, -2.02));
-    /// The one over the nose leg: half its width, its front and its rear (z), and between which heights (y) it is.
+    /// The block over the nose leg: half its width, its front and its rear (z), and between which heights (y) it is.
     const HOUSING: (f32, (f32, f32), (f32, f32)) = (0.38, (-9.75, -8.88), (-3.22, -2.52));
     let at = Vec3::new;
     let ((nose, foot), front) = (CHIN.high, CHIN.corners(0.0)[0].z);
@@ -213,25 +162,16 @@ fn plates() -> Vec<(Vec<Vec3>, Vec3)> {
         (vec![middle, corner, side, rise, rise.with_x(0.0)], Vec3::NEG_Y),
     ];
     out.extend(strips(edge, wall).into_iter().take(2).map(|s| (s.to_vec(), Vec3::NEG_Y)));
-    // (the blocks, by their corners seen from above; a side in the ship's middle is none)
-    let mut block = |plan: [(f32, f32); 4], (low, high): (f32, f32)| {
-        let [foot, top] = [low, high].map(|y| plan.map(|(x, z)| at(x, y, z)));
-        let middle = foot.iter().sum::<Vec3>() / 4.0;
-        for (i, j) in (0..4).map(|i| (i, (i + 1) % 4)).filter(|&(i, j)| foot[i].x + foot[j].x > 0.0) {
-            out.push((vec![foot[i], foot[j], top[j], top[i]], (foot[i] + foot[j]) / 2.0 - middle));
-        }
-        out.extend([(foot.to_vec(), Vec3::NEG_Y), (top.to_vec(), Vec3::Y)]);
-    };
-    let ((x0, x1), z, high) = MOUNT;
-    let into = |x: f32| x - (corner.x - corner.z) + 0.03;
-    block([(x0, z), (x1, z), (x1, into(x1)), (x0, into(x0))], high);
-    let (half, (z0, z1), high) = HOUSING;
-    block([(0.0, z0), (half, z0), (half, z1), (0.0, z1)], high);
+    // (the block's front, side, rear, underside and top)
+    let (half, (z0, z1), (low, high)) = HOUSING;
+    let [foot, top] = [low, high].map(|y| [at(0.0, y, z0), at(half, y, z0), at(half, y, z1), at(0.0, y, z1)]);
+    out.extend([Vec3::NEG_Z, Vec3::X, Vec3::Z].into_iter().enumerate().map(|(i, toward)| (vec![foot[i], foot[i + 1], top[i + 1], top[i]], toward)));
+    out.extend([(foot.to_vec(), Vec3::NEG_Y), (top.to_vec(), Vec3::Y)]);
     out
 }
 
 /// The whole shell on the right side but for its glass.
-pub fn shell() -> Vec<Piece> {
+pub fn shell() -> Vec<Plate> {
     let plate = |(corners, toward): (Vec<Vec3>, Vec3)| {
         let (corners, n) = wound(corners, |c| *c, toward);
         (Dress::Plates, corners.into_iter().map(|at| plated(at, n)).collect())

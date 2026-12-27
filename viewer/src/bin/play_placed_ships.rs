@@ -98,7 +98,7 @@ pub(super) fn plugin(app: &mut App) {
 }
 
 /// Takes the ships that were asked for this frame, and begins the kit of each kind that has none on this map yet, the menu's pick's too.
-fn receive(mut commands: Commands, mut orders: ResMut<Orders>, mut asks: ResMut<Asks>, kits: Query<&Kit>, game: Res<GameData>) {
+fn receive(mut commands: Commands, mut orders: ResMut<Orders>, mut asks: ResMut<Asks>, kits: Query<&Kit>, game: Res<GameData>, falls: Option<Res<ship_wreck::Falls>>) {
     if orders.place.is_empty() && orders.pick.is_none() && !asks.remake.iter().any(|r| ship_of(&r.thing).is_some()) {
         return;
     }
@@ -107,7 +107,7 @@ fn receive(mut commands: Commands, mut orders: ResMut<Orders>, mut asks: ResMut<
     for model in dock.asked.iter().map(|o| o.model).chain(orders.pick.map(|p| p.0)) {
         if !begun.contains(&model) {
             begun.push(model);
-            commands.spawn(Kit::begin(model, &game.0));
+            commands.spawn(Kit::begin(model, &game.0, falls.is_some()));
         }
     }
     if !dock.asked.is_empty() {
@@ -251,9 +251,10 @@ fn likeness(commands: &mut Commands, model: Model, stock: &Stock, looks: &mut As
         MeshMaterial3d(looks.add(StandardMaterial { base_color, alpha_mode: AlphaMode::Blend, emissive: GHOST_GLOW, emissive_texture: None, ..base }))
     };
     let root = commands.spawn((Transform::default(), Visibility::Hidden, Name::new(format!("ghost {}", model.name())))).id();
-    for (mesh, dress) in &stock.parts {
+    let still = stock.parts.iter().map(|part| (part, Transform::IDENTITY));
+    for ((mesh, dress), at) in still.chain(stock.pieces.iter().flat_map(|piece| piece.parts.iter().map(|part| (part, piece.at)))) {
         if let Dress::Shared(look) = dress {
-            commands.spawn((Mesh3d(mesh.clone()), see_through(look), NotShadowCaster, ChildOf(root)));
+            commands.spawn((Mesh3d(mesh.clone()), see_through(look), at, NotShadowCaster, ChildOf(root)));
         }
     }
     let ramp = stock.ramp.iter().map(|look| commands.spawn((see_through(look), NotShadowCaster, ChildOf(root))).id()).collect();

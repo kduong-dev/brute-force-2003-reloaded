@@ -987,11 +987,16 @@ under sdm_e10 and e10 and h_09515506 under e40 and e06.
   and before the ship is there that is the ground under it. A ship that stood on a piece of scenery waits for that first.
 * **In play** it's what its page says of a parked ship. Nothing of it moves with it: it doesn't fly yet, its ramp and its doors don't
   move, and the AI knows no way through it.
+* **A Phoenix's guns, rocket pods and engines** (#982) are on each one that is placed. The guns and the pods don't fire yet, and of its engines
+  nothing is seen while it's parked. What the hooks show of them goes by each ship: its flames, its light and its glow go where it is
+  put and go with it, and the dust that it had raised doesn't stay behind. The Atlas has no jets yet. `BF_TEST_SHIP_STATE`,
+  `BF_TEST_SHIP_TURRET` and `BF_TEST_SHIP_WRECK=<s>,<n>`, which brings down the `n`th that came and no other: [maps/phoenix.md](maps/phoenix.md),
+  "Test hooks".
 * **On a map without one** nothing of this runs but a look, each frame of an edit or test session, whether one was asked for, and no file
   is read for it.
 * `BF_TOOLS_LOG` prints each one made ("t 0.50: placed Phoenix as 1 at [0.00, -1.05, -30.00] turned 0 deg"), and each time one is stood
   the log has "Phoenix: parked at [0.00, 5.54, -30.00], turned 0 deg, leaning 0.0 deg; its feet -0.04 to 0.05 m over the ground, its ramp
-  down 26.9 deg; the arena's 10408 triangles".
+  down 26.9 deg; the arena's 13240 triangles".
 
 ## The selection (#187)
 
@@ -5403,16 +5408,25 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
   * **Move, turn, copy, paste, duplicate, delete, undo, redo** (`BF_TEST_PLACE="0.5,phoenix,0,-30,0;0.5,atlas,60,-30,180"
     BF_EDITOR_EDIT="1.5,select,placed:1;1.7,move,-20,10;2.7,turn,90;3.7,copy;3.9,paste,-60,-40;4.9,duplicate;5.9,delete;6.7,undo;7.5,select,placed:2;7.7,delete;8.5,undo;9.3,undo;10.0,redo;10.8,undo,20;11.8,redo,20"`,
     198 frames, seen from above): each ship is drawn where its line of the log has it. The arena's count of triangles goes up by a
-    ship's own with each one that comes (10,408 a Phoenix, 23,156 an Atlas) and down by as many with each that goes, stays as it is through
-    a move and a turn, and ends at the 31,224 of the three Phoenixes that are left after the last redo. By the mouse (`BF_EDITOR_DRAG`) the
-    ship goes with the pointer and stands anew once it is let go of.
+    ship's own with each one that comes (13,240 a Phoenix, 23,692 an Atlas, counted anew since the Phoenix has its guns) and down by as many
+    with each that goes, stays as it is through a move and a turn, and ends at the 39,720 of the three Phoenixes that are left after the last
+    redo. By the mouse (`BF_EDITOR_DRAG`) the ship goes with the pointer and stands anew once it is let go of.
+  * **The guns, the engines and the wreck of placed ships** (a map made with CREATE LEVEL, 200 m square, its ground a slope of 2 degrees, two
+    Phoenixes and an Atlas in its file). Parked, the guns turned (`BF_TEST_SHIP_TURRET=40,-25`): nothing of the jets is seen, and Tex's shots
+    from 11 m in front of the second one end on its guns. Hovering (`BF_TEST_SHIP_STATE=0.1,0,6`), in edit mode and in play: each Phoenix has
+    its flames and its dust under it, the Atlas none. One moved 45 m, one copied and pasted, one deleted, that undone and the pasting too
+    (`BF_EDITOR_EDIT="6.0,select,placed:1;6.3,moveto,-40,35;8.0,select,placed:2;8.2,copy;8.4,paste,0,45;10.0,select,placed:2;10.2,delete;12.0,undo;13.5,undo"`):
+    the jets are at once where each ship is, and nowhere else. All three deleted while they hover, then `BF_TEST_PLAY=6.0,start`: from the play's first frame
+    on no picture differs from those of the same map without a ship. `BF_TEST_SHIP_WRECK=6,1`: the wreck lies on the slope where the first one was, the
+    second goes on hovering as before. The ship of `BF_PHOENIX` beside the build of its own branch, parked with its guns turned, hovering and brought
+    down: the same but for 3 dots and for the dust, whose puffs come at other places.
   * **Nothing is left of one** (`BF_MAP=sdm_e40 BF_START=6 --edit`: a Phoenix put by the start and deleted, an Atlas on the same spot and
     deleted, then `BF_TEST_PLAY=6.0,start` with shots and a jump there): from the play's first frame on (88 of them) no picture differs from
     those of a run in which no ship was put there.
   * **Saved and loaded**: a map file with a Phoenix, an Atlas, three people and two things in their rooms and one far off, loaded in edit
     mode and in play and saved again: all eight to a centimetre where they were. The same on a made map whose ground is a plateau 6 m high
     there. With four ships in the file, two of each, then sdm_e34 and the file again in the same run (`BF_TEST_LEVEL=3.0,sdm_e34
-    BF_TEST_ON_MAP=2 BF_EDITOR_LOAD=3.0,four`): the same places and the same counts (67,128 triangles in the arena, 422 meshes, 322 level
+    BF_TEST_ON_MAP=2 BF_EDITOR_LOAD=3.0,four`): the same places and the same counts (67,128 triangles in the arena before the Phoenix had its guns, 422 meshes, 322 level
     materials), and between the maps no level material left.
   * **The ground**: 8 m raised under a Phoenix and more beside it, it leans 25 degrees; an Atlas moved to the hill's foot and beside it
     stands level; both undone. On ground too steep for them the panel says so before the click, the status bar after it and the
@@ -5459,7 +5473,7 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     first Atlas's takes 16.7 ms, 0.40 s after; the second one's 31.7. A deletion takes 12.6 ms, its undo 26.1, and a turned Phoenix 29.2 as
     it stands anew. Longer frames came in that run too with nothing going on, and in one without a ship. With twelve ships on the map, six
     of each kind, the middle frame is as long as with none (7.0 and 7.9 ms with the drawing, what else ran on the PC being the difference).
-  * `cargo test`: 383 library tests (6 more ignored) and 1,948 of bf_play's (4 more ignored) pass, for the lamps `a_ships_lamps_go_with_it` and
+  * `cargo test`: 396 library tests (6 more ignored) and 1,955 of bf_play's (4 more ignored) pass, for the lamps `a_ships_lamps_go_with_it` and
     `the_ships_lamps_light_a_body_beside_the_levels` among them. `cargo build --bins`: no errors or warnings.
 * **Map lighting** (#704, "Map lighting" above), captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1 BF_TOOLS_LOG=1`, the
   maps folder a scratch one, the slot-5 build), frames looked at. No footage: the game has no editor, so the

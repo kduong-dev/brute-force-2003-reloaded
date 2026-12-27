@@ -416,6 +416,13 @@ rooms are, what its hull's materials are called, its props' rows, its lamps. It 
    hull's underside ends beside it). For the AI `ramp::Ramp::of(solid, ground, ship, rooms)` knows it, `way` leads whoever is on the
    ground round it, `beside` says where on the ground those stand who follow somebody in the rooms over it, and `holds` which of a
    feeler's hits are the ramp.
+7. **Its engines**, if they are to show anything (`viewer/src/ship_rooms/jets.rs`, drawn by play_ship_jets.rs; the Phoenix's page,
+   [phoenix.md](phoenix.md), "Its engines", has the rules): a table `Jets` says where its lift jets and its main engines' flames are and how
+   large (`viewer/src/phoenix/jets.rs` is one), `Nozzle::shape` gives the faces of a lift jet's nozzle for the hull, and `Body::jets` hands
+   the table over with the ship. What they show follows from the component `Flight` on the entity that the ship's parts hang under (thrust,
+   speed, height), which is all that has to be written by whatever flies it. This ship has no table yet.
+8. **Its wreck**, if it has one (play_ship_wreck.rs): what is drawn of it, what it stops and how it is to lie go into `Built::wreck`, and what
+   is to move by itself, as the Phoenix's guns, into `Built::pieces` (play_ship_kit.rs).
 
 What to know before:
 

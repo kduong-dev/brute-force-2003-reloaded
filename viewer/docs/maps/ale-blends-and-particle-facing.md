@@ -40,6 +40,9 @@
     the vertex alpha's, which only a SRCALPHA source reads (ONE and SRCCOLOR quads don't fade).
     Drawn per particle in 32 steps: the quad mesh with that alpha in its vertex colours (bevy's
     StandardMaterial multiplies them in), so the materials stay shared per life step.
+    (A run of an effect can have factors of Reloaded's own on its quads' width, height and strength and on
+    its particles' speed, `ale_fx.rs` `Factors`: the flames of a ship's jets, #982, [phoenix.md](phoenix.md). Past a
+    strength of 1 there are quads for more steps, made only when asked for, `AleAssets::brighten`.)
   * **GeneralApp_MotionBlur** (fe7c2071): the quad's trailing edge (the corners behind the
     particle along its axis) drawn a game frame's move back (velocity x 1/30 s), a parallelogram,
     placed by its GlobalTransform after the transforms propagate (`place_quads`): by the data, a

@@ -1,8 +1,8 @@
 //! The outside of the Phoenix (#982, `super`): the wreck of e40 and e06 set level and made whole again, with the front hull and the
-//! cockpit it lacks (`super::front`, `super::cockpit`) and the troop ship's landing legs, nose guns and row of ports on it. Every shape of
-//! the game's is taken from the player's own files when the ship is built; what is here is what is done with it, to the design's numbers
-//! (#982's model, accepted by the product owner): how the wreck is turned, where it is cut, what is mirrored, where a piece goes, and
-//! between which places our own plates close what the wreck has open.
+//! cockpit it lacks (`super::front`, `super::cockpit`), the troop ship's landing legs and row of ports on it, the housing of its guns
+//! (`super::turret`), its rocket pods (`super::pods`) and the nozzles of its lift jets (`super::jets`). Every shape of the game's is taken from the player's own files when the ship is built; what is here is what is done
+//! with it, to the design's numbers (#982's model, accepted by the product owner): how the wreck is turned, where it is cut, what is
+//! mirrored, where a piece goes, and between which places our own plates close what the wreck has open.
 //!
 //! The wreck's mesh is 25 welded pieces, told apart by where they are, as the mesh names none:
 //!
@@ -14,10 +14,12 @@
 //!
 //! The ship's frame: x to the right, y up, z to the tail (the nose at -z), in metres.
 
-use bevy::math::{Mat3, Vec2, Vec3};
+use bevy::math::{Mat3, Quat, Vec2, Vec3};
+use bevy::transform::components::Transform;
 
-use super::cockpit::{self, plated, wound};
+use super::dress::{plated, wound, Dress, Plate};
 use super::front::{self, BACK};
+use super::{arm, braces, cockpit, jets, pods, turret};
 use crate::bf::character::Geoset;
 use crate::ship_rooms::clip::{area, fan, less_all, split, Cell, Half, Vertex};
 use crate::ship_rooms::{pieces, sheets, triangles, Sheet, Triangle};
@@ -36,7 +38,7 @@ const TAIL: f32 = 13.0;
 /// The wreck's material with the hull's plates on it (texture h_f2f22203), which our own faces have too.
 pub const PLATES: u32 = 0xF531_054D;
 /// How many times a metre the picture repeats on those that close the wreck's body: about as on that. (On the front hull and the cockpit it
-/// is finer, as on the engine boxes, `super::cockpit::plated`.)
+/// is finer, as on the engine boxes, `super::dress::plated`.)
 const PLATE_SCALE: f32 = 0.22;
 
 /// The side pods' fronts, which the wreck lacks: the intake of its right engine pod, the triangles of that before `z` INTAKE.0, made
@@ -70,8 +72,6 @@ const LEGS: [Part; 3] = [
     Part { boxes: &[(Vec3::new(-0.6, -1.0, -17.8), Vec3::new(0.0, 0.3, -16.5))], from: Vec3::new(0.19, -0.98, -17.0), to: Vec3::new(0.0, SOLES, -9.6), scale: Vec3::new(-1.0, 1.0, 1.0), both: false },
     Part { boxes: &[(Vec3::new(3.1, -1.0, -1.6), Vec3::new(7.6, 5.05, 1.2)), (Vec3::new(5.9, -1.0, -4.7), Vec3::new(7.6, 0.0, 3.8))], from: Vec3::new(4.0, -0.94, -0.4), to: Vec3::new(4.15, SOLES, 10.2), scale: Vec3::splat(0.82), both: true },
 ];
-/// Its twin guns, one mount on each side under the cockpit's windows, at the blocks there (`cockpit::shell`).
-const GUNS: Part = Part { boxes: &[(Vec3::new(1.2, 2.4, -24.8), Vec3::new(2.7, 4.1, -21.4))], from: Vec3::new(1.27, 2.49, -21.5), to: Vec3::new(1.93, -3.06, -10.15), scale: Vec3::new(0.72, 0.72, 0.8), both: true };
 /// The troop ship's material with the picture of two round ports on it (texture h_0340918c).
 pub(super) const PORTS: u32 = 0xE8AF_0E7A;
 /// Where a row of those is on the cockpit's side, under the rim: how far out (x), its lower and its upper edge (y), from where to where (z),
@@ -81,7 +81,7 @@ const PORTS_AT: (f32, (f32, f32), (f32, f32), f32) = (front::HALF + 0.01, (-2.75
 /// The outside as it is put together: what is drawn, by the game's material, and the windows' glass. All of it is one sheet thick and
 /// is to be drawn from both sides: the wreck is open where it broke, and our plates are seen from wherever they are.
 pub struct Hull {
-    /// the wreck's sheets, and behind them the troop ship's
+    /// the wreck's sheets, and behind them the troop ship's and the missile rack's
     pub sheets: Vec<Sheet>,
     /// where the troop ship's begin
     borrowed: usize,
@@ -95,6 +95,11 @@ fn level() -> Mat3 {
     Mat3::from_cols(right, up, right.cross(up)).transpose()
 }
 
+/// What puts the wreck's mesh where it is in the ship: `level`, its middle in the ship's.
+pub(super) fn set_level() -> Transform {
+    Transform::from_translation(Vec3::NEG_X * MIDDLE).with_rotation(Quat::from_mat3(&level()))
+}
+
 /// A place of the ship as it lies in the wreck's mesh, for the made-up wreck of the tests.
 #[cfg(test)]
 pub(super) fn laid_down(at: Vec3) -> Vec3 {
@@ -102,7 +107,7 @@ pub(super) fn laid_down(at: Vec3) -> Vec3 {
 }
 
 /// One welded piece of a mesh, and the box round it.
-struct Piece {
+pub(super) struct Piece {
     tris: Vec<Triangle>,
     lo: Vec3,
     hi: Vec3,
@@ -133,14 +138,36 @@ impl Piece {
     }
 
     /// Its corner nearest to `p`.
-    fn nearest(&self, p: Vec3) -> Vec3 {
-        self.tris.iter().flat_map(|t| t.corners).map(|c| c.at).min_by(|a, b| a.distance_squared(p).total_cmp(&b.distance_squared(p))).unwrap_or(p)
+    pub(super) fn nearest(&self, p: Vec3) -> Vec3 {
+        nearest(self.tris.iter().flat_map(|t| t.corners).map(|c| c.at), p)
+    }
+
+    /// The game's own face between these corners of it: the geoset it is on, and where each of them is on its picture. None where its
+    /// triangles don't reach them all.
+    pub(super) fn drawn<const N: usize>(&self, corners: [Vec3; N]) -> Option<(usize, [Vec2; N])> {
+        let number = |c: &Vertex| corners.iter().position(|p| p.distance(c.at) < 1.0 / WELD);
+        let (mut geoset, mut places) = (None, [None; N]);
+        for t in &self.tris {
+            let [Some(a), Some(b), Some(c)] = t.corners.each_ref().map(number) else { continue };
+            if a != b && b != c && c != a {
+                geoset.get_or_insert(t.geoset);
+                for (i, corner) in [a, b, c].into_iter().zip(t.corners) {
+                    places[i].get_or_insert(corner.uv);
+                }
+            }
+        }
+        geoset.filter(|_| places.iter().all(Option::is_some)).map(|g| (g, places.map(Option::unwrap_or_default)))
     }
 
     /// Whether all of it lies in the box.
     fn in_box(&self, (lo, hi): (Vec3, Vec3)) -> bool {
         self.lo.cmpge(lo).all() && self.hi.cmple(hi).all()
     }
+}
+
+/// The one of `places` nearest to `p`.
+fn nearest(places: impl Iterator<Item = Vec3>, p: Vec3) -> Vec3 {
+    places.min_by(|a, b| a.distance_squared(p).total_cmp(&b.distance_squared(p))).unwrap_or(p)
 }
 
 /// A triangle's mirror image on the other side of the ship, wound to face as it does.
@@ -167,10 +194,10 @@ fn between(a: &[Vec3], b: &[Vec3]) -> Vec<[Vec3; 3]> {
 }
 
 impl Hull {
-    /// The outside out of the wreck's mesh and the troop ship's hull's, cut where it passes through the ship's rooms (`rooms`: the space
-    /// they take up). An error says what a mesh lacks: it isn't the one it is taken for.
-    pub fn of(wreck: &[Geoset], troop_ship: &[Geoset], rooms: &[Cell]) -> Result<Hull, String> {
-        let mut out = Hull { sheets: [sheets(wreck), sheets(troop_ship)].concat(), borrowed: wreck.len(), glass: vec![] };
+    /// The outside out of the wreck's mesh, the troop ship's hull's and the missile rack's, cut where it passes through the ship's rooms
+    /// (`rooms`: the space they take up). An error says what a mesh lacks: it isn't the one it is taken for.
+    pub fn of(wreck: &[Geoset], troop_ship: &[Geoset], rack: &[Geoset], rooms: &[Cell]) -> Result<Hull, String> {
+        let mut out = Hull { sheets: [sheets(wreck), sheets(troop_ship), sheets(rack)].concat(), borrowed: wreck.len(), glass: vec![] };
         let plates = wreck.iter().position(|g| g.material == PLATES).ok_or("the wreck has no hull plates")?;
         // the wreck, level
         let level = level();
@@ -181,6 +208,8 @@ impl Hull {
         let neck = of("neck", &|p| p.lo.x < 0.0 && p.hi.x > 0.0 && p.hi.z < 5.0)?;
         let arm = of("arm", &|p| p.lo.x > 1.0 && p.hi.x < 7.0 && p.hi.z < 0.0)?;
         let pod = of("engine pod", &|p| p.lo.x > 1.0 && p.lo.z > TAIL - 1.0)?;
+        let side_pod = of("side pod", &|p| p.lo.x > 5.0 && p.lo.x < 8.0 && p.hi.x > 9.0)?;
+        let winglet = of("winglet", &|p| p.lo.x > 9.0 && p.hi.x > 12.0)?;
         for p in &found {
             for t in &p.tris {
                 if p.hi.z > TAIL {
@@ -191,7 +220,7 @@ impl Hull {
                 }
             }
         }
-        out.intake(pod);
+        let intake = out.intake(pod);
         // our own plates, between the wreck's own corners where they are to meet it
         let of = |p: &Piece, line: &[(f32, f32, f32)]| line.iter().map(|&c| p.nearest(Vec3::from(c))).collect::<Vec<_>>();
         let keel = between(&of(body, &[(3.3, -1.3, 0.8), (3.3, -2.2, 0.4), (2.4, -5.1, 4.4), (2.4, -5.2, 5.5), (1.7, -5.5, 6.8), (1.5, -5.5, 7.4)]),
@@ -200,11 +229,20 @@ impl Hull {
         let middle = |p: (f32, f32, f32), rest: Vec<Vec3>| [vec![Vec3::from(p)], rest].concat();
         let bulkhead = between(&middle((0.0, -0.72, 0.8), of(body, &[(2.6, -1.0, 0.8), (3.3, -1.3, 0.8)])), &middle((0.0, -1.25, 0.5), of(body, &[(1.0, -1.3, 0.5), (1.6, -1.8, 0.5)])));
         let wing = between(&of(neck, &[(1.24, -0.5, -0.2), (4.6, -1.4, -0.4), (4.5, -2.1, -0.4)]), &of(neck, &[(0.8, -1.0, 1.2), (2.1, -1.0, 1.2), (3.2, -1.7, 1.2), (4.3, -2.1, 0.9)]));
-        let under_the_arm = between(&of(arm, &[(2.2, -0.6, -0.7), (3.9, -1.4, -0.5), (3.9, -1.9, -0.7), (3.9, -1.9, -1.4), (6.1, 0.1, -2.2), (6.1, 0.3, -4.1)]),
-            &of(arm, &[(2.2, -0.6, -1.3), (3.9, -0.3, -2.2), (3.9, -0.3, -3.0), (6.1, 1.0, -4.1)]));
-        for t in [keel, slot, bulkhead, wing, under_the_arm].concat() {
+        for t in [keel, slot, bulkhead, wing].concat() {
             out.plate(plates, &t, rooms);
         }
+        // the side pods' arms, and what holds the other pieces together
+        let materials: Vec<u32> = wreck.iter().map(|g| g.material).collect();
+        out.add(&materials, arm::completed(arm, neck, &materials), rooms);
+        let four = |p: &Piece, line: [(f32, f32, f32); 4]| line.map(|c| p.nearest(Vec3::from(c)));
+        let meets = braces::Meets {
+            pod: four(side_pod, [(6.5, 1.6, -7.0), (10.0, 1.6, -7.0), (10.0, -0.8, -7.0), (6.4, -0.8, -7.0)]),
+            front: [(6.5, 1.6, -7.2), (10.0, 1.6, -7.2), (10.0, -0.8, -7.2), (6.4, -0.8, -7.2)].map(|c| nearest(intake.iter().copied(), Vec3::from(c))),
+            winglet: [four(winglet, [(10.5, 1.2, 0.5), (10.3, 1.3, -0.9), (10.3, 1.3, -4.5), (10.5, 1.2, -6.8)]), four(winglet, [(10.5, 0.9, 0.5), (10.3, 0.9, -0.9), (10.3, 0.9, -4.5), (10.5, 1.0, -6.8)])],
+            flank: [(3.3, -1.3, 0.8), (3.3, -2.2, 0.4), (3.0, -2.5, 0.8)].map(|c| body.nearest(Vec3::from(c))),
+        };
+        out.add(&materials, braces::braces(&meets), rooms);
         for shape in skirt() {
             out.plate(plates, &shape, rooms);
         }
@@ -213,7 +251,13 @@ impl Hull {
         }
         out.plate(plates, &BACK, rooms);
         out.front(plates, rooms);
-        out.cockpit(wreck, plates, rooms);
+        out.cockpit(&materials, rooms);
+        out.add(&materials, turret::housing(), rooms);
+        out.add(&materials, pods::pod(), rooms);
+        out.add(&materials, jets::nozzles(), rooms);
+        for (geoset, shape) in pods::rockets(rack) {
+            out.put(wreck.len() + troop_ship.len() + geoset, &shape, rooms, true);
+        }
         out.borrow(troop_ship, rooms)?;
         Ok(out)
     }
@@ -244,17 +288,29 @@ impl Hull {
         self.put(sheet, &shape.iter().map(|&at| laid(at, n)).collect::<Vec<_>>(), rooms, true);
     }
 
-    /// The side pods' fronts (`INTAKE`), out of the right engine pod.
-    fn intake(&mut self, pod: &Piece) {
+    /// Adds plates of our own in the wreck's pictures (its `materials`, the first of our sheets), with their mirror images, less what of them
+    /// lies in `rooms`. (A wreck without one of the pictures, as the tests' made-up one, has its hull plates there.)
+    fn add(&mut self, materials: &[u32], plates: Vec<Plate>, rooms: &[Cell]) {
+        let sheet = |dress: Dress| materials.iter().position(|&m| m == dress.material());
+        for (dress, corners) in plates {
+            self.put(sheet(dress).or(sheet(Dress::Plates)).unwrap_or(0), &corners, rooms, true);
+        }
+    }
+
+    /// The side pods' fronts (`INTAKE`), out of the right engine pod. Where the corners of the right one are.
+    fn intake(&mut self, pod: &Piece) -> Vec<Vec3> {
         let (end, size, deep, at) = INTAKE;
         let tris: Vec<&Triangle> = pod.tris.iter().filter(|t| t.corners.iter().all(|c| c.at.z < end)).collect();
         let corners = || tris.iter().flat_map(|t| t.corners).map(|c| c.at);
         let (lo, hi) = (corners().fold(Vec3::MAX, Vec3::min), corners().fold(Vec3::MIN, Vec3::max));
         let scale = Vec3::new(size.x / (hi.x - lo.x), size.y / (hi.y - lo.y), deep);
+        let mut placed = vec![];
         for t in tris {
             let moved = t.corners.map(|c| Vertex { at: at + (c.at - lo) * scale, normal: (c.normal / scale).normalize_or(Vec3::Y), uv: c.uv });
             self.put(t.geoset, &moved, &[], true);
+            placed.extend(moved.map(|c| c.at));
         }
+        placed
     }
 
     /// The front hull (`super::front`), with the opening for the ramp in it.
@@ -267,12 +323,8 @@ impl Hull {
     }
 
     /// The cockpit's shell (`super::cockpit`) in the wreck's pictures, and its glass.
-    fn cockpit(&mut self, wreck: &[Geoset], plates: usize, rooms: &[Cell]) {
-        for (dress, corners) in cockpit::shell() {
-            // (a wreck without one of the pictures, as the tests' made-up one, has its plates there)
-            let sheet = wreck.iter().position(|g| g.material == dress.material()).unwrap_or(plates);
-            self.put(sheet, &corners, rooms, true);
-        }
+    fn cockpit(&mut self, materials: &[u32], rooms: &[Cell]) {
+        self.add(materials, cockpit::shell(), rooms);
         for pane in cockpit::panes() {
             let n = area(&pane).normalize();
             for t in fan(&pane.map(|at| Vertex { at, normal: n, uv: Vec2::ZERO })) {
@@ -281,14 +333,13 @@ impl Hull {
         }
     }
 
-    /// The troop ship's landing legs, its guns and its row of ports, out of its hull's mesh. (The guns' rear ends come within a few centimetres
-    /// of the cockpit: what of them would be in `rooms` is cut away.)
+    /// The troop ship's landing legs and its row of ports, out of its hull's mesh.
     fn borrow(&mut self, geosets: &[Geoset], rooms: &[Cell]) -> Result<(), String> {
         let found = apart(geosets);
-        for (what, part) in LEGS.iter().map(|p| ("legs", p)).chain([("guns", &GUNS)]) {
+        for part in &LEGS {
             let wanted: Vec<&Piece> = found.iter().filter(|p| part.boxes.iter().any(|b| p.in_box(*b))).collect();
             if wanted.is_empty() {
-                return Err(format!("the troop ship has no {what}"));
+                return Err("the troop ship has no legs".into());
             }
             for t in wanted.iter().flat_map(|p| &p.tris) {
                 let mut corners = t.corners.map(|c| Vertex { at: part.to + (c.at - part.from) * part.scale, normal: (c.normal / part.scale).normalize_or(Vec3::Y), uv: c.uv });

@@ -744,6 +744,14 @@ impl Compiled {
         self.placed || self.beam || self.blast || self.spawned
     }
 
+    /// Where its first emitter is in the effect's own frame as the effect starts, and how it is turned: what a cone or a box throws goes along
+    /// this place's y. For whoever wants an effect to come out of a given place a given way, wherever its data has it (`engines`: 1.06 m off,
+    /// toward its -z; play_ship_jets.rs).
+    pub fn mouth(&self) -> Transform {
+        let [offset, turn, _] = self.pairs.first().map_or_else(Default::default, |pair| pair.emitter.transform(TRANSFORM, 0.0));
+        Transform::from_translation(offset.into()).with_rotation(euler(turn))
+    }
+
     /// Whether any of its nodes has a parameter with variants by the user parameter (items at
     /// several sparams, `varies_with_user`): s-lavalight's size is 0.49 m at 0 and 4.9 m at 1,
     /// its box 0.23 m and 11.5 m, its rate 2.7 and 14 a second.
@@ -808,13 +816,35 @@ impl Compiled {
     }
 }
 
+/// Factors on what an effect's data says of its cards (`AleEffect::factors`), each 1 for the data's own (`default`): one effect at sizes the
+/// game doesn't have it at. A particle keeps those it was born with. The game's `engines` is a jet 3 m wide, and small jets have it as their
+/// flame so (ship_rooms/jets.rs, #982); a beam's width has a factor of its own (`AleEffect::beam_width`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Factors {
+    /// how wide a card is, across the way it goes for one that lies along that (Scale x ScaleX)
+    pub wide: f32,
+    /// how long, or high, it is (Scale x ScaleY)
+    pub long: f32,
+    /// how fast it goes as it is born
+    pub fast: f32,
+    /// how strong its alpha is; over 1 only as far as there are quads for it (`AleAssets::brighten`)
+    pub strong: f32,
+}
+
+impl Default for Factors {
+    fn default() -> Self {
+        Factors { wide: 1.0, long: 1.0, fast: 1.0, strong: 1.0 }
+    }
+}
+
 /// The quads and the effects compiled so far (by name hash).
 #[derive(Resource)]
 pub struct AleAssets {
     /// the unit quad (x and y -0.5..0.5, facing +z), its vertices' colour white with the alpha of
     /// each step of the angle fade, k / FADE_STEPS for k = 0..=FADE_STEPS (see ANGLE_FADE_GONE):
     /// the particle materials take it in as bevy's vertex colours, so a faded quad is drawn by
-    /// its life step's material with the mesh of its fade (`quad` is the whole one)
+    /// its life step's material with the mesh of its fade (`quad` is the whole one). Past the whole one there are
+    /// some with more alpha than that where an effect is to be drawn stronger than its data says (`brighten`)
     quads: Vec<Handle<Mesh>>,
     /// the same standing on its middle-bottom (y 0..1): the game's shape 3 (see SHAPE)
     quads_base: Vec<Handle<Mesh>>,
@@ -866,6 +896,8 @@ pub struct AleEffect {
     /// the game frames its counted emitters have run (GAME_FRAME), or a beam's on the demo's
     /// count (stepped a game frame at a time since #287)
     ticks: u32,
+    /// factors on its cards' size, speed and strength; those of the moment a particle is born are that one's
+    pub factors: Factors,
     /// a factor on its beams' width (`beams`; 1 the data's): set by the effects the demo narrows by a
     /// fit of its own (`with_beam_width`: the Power Blade's ribbons, play_power_blade.rs RIBBON_WIDTH)
     pub beam_width: f32,
@@ -917,6 +949,8 @@ pub struct AleParticle {
     pair: usize,
     /// its effect's distance LOD when it was born (APP_LOD)
     lod: f32,
+    /// its effect's factors when it was born (that on the speed is in `vel`)
+    factors: Factors,
     age: f32,
     life: f32,
     vel: Vec3,
@@ -1277,15 +1311,25 @@ fn end_warm_up(mut commands: Commands, fixed: Option<Res<AleClock>>, mut quads: 
 
 impl AleAssets {
     pub fn new(meshes: &mut Assets<Mesh>) -> Self {
-        // (white, so a material's colour is its own, with the alpha of each fade step: see
-        // `quads`; a beam's ribbon carries its own vertex colours)
-        let faded = |base: f32, k: usize| {
-            let alpha = k as f32 / FADE_STEPS as f32;
-            Mesh::from(Rectangle::new(1.0, 1.0)).translated_by(Vec3::Y * base).with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![[1.0, 1.0, 1.0, alpha]; 4])
-        };
-        AleAssets { quads: (0..=FADE_STEPS).map(|k| meshes.add(faded(0.0, k))).collect(),
-                    quads_base: (0..=FADE_STEPS).map(|k| meshes.add(faded(0.5, k))).collect(),
+        AleAssets { quads: (0..=FADE_STEPS).map(|k| meshes.add(Self::faded(0.0, k))).collect(),
+                    quads_base: (0..=FADE_STEPS).map(|k| meshes.add(Self::faded(0.5, k))).collect(),
                     effects: HashMap::new(), textures: HashMap::new() }
+    }
+
+    /// The unit quad with its middle `base` over the origin, at fade step `k`: white, so a material's colour is its
+    /// own, with the alpha of that step (see `quads`; a beam's ribbon carries its own vertex colours).
+    fn faded(base: f32, k: usize) -> Mesh {
+        let alpha = k as f32 / FADE_STEPS as f32;
+        Mesh::from(Rectangle::new(1.0, 1.0)).translated_by(Vec3::Y * base).with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![[1.0, 1.0, 1.0, alpha]; 4])
+    }
+
+    /// Makes the quads for effects as much stronger than their data's alpha as `strong` (`Factors::strong`), if they aren't there yet. What
+    /// draws such an effect asks for them, so without one nothing is made.
+    pub fn brighten(&mut self, meshes: &mut Assets<Mesh>, strong: f32) {
+        for k in self.quads.len()..=(strong * FADE_STEPS as f32).ceil() as usize {
+            self.quads.push(meshes.add(Self::faded(0.0, k)));
+            self.quads_base.push(meshes.add(Self::faded(0.5, k)));
+        }
     }
 
     /// The whole quad (no fade).
@@ -1554,7 +1598,7 @@ impl AleEffect {
     pub fn new(fx: Arc<Compiled>, sp: f32, seed: u32) -> Self {
         let n = fx.pairs.len();
         AleEffect { fx, active: true, sp, once: false, placed: false, prev: None, strips: vec![None; n], t: 0.0, acc: vec![0.0; n], started: false, rng: seed | 1,
-                    hide_flat: false, lod_sphere: None, lod: 1.0, last: vec![0.0; n], ticks: 0, beam_width: 1.0, no_rings: false, carried: false,
+                    hide_flat: false, lod_sphere: None, lod: 1.0, last: vec![0.0; n], ticks: 0, factors: Factors::default(), beam_width: 1.0, no_rings: false, carried: false,
                     stays: false, root: None }
     }
 
@@ -1640,7 +1684,7 @@ impl AleEffect {
 
 /// A random number in [0, 1) from a xorshift state (the demo's: the game's own generator is the
 /// one LCG at 0x46cfdc that every system draws from).
-fn xorshift(rng: &mut u32) -> f32 {
+pub(crate) fn xorshift(rng: &mut u32) -> f32 {
     *rng ^= *rng << 13;
     *rng ^= *rng >> 17;
     *rng ^= *rng << 5;
@@ -1699,7 +1743,7 @@ fn under_world_node(e: &crate::bf::ale::Effect, index: u32) -> bool {
 
 /// GeneralApp_AngleFadeOut's share of a quad's alpha (see ANGLE_FADE_GONE) for the cosine between
 /// its plane's normal and the way to the eye (either side).
-fn angle_fade(cos: f32) -> f32 {
+pub(crate) fn angle_fade(cos: f32) -> f32 {
     ((cos.abs() - ANGLE_FADE_GONE) * ANGLE_FADE_SCALE).clamp(0.0, 1.0).powi(2)
 }
 
@@ -2142,7 +2186,7 @@ fn emit(mut commands: Commands, time: Res<Time>, fixed: Option<Res<AleClock>>, a
                     // fits a bolt's reach to the body it strikes so)
                     let offset = if compiled.recorded { Vec3::from(offset) * place.scale } else { Vec3::from(offset) };
                     let origin = at + rot * offset;
-                    let speed = em.curve(SPEED, sp, t).unwrap_or(0.0);
+                    let speed = em.curve(SPEED, sp, t).unwrap_or(0.0) * fx.factors.fast;
                     let c = |p: u32| em.curve(p, sp, t).unwrap_or(0.0);
                     let (local, dir) = match em.class {
                         CLASS_SPHERE if compiled.game_spawn() => {
@@ -2259,7 +2303,7 @@ fn emit(mut commands: Commands, time: Res<Time>, fixed: Option<Res<AleClock>>, a
                         println!("{} pair {i}: born at {spawn:.2}, {:.2} m above its effect at {:.2}, velocity {vel:.2}, life {life:.2} s",
                                  compiled.name, spawn.y - place.translation.y, place.translation);
                     }
-                    let particle = AleParticle { fx: compiled.clone(), pair: i, lod: fx.lod, age, life, vel, sp, born: b.born, step: usize::MAX, level: FADE_STEPS,
+                    let particle = AleParticle { fx: compiled.clone(), pair: i, lod: fx.lod, factors: fx.factors, age, life, vel, sp, born: b.born, step: usize::MAX, level: FADE_STEPS,
                                                  space, axis, side, pose: Affine3A::ZERO, owner, local, turn: place.rotation, source: owner.unwrap_or(fx_entity),
                                                  seq: seq.0, root, placed: budget, rng: (fx.rng ^ (seq.0 as u32).wrapping_mul(0x85EB_CA6B)) | 1, since: 0.0 };
                     let at = Transform::from_translation(spawn).with_scale(Vec3::splat(0.001));
@@ -2438,8 +2482,8 @@ fn animate(mut commands: Commands, time: Res<Time>, fixed: Option<Res<AleClock>>
         // a quad (a beam's particle has none: its ribbon draws it)
         let (Some(mut mat), Some(mut mesh), Some(assets)) = (mat, mesh, assets.as_deref()) else { continue };
         let size = app.floats(SIZE, p.sp, k).unwrap_or(1.0).max(0.0) * lod_scale;
-        let width = (size * app.floats(WIDTH, p.sp, k).unwrap_or(1.0)).max(0.001);
-        let height = (size * app.floats(ASPECT, p.sp, k).unwrap_or(1.0)).max(0.001);
+        let width = (size * app.floats(WIDTH, p.sp, k).unwrap_or(1.0)).max(0.001) * p.factors.wide;
+        let height = (size * app.floats(ASPECT, p.sp, k).unwrap_or(1.0)).max(0.001) * p.factors.long;
         // its axes by its facing type (see FACING), in the world: its particle space by the
         // particle transform at its age (facing 0), the camera (1), its axis and side (2, 3)
         let at = tr.translation;
@@ -2454,13 +2498,15 @@ fn animate(mut commands: Commands, time: Res<Time>, fixed: Option<Res<AleClock>>
             pose = blur_edge(pose, turn * p.axis, turn * p.vel * GAME_FRAME, pair.shape == 3);
         }
         // an AngleFadeOut quad's fade by the angle between its facing's normal and the way from
-        // it to the eye (see ANGLE_FADE_GONE), in FADE_STEPS; none left, it isn't drawn
+        // it to the eye (see ANGLE_FADE_GONE), in FADE_STEPS; none left, it isn't drawn. (Times
+        // its effect's own factor, `Factors::strong`, as far up as there are quads)
+        let whole = FADE_STEPS as f32 * p.factors.strong;
         let level = if pair.fade {
             let cos = axes.n.normalize_or_zero().dot((eye - at).normalize_or_zero());
-            (angle_fade(cos) * FADE_STEPS as f32).round() as usize
+            (angle_fade(cos) * whole).round() as usize
         } else {
-            FADE_STEPS
-        };
+            whole.round() as usize
+        }.min(assets.quads.len() - 1);
         p.pose = if level == 0 { Affine3A::ZERO } else { pose };
         if level == 0 {
             continue;

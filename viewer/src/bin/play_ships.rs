@@ -22,6 +22,10 @@
 //!  - **The characters' light** (`Ship::lamps`, play.rs `lamp_characters`): each ship's lamps, in a list of its own, light them beside the
 //!    level's, and alone where there is no level, on the flat test floor and the maps made in the editor. None of a ship's is among
 //!    `Level::lamps`: the scenery takes its light from those, a piece that the editor puts down too, and the editor's light tool copies them.
+//!  - **Their engines** (`Body::jets`): the flames, the glow and the dust of a ship's jets for what it is doing, none while it is parked
+//!    (play_ship_jets.rs, with a test hook that sets it: `BF_TEST_SHIP_STATE`).
+//!  - **Their wreck** (`Wreck`) takes a ship's place when it is brought down (play_ship_wreck.rs, which nothing but its test hook does yet:
+//!    `BF_TEST_SHIP_WRECK`).
 //!
 //! Test hooks: `BF_TROOP_SHIP` and `BF_PHOENIX` (`Berth`); `BF_TEST_SHIP_WALK` starts the player at a place in a ship and walks him through
 //! its rooms (`Walk`).
@@ -44,7 +48,7 @@ use bf_viewer::ship_rooms::{bounced, ceiling, over_a_floor, short_of, stand, Lam
 
 use super::editor::InArena;
 use super::editor_lighting::LightingUpdate;
-use super::ship_kit::{in_short, Body, Built, Dress, Kit, Model, Stage, Stock, Stores};
+use super::ship_kit::{in_short, Body, Built, Dress, Kit, Model, Stage, Stock, Stores, Wreck};
 use super::*;
 
 /// The way toward the weak light of a ship's rooms (`Indoor::key`), in the ship's frame: from the left over the nose. Reloaded's own.
@@ -200,7 +204,7 @@ fn park_as(object: u32, ship: Option<Parked>) {
 }
 
 /// The numbers of a hook's value, separated by commas; None if one of them isn't a number.
-fn numbers(v: &str) -> Option<Vec<f32>> {
+pub(super) fn numbers(v: &str) -> Option<Vec<f32>> {
     v.split(',').map(|x| x.trim().parse::<f32>().ok().filter(|f| f.is_finite())).collect()
 }
 
@@ -325,6 +329,8 @@ pub fn plugin(app: &mut App) {
     app.world_mut().resource_mut::<MainScheduleOrder>().insert_after(LightingUpdate, ShipsUpdate);
     app.add_systems(ShipsUpdate, (settle, follow_the_suns).chain().run_if(in_state(AppState::Playing).and(any_with_component::<Ship>)));
     placed_ships::plugin(app);
+    ship_jets::plugin(app);
+    ship_wreck::plugin(app);
     let hooks = [(Model::Atlas, troop_ship::HOOK), (Model::Phoenix, phoenix::HOOK)];
     let berths: Vec<_> = hooks.into_iter().filter_map(|(model, hook)| Berth::from_env(hook).map(|b| (model, b))).collect();
     if !berths.is_empty() {
@@ -342,7 +348,7 @@ pub fn plugin(app: &mut App) {
 /// Parks the hooks' ships as the map starts, once the map is up (`setup`), each kind built there and then.
 fn park(mut yard: Yard, berths: Res<Berths>) {
     for &(model, berth) in &berths.0 {
-        let (mut kit, on) = (Kit::begin(model, &yard.game.0), yard.commands.spawn_empty().id());
+        let (mut kit, on) = (Kit::begin(model, &yard.game.0, yard.falls.is_some()), yard.commands.spawn_empty().id());
         if let Some(built) = kit.built(true) {
             yard.unpack(on, &mut kit, built);
         }
@@ -450,7 +456,8 @@ impl Body {
             bare.set(bare.get() + 1);
             place.y
         });
-        let at = stand(place.xz(), yaw, &self.feet, self.sole, under);
+        let on_the_ground = stand(place.xz(), yaw, &self.feet, self.sole, under);
+        let at = on_the_ground.with_translation(on_the_ground.translation + Vec3::Y * self.hangs);
         let hanging = bare.get();
         let (least, most) = self.ramp.turns();
         let foot = |down: f32| at.transform_point(self.ramp.foot(down));
@@ -498,7 +505,7 @@ pub(super) enum Lying {
 #[derive(Component)]
 #[component(on_remove = cast_off)]
 pub(super) struct Ship {
-    model: Model,
+    pub(super) model: Model,
     /// its number in the arena
     object: u32,
     /// what its parts hang under, leaning with the ground: its entity itself, or one under that (`Lying`)
@@ -525,6 +532,19 @@ impl Ship {
         self.lamps = body.for_characters(&stand.at);
         self.halls = body.lamps.iter().map(|l| l.room).collect();
         (self.lies, self.terrain, self.seen, self.fault) = (lies, terrain.clone(), (lies, terrain, 0), stand.faults.first().cloned());
+    }
+
+    /// Where its `wreck` lies when it is brought down where it is now: turned as it is, on the ground that it stands on, its own floors
+    /// left out.
+    pub(super) fn felled<P>(&self, wreck: &Wreck<P>) -> Transform {
+        let (own, a) = ([self.object], world::arena());
+        match self.lies {
+            Lying::Berth(b) => (wreck.lies)(b.at, b.yaw, &|p| ground_but(p, &own)),
+            Lying::Root(at) => {
+                let place = at.translation;
+                (wreck.lies)(place.xz(), turned(&at), &|p| a.as_deref().and_then(|a| ground_round(a, place, &own, p)).unwrap_or(place.y))
+            }
+        }
     }
 }
 
@@ -602,6 +622,9 @@ pub(super) struct Yard<'w, 's> {
     liquids: ResMut<'w, Assets<LiquidMaterial>>,
     images: ResMut<'w, Assets<Image>>,
     buffers: ResMut<'w, Assets<ShaderStorageBuffer>>,
+    /// how high the test hook for the engines has the ships hang, and whether one is to bring them down
+    stage: Option<Res<'w, ship_jets::Stage>>,
+    falls: Option<Res<'w, ship_wreck::Falls>>,
     walk: Option<ResMut<'w, Walk>>,
     pub(super) player: ResMut<'w, Player>,
 }
@@ -609,13 +632,14 @@ pub(super) struct Yard<'w, 's> {
 impl Yard<'_, '_> {
     /// The kit on entity `on` with what was built for it: ready, its outside lit by the map's lights, or lost. The log says which.
     pub(super) fn unpack(&mut self, on: Entity, kit: &mut Kit, built: Result<Built, String>) {
-        let built = match built {
+        let mut built = match built {
             Ok(built) => built,
             Err(why) => {
                 eprintln!("{}: can't be built: {why}", kit.model.name());
                 return kit.stage = Stage::Lost(in_short(&why));
             }
         };
+        built.body.hangs = self.stage.as_ref().map_or(0.0, |s| s.height());
         built.said.iter().for_each(|line| println!("{line}"));
         // (the level's buffer, or the one that all of a made map's placed things have)
         let map = match (self.map.0.as_ref(), &self.level_lamps) {
@@ -637,6 +661,19 @@ impl Yard<'_, '_> {
         kit.stage = Stage::Ready(stock);
     }
 
+    /// Spawns what is drawn of `parts` under entity `on`: what is in one of the ship's rooms by that one's light buffer (`rooms`).
+    pub(super) fn draw(&mut self, parts: &[(Handle<Mesh>, Dress)], rooms: &[Handle<ShaderStorageBuffer>], on: Entity) {
+        for (mesh, dress) in parts {
+            let look = match dress {
+                Dress::Shared(look) => look.clone(),
+                Dress::Room(r, base) => {
+                    self.materials.add(LevelMaterial { base: base.clone(), extension: Lamps { lamps: rooms[*r].clone(), indoor: true, ..default() } })
+                }
+            };
+            self.commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(look), Transform::IDENTITY, NotShadowCaster, ChildOf(on)));
+        }
+    }
+
     /// Puts a new ship on the map as `stand` says: spawns what is drawn of it, its rooms lit by its own lamps, and moors it. Its entity.
     pub(super) fn launch(&mut self, model: Model, stock: &Stock, stand: &Stand, lies: Lying) -> Entity {
         let body = &stock.body;
@@ -652,14 +689,10 @@ impl Yard<'_, '_> {
                 (root, self.commands.spawn((under(&at, &stand.at), Visibility::default(), ChildOf(root))).id())
             }
         };
-        for (mesh, dress) in &stock.parts {
-            let look = match dress {
-                Dress::Shared(look) => look.clone(),
-                Dress::Room(r, base) => {
-                    self.materials.add(LevelMaterial { base: base.clone(), extension: Lamps { lamps: rooms[*r].clone(), indoor: true, ..default() } })
-                }
-            };
-            self.commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(look), Transform::IDENTITY, NotShadowCaster, ChildOf(frame)));
+        self.draw(&stock.parts, &rooms, frame);
+        for piece in &stock.pieces {
+            let own = self.commands.spawn((piece.at, Visibility::default(), Name::new(piece.name), ChildOf(frame))).id();
+            self.draw(&piece.parts, &rooms, own);
         }
         for (mesh, pass) in stock.screens.iter().flat_map(|(mesh, passes)| passes.iter().map(move |p| (mesh, p))) {
             self.commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(pass.clone()), Transform::IDENTITY, NotShadowCaster, ChildOf(frame)));
@@ -668,6 +701,10 @@ impl Yard<'_, '_> {
             self.commands.spawn((Mesh3d(self.meshes.add(mesh)), MeshMaterial3d(look.clone()), at, NotShadowCaster, ChildOf(frame))).id()
         }).collect();
         let (object, arena) = self.moor(model, body, stand, None);
+        if let Some(jets) = body.jets {
+            // (where its parts hang, so that they lean with it)
+            self.commands.entity(frame).insert(ship_jets::Engines::new(jets, object));
+        }
         let mut ship = Ship { model, object, frame, ramp, lamps: vec![], halls: vec![], lies, terrain: vec![], seen: (lies, vec![], 0), fault: None };
         ship.stands(body, stand, lies, &arena);
         self.commands.entity(root).insert((ship, Sunlit { rooms, suns, lifted: vec![], shade: Shade { glow: 0.0, taken: 1.0 }, daylight: Vec3::ZERO }));
@@ -1036,7 +1073,7 @@ mod tests {
     fn on_four_legs() -> Body {
         let feet = [(-4.0, -8.0), (4.0, -8.0), (-4.0, 8.0), (4.0, 8.0)].map(|(x, z)| Vec3::new(x, -2.0, z)).to_vec();
         Body { solid: vec![], blocker: vec![], ramp: Box::new(Plank), feet, sole: -2.0, lamps: vec![], rooms: 0,
-               indoor: Indoor { ambient: [0.0; 3], key: [0.0; 3], characters: 0.0 }, shade: None }
+               indoor: Indoor { ambient: [0.0; 3], key: [0.0; 3], characters: 0.0 }, shade: None, jets: None, hangs: 0.0 }
     }
 
     /// What is wrong with a place is said in words: nothing of level ground, whose height the ramp meets; and of the rest what it is, the
@@ -1049,6 +1086,9 @@ mod tests {
         let level = stand(&|_| Some(1.0));
         assert_eq!((level.said(), level.nowhere), (None, false));
         assert!((level.at.translation.y - 3.0).abs() < 1e-4 && (level.down - (2.0f32 / 6.0).asin()).abs() < 0.01, "{level:?}");
+        // the engines' hook has it hang over that place, with its ramp down as far as it goes
+        let up = Body { hangs: 6.0, ..on_four_legs() }.stand(Vec3::new(0.0, 1.0, 0.0), 0.0, |_| Some(1.0));
+        assert!((up.at.translation.y - 9.0).abs() < 1e-4 && up.at.rotation == level.at.rotation && up.down > level.down, "{up:?}");
         let slope = 10.0f32.to_radians().tan();
         let cases: [(&str, &dyn Fn(Vec2) -> Option<f32>); 6] = [
             ("too steep: it leans 10 degrees, 6 at most", &|p| Some(p.y * slope)),

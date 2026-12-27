@@ -2,7 +2,7 @@
 //! editor placed, bf_play's play_ships.rs, which stands anew on its legs wherever it comes to rest). What else the
 //! editor puts down is put in once and moved from there (`Arena::movable`): a copy of its triangles goes where it goes, and
 //! every query near it looks through that one by one. That is right for a crate, and for a ship while it is dragged. But a
-//! ship has up to 23,000 triangles, its ramp is turned to the ground under it, and people walk about in it. So where it comes to
+//! ship has up to 24,000 triangles, its ramp is turned to the ground under it, and people walk about in it. So where it comes to
 //! rest its collision goes into the cells as any piece's does, and what it had there goes out of the arena for good, not
 //! just out of the queries (`Arena::take_out`): a night of placing and undoing doesn't fill it.
 

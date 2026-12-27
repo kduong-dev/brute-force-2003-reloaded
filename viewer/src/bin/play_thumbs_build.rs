@@ -263,12 +263,13 @@ pub(super) fn bake_model(req: ModelRequest) -> Result<(Baked, Remap), String> {
 pub(super) fn bake_ship(model: ship_kit::Model, base: Game) -> Result<(Baked, Remap), String> {
     guarded(|| {
         let began = Instant::now();
-        let built = model.build(base, &crate::data_dir())?;
+        let built = model.build(base, &crate::data_dir(), false)?;
         let down = built.body.stand(Vec3::ZERO, 0.0, |_| Some(0.0)).down;
         let hull = built.parts.into_iter().filter(|p| matches!(p.look.light, Light::Map { .. })).map(|p| (p.mesh, p.look, Transform::IDENTITY));
         let ramp = built.ramp.into_iter().zip(built.body.ramp.drawn(down)).map(|(look, (mesh, at))| (mesh, look, at));
         let (mut stores, mut points, mut pieces, mut used) = (Stores::default(), vec![], vec![], HashSet::new());
-        for (mesh, mut look, at) in hull.chain(ramp) {
+        let own = built.pieces.into_iter().flat_map(|piece| piece.parts.into_iter().map(move |p| (p.mesh, p.look, piece.at)));
+        for (mesh, mut look, at) in hull.chain(ramp).chain(own) {
             if let Some(VertexAttributeValues::Float32x3(v)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) {
                 points.extend(v.iter().map(|q| at.transform_point(Vec3::from(*q))));
             }

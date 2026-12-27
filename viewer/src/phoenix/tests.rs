@@ -15,12 +15,12 @@ use super::*;
 use crate::arena::{Arena, Mover};
 use crate::bf::character::Game;
 use crate::ship_rooms::body::{HEIGHT, RADIUS, STEP_UP};
-use crate::ship_rooms::checks::{by_square, geoset, grenades_stay_in, leaning, leap, meet, plate, searched, side_by_side, step, stride, walk, ways, windows_are_glass, Jumps, Search, Site, EVERY, SOME,
+use crate::ship_rooms::checks::{by_square, eight_ways, geoset, grenades_stay_in, leaning, leap, meet, plate, searched, side_by_side, step, stride, walk, ways, windows_are_glass, Jumps, Search, Site, EVERY, SOME,
                                 SOME_ON_A_SLOPE, STRIDE};
 use crate::ship_rooms::clip::{area, fan};
 use crate::ship_rooms::furniture::{kinds, Furniture, Stock};
 use crate::ship_rooms::walls::{Look, Walls, OVERHANG};
-use crate::ship_rooms::MOST_LEAN;
+use crate::ship_rooms::{ceiling, MOST_LEAN};
 
 /// A ship to check: built, how far its ramp is let down on level ground (rad), and its furniture; and what it's called.
 struct Parked {
@@ -42,24 +42,46 @@ fn boxes(all: &[((f32, f32, f32), (f32, f32, f32))]) -> Vec<[Vec3; 3]> {
     out.faces.iter().flat_map(|f| fan(&f.points).collect::<Vec<_>>()).collect()
 }
 
-/// A made-up wreck, laid as the game's lies: a body over the hold, a neck on the front hull's roof, an arm at its right and an engine
-/// pod, each about where the game's is (numbers of this test's own).
-fn made_up_wreck() -> Vec<Geoset> {
-    let wreck = boxes(&[((-3.6, -2.4, 0.0), (3.6, 1.0, 12.5)), ((-1.3, -0.05, -5.2), (1.3, 1.1, 1.2)), ((3.2, -1.0, -4.0), (6.0, 0.0, -0.6)), ((2.0, -1.0, 13.0), (5.0, 2.0, 22.0))]);
+/// The pieces of the made-up wreck, by what the ship's builder calls them: a body over the hold, a neck on the front hull's roof, an engine
+/// pod, a side pod and the winglet beside that, a box each about where the game's is (numbers of this test's own).
+const MADE_UP: [(&str, ((f32, f32, f32), (f32, f32, f32))); 5] = [("body", ((-3.6, -2.4, 0.0), (3.6, 1.0, 12.5))), ("neck", ((-1.3, -0.05, -5.2), (1.3, 1.1, 1.2))), ("engine pod", ((2.0, -1.0, 13.0), (5.0, 2.0, 22.0))),
+    ("side pod", ((6.4, -0.8, -7.0), (10.0, 1.6, 1.0))), ("winglet", ((10.4, 0.9, -6.8), (12.8, 1.3, 0.5)))];
+
+/// The made-up wreck's arm: as much of one as the wreck has, with its corners just where `arm` looks for the game's.
+fn made_up_arm() -> Vec<[Vec3; 3]> {
+    let [bend, end] = [arm::BEND, arm::END].map(|(x, round)| round.map(|(y, z)| Vec3::new(x, y, z)));
+    let [r1, r2, r9] = arm::ROOT.map(Vec3::from);
+    let along = [0, 1, 2, 5, 6, 7, 8].map(|i| [bend[i], bend[(i + 1) % 9], end[(i + 1) % 9], end[i]]);
+    let strips = along.into_iter().chain([[r1, r2, bend[1], bend[0]], [r1, bend[0], bend[8], r9]]);
+    strips.flat_map(|[a, b, c, d]| [[a, b, c], [a, c, d]]).chain([[r9, bend[8], bend[7]]]).collect()
+}
+
+/// A made-up wreck, laid as the game's lies, but for its piece called `without`.
+fn made_up_wreck(without: &str) -> Vec<Geoset> {
+    let mut wreck = boxes(&MADE_UP.iter().filter(|p| p.0 != without).map(|p| p.1).collect::<Vec<_>>());
+    if without != "arm" {
+        wreck.extend(made_up_arm());
+    }
     vec![geoset(hull::PLATES, &wreck.iter().map(|t| t.map(hull::laid_down)).collect::<Vec<_>>())]
 }
 
-/// A made-up troop ship: what is taken from the game's for the legs and the guns, a box each, and something with the ports' material.
+/// A made-up troop ship: what is taken from the game's for the legs, a box each, and something with the ports' material.
 fn made_up_troop_ship() -> Vec<Geoset> {
-    let parts = boxes(&[((-0.3, -0.98, -17.6), (0.4, 2.6, -16.6)), ((-0.5, -0.98, -17.4), (-0.35, 0.2, -16.7)), ((3.4, -0.94, -1.0), (4.6, 5.0, 0.8)), ((6.0, -0.94, -4.5), (7.5, -0.2, 3.5)),
-                        ((1.3, 2.5, -24.5), (2.6, 4.0, -21.5))]);
+    let parts = boxes(&[((-0.3, -0.98, -17.6), (0.4, 2.6, -16.6)), ((-0.5, -0.98, -17.4), (-0.35, 0.2, -16.7)), ((3.4, -0.94, -1.0), (4.6, 5.0, 0.8)), ((6.0, -0.94, -4.5), (7.5, -0.2, 3.5))]);
     let ports = plate(&[Vec3::new(5.0, 4.0, -9.0), Vec3::new(5.0, 5.0, -9.0), Vec3::new(5.0, 5.0, -3.0)], Vec3::X);
     vec![geoset(1, &parts), geoset(hull::PORTS, &ports)]
 }
 
+/// A made-up missile rack: one box each for the body and the nozzle of the missile where the game's has its first.
+fn made_up_rack() -> Vec<Geoset> {
+    let (middle, _, nose) = pods::ONE;
+    let one = |half: f32, x: (f32, f32)| boxes(&[((x.0, middle.x - half, middle.y - half), (x.1, middle.x + half, middle.y + half))]);
+    vec![geoset(pods::MISSILE[0], &one(0.15, (-2.5, nose + 1.5))), geoset(pods::MISSILE[1], &one(0.1, (-2.55, -2.5)))]
+}
+
 /// The ship out of the made-up meshes.
 fn made_up() -> Parked {
-    let ship = Ship::build(&made_up_wreck(), &made_up_troop_ship()).expect("a ship of boxes");
+    let ship = Ship::build(&made_up_wreck(""), &made_up_troop_ship(), &made_up_rack()).expect("a ship of boxes");
     Parked { name: "made up", ship, down: on_level_ground(), furniture: Furniture::default() }
 }
 
@@ -76,9 +98,10 @@ fn data() -> Option<PathBuf> {
 /// The ship out of the game's own files, and one of each kind of prop in it; None without them.
 fn read() -> Option<(Stock, Ship)> {
     let dir = data()?;
-    let stock = Stock::read(&Game::load(&dir).expect("the game's data").scenery_base(), &dir, kinds(&props()), &[WRECK, TROOP_SHIP]);
-    assert_eq!(stock.missing().collect::<Vec<_>>(), [], "not found");
+    let stock = Stock::read(&Game::load(&dir).expect("the game's data").scenery_base(), &dir, kinds(&props()), &wants());
+    assert_eq!(stock.props.missing, [], "not found");
     let ship = Ship::read(&stock.props).expect("the ship's meshes");
+    assert_eq!(ship.lacks, [], "it goes without");
     Some((stock, ship))
 }
 
@@ -106,9 +129,9 @@ enum Seen {
 }
 
 impl Parked {
-    /// The ship as bf_play's play_phoenix.rs puts it on the map: its collision, its ramp's turned `down` and its furniture's, and its
-    /// blocker with theirs; leaning so, its frame turned about its origin. On level ground (None), or on ground that leans as it does
-    /// and is so high in its frame.
+    /// The ship as bf_play's play_phoenix.rs puts it on the map: its collision, its guns' at rest, its ramp's turned `down` and its
+    /// furniture's, and its blocker with the ramp's and the furniture's; leaning so, its frame turned about its origin. On level ground
+    /// (None), or on ground that leans as it does and is so high in its frame.
     fn on(&self, ground: Option<f32>, down: f32, lean: Quat) -> (Arena, u32) {
         let at = Mat4::from_quat(lean);
         let floor = match ground {
@@ -118,7 +141,8 @@ impl Parked {
                 Arena::flat(-30.0).with_piece(&field.into_iter().map(|t| (t, 0)).collect::<Vec<_>>(), at).0
             }
         };
-        let (a, object) = floor.with_piece(&[&self.ship.solid[..], &ramp::solid(down), &self.furniture.solid].concat(), at);
+        let guns = self.ship.turret.as_ref().map(|t| t.solid(0.0, 0.0)).unwrap_or_default();
+        let (a, object) = floor.with_piece(&[&self.ship.solid[..], &guns, &ramp::solid(down), &self.furniture.solid].concat(), at);
         (a.with_blocker(&[&self.ship.blocker[..], &ramp::walls(down), &self.furniture.blocker].concat(), at, object, None), object)
     }
 
@@ -222,13 +246,10 @@ fn the_ship_is_whole() {
         assert!(lo.x < -4.0 && hi.x > 4.0 && lo.z < -9.0 && hi.z > 7.0, "{name}: it stands from {lo:.1} to {hi:.1}");
         assert!((ramp::foot(down).y - GROUND).abs() < 0.05 && down < ramp::MOST - 0.05, "{name}: the ramp's foot at {:.2}", ramp::foot(down));
     }
-    let without = |part: usize| {
-        let mut wreck = made_up_wreck();
-        wreck[0].indices.drain(part * 36..(part + 1) * 36);
-        Ship::build(&wreck, &made_up_troop_ship()).err()
-    };
-    assert_eq!([0, 1, 2, 3].map(without), ["body", "neck", "arm", "engine pod"].map(|what| Some(format!("the wreck has no {what}"))));
-    assert_eq!(Ship::build(&made_up_wreck(), &[]).err().as_deref(), Some("the troop ship has no legs"));
+    for what in MADE_UP.map(|p| p.0).into_iter().chain(["arm"]) {
+        assert_eq!(Ship::build(&made_up_wreck(what), &made_up_troop_ship(), &made_up_rack()).err(), Some(format!("the wreck has no {what}")));
+    }
+    assert_eq!(Ship::build(&made_up_wreck(""), &[], &[]).err().as_deref(), Some("the troop ship has no legs"));
 }
 
 /// Nothing of the ship is open: from places in every room, whatever way one looks, the first thing met is a face of the rooms, a prop or a
@@ -346,18 +367,19 @@ fn the_furniture_stands_in_the_rooms() {
     }
 }
 
-/// Every archive a prop's row names has it, its mesh and its collision surface, and those of the two meshes the ship is made of have them, so
+/// Every archive a prop's row names has it, its mesh and its collision surface, and so do those of the pieces the ship itself is made of, so
 /// that a player whose first one can't be read has it from the next.
 #[test]
 fn every_archive_named_has_the_prop() {
     let Some(dir) = data() else { return };
     let base = Game::load(&dir).expect("the game's data").scenery_base();
-    for n in 0..4 {
+    for n in 0..5 {
         let from = |all: &'static [&'static str]| all.get(n..=n).unwrap_or(all);
         let named = kinds(&props()).into_iter().map(|k| crate::ship_rooms::furniture::Kind { from: from(k.from), ..k }).collect();
-        let stock = Stock::read(&base, &dir, named, &[WRECK, TROOP_SHIP].map(|w| crate::bf::props::Want { from: from(w.from), ..w }));
+        let ours: Vec<Want> = wants().into_iter().map(|w| Want { from: from(w.from), ..w }).collect();
+        let stock = Stock::read(&base, &dir, named, &ours);
         println!("the {n}. choices: {}", stock.props.summary());
-        assert_eq!(stock.missing().collect::<Vec<_>>(), [], "the {n}. choices");
+        assert_eq!(stock.props.missing, [], "the {n}. choices");
     }
 }
 
@@ -714,5 +736,167 @@ fn the_rooms_faces_are_flat() {
         let bent = f.points.iter().map(|p| n.dot(*p - middle).abs()).fold(0.0, f32::max);
         assert!(bent < 0.02, "a face is bent by {bent:.3} m: {:.2?}", f.points);
         assert!(n.dot(f.normal) > 0.99, "a face is wound the wrong way: {:.2?}", f.points);
+    }
+}
+
+/// The guns can turn and tilt as far as they go (`turret::TURN`, `turret::TILT`) without going through any of the ship, their own housing
+/// and the nose leg among that, and at rest they hang higher over the ground than the tallest is (the Seer Priest, 2.74 m): nobody walks
+/// into them.
+#[test]
+fn the_guns_turn_clear_of_the_ship() {
+    let Some((_, ship)) = read() else { return };
+    let guns = ship.turret.expect("the game's turret");
+    // (what of the ship is near them)
+    let hull: Vec<[Vec3; 3]> = ship.hull.iter().flat_map(|s| &s.tris).map(|t| t.map(|c| c.at)).filter(|t| t.iter().any(|c| c.z < -6.0 && c.x.abs() < 3.5)).collect();
+    let poses: Vec<(f32, f32)> = (-6..=6).flat_map(|k| [turret::TILT.0, -30.0, 0.0, turret::TILT.1].map(|tilt| (k as f32 / 6.0 * turret::TURN, tilt))).collect();
+    let through: Vec<String> = side_by_side(&poses, |(turn, tilt)| {
+        let moving = |piece: &turret::Piece| { let at = turret::placed(piece.joint, turn, tilt); piece.drawn.iter().flat_map(|s| &s.tris).map(move |t| t.map(|c| at.transform_point(c.at))).collect::<Vec<_>>() };
+        let guns: Vec<[Vec3; 3]> = guns.pieces.iter().filter(|p| p.joint != turret::Joint::Ring).flat_map(moving).collect();
+        // (an edge of one through a triangle of the other)
+        let crossed = |edges: &[[Vec3; 3]], tris: &[[Vec3; 3]]| edges.iter().flat_map(|t| (0..3).map(|i| (t[i], t[(i + 1) % 3]))).filter(|(a, b)| a != b)
+            .find_map(|(a, b)| tris.iter().find_map(|t| meet(t, a, (b - a).normalize())).filter(|m| m.0 < a.distance(b)).map(|m| a + (b - a).normalize() * m.0));
+        crossed(&guns, &hull).or(crossed(&hull, &guns)).map(|at| format!("turned {turn:.0}, tilted {tilt:.0}: at {at:.2}"))
+    }).into_iter().flatten().collect();
+    assert!(through.is_empty(), "the guns go through the ship:\n{}", through.join("\n"));
+    let lowest = guns.solid(0.0, 0.0).iter().flat_map(|(t, _)| *t).map(|c| c.y).fold(f32::MAX, f32::min);
+    println!("at rest they are {:.2} m over the ground", lowest - GROUND);
+    assert!(lowest - GROUND > 2.74, "at rest the guns are {:.2} m over the ground", lowest - GROUND);
+}
+
+/// What the wreck has open between its pieces is closed on the game's ship, and its side pods' arms go all the way: whoever looks at one of
+/// those places from outside meets what is there first, on the left as on the right.
+#[test]
+fn the_gaps_are_closed() {
+    let Some((_, ship)) = read() else { return };
+    let hull: Vec<[Vec3; 3]> = ship.hull.iter().flat_map(|s| &s.tris).map(|t| t.map(|c| c.at)).collect();
+    // (from where, which way, and where what is met is on that way: between which heights, how far aside or how far back)
+    let (down, up, back, out) = (Vec3::NEG_Y, Vec3::Y, Vec3::Z, Vec3::X);
+    let all: [(&str, (f32, f32, f32), Vec3, (f32, f32)); 17] = [
+        ("the arm's front", (5.0, -0.3, -8.0), back, (-3.7, -3.3)), ("the arm's top at the neck", (3.3, 3.0, -2.6), down, (-0.6, -0.3)), ("the arm's rear at the neck", (3.4, 3.0, -0.44), down, (-1.25, -0.95)),
+        ("the winglet's joint", (10.2, 3.0, 0.3), down, (0.6, 1.5)), ("the winglet's joint", (10.2, 3.0, -0.2), down, (0.6, 1.5)), ("the winglet's joint", (10.2, 3.0, -0.6), down, (0.6, 1.5)),
+        ("the winglet's joint", (10.2, 3.0, -4.8), down, (0.6, 1.5)), ("the winglet's joint", (10.2, 3.0, -5.5), down, (0.6, 1.5)), ("the winglet's joint", (10.2, 3.0, -6.5), down, (0.6, 1.5)),
+        ("the beam between the engines", (0.88, 4.0, 13.5), down, (1.3, 1.5)), ("the one behind it", (0.68, 4.0, 18.65), down, (1.38, 1.58)), ("the engines' mount", (2.5, -0.4, 11.5), back, (12.36, 12.56)),
+        ("the armour over the slit in the body", (4.3, 3.0, 7.5), down, (-0.7, -0.4)), ("the collar on the side pod's front", (8.0, 3.0, -7.12), down, (1.48, 1.68)), ("its side", (6.0, 0.5, -7.12), out, (6.36, 6.56)),
+        ("the notch beside the hold", (2.8, -5.0, 0.3), up, (-2.3, -2.0)), ("the same farther out", (3.1, -5.0, 0.2), up, (-2.4, -2.1)),
+    ];
+    let mut wrong = vec![];
+    for (side, (what, from, way, (lo, hi))) in [1.0, -1.0].into_iter().flat_map(|side| all.map(|a| (side, a))) {
+        let mirror = Vec3::new(side, 1.0, 1.0);
+        let (from, way) = (Vec3::from(from) * mirror, way * mirror);
+        let far = hull.iter().filter_map(|t| meet(t, from, way)).map(|m| m.0).fold(f32::MAX, f32::min);
+        let met = (from + way * far) * mirror;
+        let on = met.dot((way * mirror).abs());
+        if !(lo..hi).contains(&on) {
+            wrong.push(format!("{what}, side {side}: from {from:.2} the first thing met is at {met:.2}, not between {lo:.2} and {hi:.2} on that way"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A pod of four rockets hangs under each side pod's arm: the nose of a rocket is in every tube, and the pylon ends in the arm (the game's,
+/// that is: the made-up one's underside is not all there).
+#[test]
+fn the_rocket_pods_hang_from_the_arms() {
+    let pylon = pods::pod().iter().flat_map(|(_, corners)| corners).map(|c| c.at).fold(vec![], |mut top: Vec<Vec3>, at| {
+        let highest = top.first().map_or(f32::MIN, |p| p.y);
+        if at.y > highest + 0.3 {
+            top.clear();
+        }
+        if at.y > highest - 0.3 && !top.contains(&at) {
+            top.push(at);
+        }
+        top
+    });
+    assert_eq!(pylon.len(), 4, "the pylon's head: {pylon:.2?}");
+    for Parked { name, ship, .. } in ships() {
+        let hull: Vec<[Vec3; 3]> = ship.hull.iter().flat_map(|s| &s.tris).map(|t| t.map(|c| c.at)).collect();
+        let met = |from: Vec3, way: Vec3| hull.iter().filter_map(|t| meet(t, from, way)).map(|m| m.0).fold(f32::MAX, f32::min);
+        for side in [1.0, -1.0] {
+            let there = |p: Vec3| p * Vec3::new(side, 1.0, 1.0);
+            for head in &pylon {
+                // (a little inside its sides, so as not to go along them)
+                let head = there(head.lerp(pylon.iter().sum::<Vec3>() / 4.0, 0.2));
+                let deep = met(head, Vec3::NEG_Y);
+                assert!(deep < 0.1 || name == "made up", "at {head:.2} the pylon's head is {deep:.2} m over the arm's underside");
+            }
+            for tube in pods::tubes() {
+                let nose = met(there(tube.extend(-8.0)), Vec3::Z) - 8.0;
+                assert!((-5.6..pods::LONG[0]).contains(&nose), "{name}: a look into the tube at {tube:.2} meets something at z {nose:.2}, before the pod's mouth at {}", pods::LONG[0]);
+            }
+        }
+    }
+}
+
+/// Every lift jet's collar goes up into the hull all round, so that nobody looks in over it, and nothing of the ship is under its mouth: it blows
+/// past the legs and the pods.
+#[test]
+fn the_nozzles_go_into_the_hull() {
+    let Some((_, ship)) = read() else { return };
+    let hull: Vec<[Vec3; 3]> = ship.hull.iter().flat_map(|s| &s.tris).map(|t| t.map(|c| c.at)).collect();
+    let met = |from: Vec3, way: Vec3| hull.iter().filter_map(|t| meet(t, from, way)).map(|m| m.0).fold(f32::MAX, f32::min);
+    for n in jets::JETS.nozzles() {
+        for way in eight_ways() {
+            // (2 cm beside the collar, whose wall is 10 cm thick)
+            let beside = n.at + (way * (n.radius + 0.12)).extend(-0.5).xzy();
+            let under = beside.y + met(beside, Vec3::Y);
+            assert!(under < n.top, "{n:?}: at {beside:.2} the hull is {under:.2} high, no lower than the collar's top");
+            let rim = n.at + (way * n.radius).extend(-0.02).xzy();
+            assert_eq!(met(rim, Vec3::NEG_Y), f32::MAX, "{n:?}: under {rim:.2} it blows on the ship");
+        }
+    }
+}
+
+/// People walk under the ship and round it as over open ground, straight on and with nothing lower over them than the tallest is high (the Seer
+/// Priest, 2.74 m): under its guns, its side pods with their rockets and jets, its engines, and on both sides of its legs.
+#[test]
+fn people_walk_under_and_round_the_ship() {
+    let ways = [("under the guns", (-14.0, -11.2), (14.0, -11.2)), ("behind the nose leg", (-14.0, -8.0), (14.0, -8.0)), ("under a side pod", (8.45, -14.0), (8.45, 5.0)),
+                ("under its rockets", (5.4, -14.0), (5.4, 5.0)), ("under the engines", (-14.0, 17.0), (14.0, 17.0)), ("before the nose", (-14.0, -14.0), (14.0, -14.0)),
+                ("beside it", (13.6, -14.0), (13.6, 25.0)), ("behind the ramp", (0.0, 25.0), (0.0, 3.0))];
+    for parked in ships() {
+        let (a, ship) = parked.on(None, parked.down, Quat::IDENTITY);
+        for (side, (what, from, to)) in [1.0, -1.0].into_iter().flat_map(|side| ways.map(|w| (side, w))) {
+            let [from, to] = [from, to].map(|(x, z)| Vec2::new(side * x, z));
+            let (mut at, along) = (from.extend(GROUND).xzy(), (to - from).normalize());
+            while at.xz().distance(to) > STRIDE {
+                let was = at;
+                at = step(&a, at, to).unwrap_or_else(|e| panic!("{}: {what}: at {was:.2}: {e}", parked.name));
+                assert!((at.xz() - was.xz()).dot(along) > 0.9 * STRIDE && (at.xz() - from).perp_dot(along).abs() < 0.01, "{}: {what}: he is held at {was:.2}", parked.name);
+                let low = ceiling(&a, ship, at.xz(), at.xz(), RADIUS, GROUND + 1.0, 1.74);
+                assert_eq!(low, None, "{}: {what}: at {at:.2} the ship is that low over him", parked.name);
+            }
+        }
+    }
+}
+
+/// Brought down, the ship is the game's wreck and nothing else, lying as the levels' do however the ground leans: over the ship's place, its nose in
+/// the ground the way that the ship's pointed, its right side lower than its left, its tail up in the air. What it stops is where it is drawn.
+#[test]
+fn the_wreck_lies_with_its_nose_in_the_ground() {
+    let Some(dir) = data() else { return };
+    let props = Props::read(&Game::load(&dir).expect("the game's data").scenery_base(), &dir, &[WRECK, wreck::SURFACE]);
+    let wreck = wreck::Wreck::read(&props).expect("the wreck");
+    let Thing::Mesh(mesh) = WRECK.thing else { panic!("the wreck is no mesh") };
+    let tris = props.meshes[&mesh].iter().map(|g| g.indices.len() / 3).sum::<usize>();
+    assert_eq!(wreck.drawn.iter().map(|s| s.tris.len()).sum::<usize>(), tris, "triangles");
+    let drawn: Vec<Vec3> = wreck.drawn.iter().flat_map(|s| &s.tris).flatten().map(|c| c.at).collect();
+    let round = |all: &[Vec3]| (all.iter().copied().fold(Vec3::MAX, Vec3::min), all.iter().copied().fold(Vec3::MIN, Vec3::max));
+    let (seen, stops) = (round(&drawn), round(&wreck.solid.iter().flat_map(|t| t.0).collect::<Vec<_>>()));
+    // (its surface goes some way deeper into the ground)
+    assert!(seen.0.max(stops.0).abs_diff_eq(seen.0, 0.6) && seen.1.abs_diff_eq(stops.1, 0.6), "drawn from {:.2} to {:.2}, solid from {:.2} to {:.2}", seen.0, seen.1, stops.0, stops.1);
+    for (yaw, slope) in [0.0f32, 1.0, -2.5].into_iter().flat_map(|yaw| [Vec2::ZERO, Vec2::new(0.2, 0.0), Vec2::new(-0.1, 0.15)].map(|s| (yaw, s))) {
+        let (place, case) = (Vec2::new(30.0, -20.0), format!("turned {yaw}, on ground that rises by {slope}"));
+        let ground = |p: Vec2| 12.0 + slope.dot(p - place);
+        let at = wreck::lies(place, yaw, ground);
+        let there = |p: Vec3| at.transform_point(hull::laid_down(p));
+        let over = |p: Vec3| p.y - ground(p.xz());
+        assert!(there(Vec3::ZERO).xz().distance(place) < 0.5, "{case}: it lies over {:.2}", there(Vec3::ZERO));
+        let (nose, tail) = (there(Vec3::new(0.0, 0.0, -10.0)), there(Vec3::new(0.0, 0.0, 21.0)));
+        assert!(over(nose) < -3.0 && over(tail) > 7.0, "{case}: its nose is {:.2} m over the ground, its tail {:.2}", over(nose), over(tail));
+        let (way, was) = ((nose - tail).xz().normalize(), (Quat::from_rotation_y(yaw) * Vec3::NEG_Z).xz());
+        assert!(way.dot(was) > 0.99, "{case}: its nose points toward {way:.2}, the ship's did toward {was:.2}");
+        assert!(over(there(Vec3::X * 5.0)) < over(there(Vec3::NEG_X * 5.0)) - 1.0, "{case}: it isn't on its right side");
+        let under = drawn.iter().filter(|p| over(at.transform_point(**p)) < 0.0).count() as f32 / drawn.len() as f32;
+        assert!((0.2..0.45).contains(&under), "{case}: {:.0} of 100 corners are in the ground", under * 100.0);
     }
 }

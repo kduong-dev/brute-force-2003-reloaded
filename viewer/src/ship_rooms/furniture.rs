@@ -111,10 +111,11 @@ impl Stock {
         Stock { props: Props::read(base, dir, &wants), kinds }
     }
 
-    /// What none of the archives gave, by the name of the prop the ship goes without, with why.
+    /// What none of the archives gave of the props, by the name of the one the ship goes without, with why. (Of what else was read the ship
+    /// itself says what it lacks.)
     pub fn missing(&self) -> impl Iterator<Item = (&'static str, &str)> {
-        let name = |thing: Thing| self.kinds.iter().find(|k| k.things().any(|t| t == thing)).map_or("prop", |k| k.name);
-        self.props.missing.iter().map(move |(thing, why)| (name(*thing), why.as_str()))
+        let name = |thing: Thing| self.kinds.iter().find(|k| k.things().any(|t| t == thing)).map(|k| k.name);
+        self.props.missing.iter().filter_map(move |(thing, why)| Some((name(*thing)?, why.as_str())))
     }
 
     /// Puts `props` down in a ship whose own triangles are `ship`, those that stop everything and those that hold people (what stands
