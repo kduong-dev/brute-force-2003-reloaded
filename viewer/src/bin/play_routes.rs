@@ -160,6 +160,26 @@ const WALK_TRIES: usize = 6;
 /// The reach (m, across) of the floors whose points a character on a made map may take for its own's (#720,
 /// `walkable_point`): over a block's side (4 m) every way. Reloaded's own.
 const MADE_AFOOT: f32 = 6.0;
+/// How far (m, across) from a place off a made map's graph the last point of a Move To there may be (#720, `off_graph`), and how far off
+/// it whoever goes to it straight away (`straight_to`): a straight way of 40 m takes the exact test 0.8 ms. Reloaded's own.
+const LAST_LEG: f32 = 40.0;
+/// How soon (s) the straight way to such a place is looked at again (#720, `direct`), and how far (m) it may have gone since the frame
+/// before for the last look to hold, further than anyone runs in one. Reloaded's own.
+const DIRECT_AGAIN: f32 = 0.5;
+const DIRECT_JUMP: f32 = 2.0;
+/// How far (m, across) from a made map's ground a character is up on something with no ground of the graph's, and not against a wall or
+/// on a crate beside it (#720, `toward`): as far as one looks for its own point first (bf/nav.rs MADE_OFF). Reloaded's own.
+const OFF_GROUND: f32 = 1.5;
+/// The ways round such a place the nearest point is looked for in, each asked for a straight way to it. Reloaded's own.
+const LAST_WAYS: usize = 16;
+/// How often a Move To that goes straight looks for its way anew, each time it has come onto another part of the graph (#720,
+/// `move_out`): with no end to it one whose place lies between two ledges would go from the one to the other for good. Reloaded's own.
+const STRAIGHT_TURNS: u8 = 3;
+/// How far (m, across) from a place its Move To is there, at a route's end (nav::ARRIVE) as at a straight walk's (play_orders.rs
+/// MOVE_OUT_ARRIVE), with a frame's step to spare; and how much higher or lower it may stand: one on a bridge isn't at a place
+/// under it. Reloaded's own.
+const THERE: f32 = nav::ARRIVE + 0.1;
+const THERE_HIGH: f32 = 2.5;
 /// FUN_00042280's grace after a detour (route+0x1c = -20.0, 0xc1a00000) and FUN_00042490's after
 /// a re-route (-5.0, 0xc0a00000). As read, FUN_000426b0 sets route+0x1c to 0 on every update the
 /// pace level is under 2, and both set it to 1 for a while (below), so the grace is only the
@@ -259,6 +279,12 @@ pub struct Router {
     pub dest: Option<Dest>,
     /// MOVE_OUT's route was planned for this order (the point as ordered)
     ordered: Option<Vec3>,
+    /// MOVE_OUT goes straight on at the place it was ordered to, on a made map whose graph doesn't lead there from here (#720, `move_out`);
+    /// None while it goes by a route. An order starts it anew (play_orders.rs `set`)
+    pub(super) straight: Option<Straight>,
+    /// the place off a made map's graph it goes straight at, and whether its body gets there so (#720, `direct`): the feelers leave the way
+    /// there to it (play_avoid.rs `ground_shown`)
+    pub(super) direct: Option<Direct>,
     /// where the character was at its last walk step (FUN_00025870's from), which a deathmatch bot's hunt reads to tell a point it ran past
     /// from one that was behind it (play_bot_hunt.rs, #951)
     pub(super) last: Option<Vec3>,
@@ -316,6 +342,28 @@ pub struct Router {
     pub made: Option<std::sync::Arc<bf_viewer::bf::walk_field::Made>>,
 }
 
+/// Where a Move To on a made map goes straight (`Router::straight`, #720).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Straight {
+    /// the place as ordered, and the part of the graph the character was on when it set out straight for it
+    to: Vec3,
+    part: Option<u32>,
+    /// how many times its way was looked for anew since the order, on another part of the graph (STRAIGHT_TURNS)
+    turns: u8,
+    /// it goes straight now; else by a route found since
+    on: bool,
+}
+
+/// The straight way to a place off a made map's graph as last looked at (`Router::direct`, #720).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Direct {
+    /// the place its walk is steered at now (a character's hips, as they move)
+    pub(super) to: Vec3,
+    /// when the way was looked at (`Player::sim_time`), and whether the body gets there
+    at: f32,
+    pub(super) ok: bool,
+}
+
 /// A deathmatch bot's hold (`Router::holds`, #869, #933): the spot (m, across) where it began, how long the bot has gone
 /// on walking there (s, the frames it went added up), and when it last did (the simulation clock, s).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -345,8 +393,8 @@ impl Default for Router {
     /// A spawned character's: its own point wanted, no route, its pace record as the brain's init
     /// makes it (FUN_00058530: the level 1, a stand, its timer at PACE_STAND, +0x24 at -1).
     fn default() -> Self {
-        Router { own: OwnPoint::spawned(), own_at: None, own_hides: false, walker: None, dest: None, ordered: None, last: None, stuck_at: None, stuck_count: 0,
-                 cap: 1, cap_left: PACE_STAND, asked: 1, wait: 0.0, stale: false, avoid: avoid::Avoid::default(), stop: None, step_time: -1.0, holds: [None; 2],
+        Router { own: OwnPoint::spawned(), own_at: None, own_hides: false, walker: None, dest: None, ordered: None, straight: None, direct: None, last: None, stuck_at: None,
+                 stuck_count: 0, cap: 1, cap_left: PACE_STAND, asked: 1, wait: 0.0, stale: false, avoid: avoid::Avoid::default(), stop: None, step_time: -1.0, holds: [None; 2],
                  ashore: false, no_way: None, off_level: 0.0, replan: false, bot: false, made: None }
     }
 }
@@ -375,13 +423,16 @@ impl Router {
     }
 }
 
-/// `u` given another graph than the one it walked, `old` (#720: a made map's graph made again): what it
+/// `u` given another graph than the one it walked, `old` (#720: a made map's graph made again), or none: what it
 /// kept of it, whose points are numbers in that one, given up (its cover point and its route,
-/// `follow::taken_off`; its own point), so its follow and its goals start again on the new one.
+/// `follow::taken_off`; its own point), so its follow and its goals start again on the new one. Whether it walks by a
+/// bot's rules is its brain's again (`Router::bot`): `keep_point`, which says so of everyone on a made graph, isn't run
+/// where there is none.
 pub fn new_graph(u: &mut Player, old: Option<&mut Graph>) {
     super::follow::taken_off(u, old);
     u.follow.restart();
-    u.router = Router { avoid: std::mem::take(&mut u.router.avoid), bot: u.router.bot, ..Router::default() };
+    let bot = u.brain.as_ref().is_some_and(|b| b.is_bot());
+    u.router = Router { avoid: std::mem::take(&mut u.router.avoid), bot, ..Router::default() };
 }
 
 /// FUN_0004d970's move for a route walker that asks for `asked` (2 walk, 3 run, 4 dash): the mode
@@ -639,12 +690,20 @@ pub(super) fn ray(a: Vec3, b: Vec3, max: f32) -> bool {
 /// FUN_0014f860 for `u`, a frame of `dt` s: its own point kept from its position (its hips, the
 /// game's transform position), while it's alive and in the world. BF_ROUTE_LOG=2 logs a change,
 /// and says so when the new point carries h_09aeb0fa (`Router::own_hides`, #850's review).
+///
+/// On a made map (#720) it's one it can walk to, or none (`OwnPoint::on_made`, `walks`); and a route over another part of the graph
+/// than the one it is on now is dropped: whoever fell or was thrown off that has no way back to it.
 pub fn keep_point(u: &mut Player, g: &Graph, dt: f32) {
     if u.dead || u.absent {
         return;
     }
     let jumping = matches!(u.action, Action::JumpCrouch | Action::JumpLaunch | Action::JumpFall | Action::JumpLand);
-    let change = u.router.own.update(g, u.position, dt, jumping, &ray);
+    let change = u.router.own.update(g, u.position, dt, jumping, &ray, &|at, p| walks(g, at, p));
+    if g.made.is_some() && u.router.walking() {
+        let own = u.router.own.point;
+        let on = u.router.walker.as_ref().and_then(|w| w.entries.iter().find_map(|e| e.point));
+        u.router.stale |= own.is_none() || (on.is_some() && !g.joined(own, on));
+    }
     // (#915) a deathmatch bot's point off its level for over a second: one on its level it can walk to (`relevel`), its
     // route then planned again from it (#720: never on a made map, whose upkeep has the point of the floor it stands on,
     // up to 3 m higher or lower on a slope)
@@ -668,10 +727,71 @@ pub fn keep_point(u: &mut Player, g: &Graph, dt: f32) {
             OwnChange::Deep(i) => ("the 6-link search", i),
             OwnChange::Wide(i) => ("the 10-link search", i),
             OwnChange::Far(i) => ("the nearest valid point", i),
+            OwnChange::Lost => {
+                return println!("t {:.2}: {}: no own point: none it can walk to from ({:.1}, {:.1}, {:.1}), the nearest {} (#720)", u.sim_time, unit_name(u),
+                                u.position.x, u.position.y + GROUND, u.position.z, label(g, u.router.own.near));
+            }
         };
         let hides = if u.router.own_hides { ", which has h_09aeb0fa: 0.5 more stealth (FUN_00054ec0)" } else { "" };
         println!("t {:.2}: {}: own point {} by {how}{hides}", u.sim_time, unit_name(u), label(g, Some(i)));
     }
+}
+
+/// Whether the body of a character at `at` (its hips) gets straight to the made map's point `p` (#720): play_nav.rs `body_way`.
+pub(super) fn walks(g: &Graph, at: Vec3, p: u32) -> bool {
+    world::arena().is_some_and(|a| super::nav::body_way(&a, at.xz(), at.y + GROUND, &g.nodes[p as usize]).is_ok())
+}
+
+/// The graph `m`'s goals walk by this frame: `g`, but none for one on a made map that has no point of its own there (#720, Reloaded's
+/// own; `OwnPoint::on_made`): on a tower's top, a high rock or a ledge with no way down it has no route to start, and walks straight
+/// at where it is going, as on a map without a graph, until it is on the graph's ground again.
+pub fn graph_for<'a>(m: &Player, g: Option<&'a mut Graph>) -> Option<&'a mut Graph> {
+    g.filter(|g| g.made.is_none() || m.router.own.point.is_some())
+}
+
+/// The graph for `m`'s walk to a character at `at` (its hips) whose place on it is `to` (`follow::Lead::point`): `g`, but none on a made
+/// map (#720, Reloaded's own) in two cases, when it goes straight at the character, as without a graph, and what it had of a route is
+/// dropped:
+///  - the graph has no way from the one to the other (`Graph::joined`). A plan there found none each time it was asked, after a
+///    look through all of its part, and its goal stood where it was: a follower a dash short of the drop its leader had gone down;
+///  - the character is up on something that has no ground of the graph's (OFF_GROUND), a hill steeper than 45 degrees, say, and `m`'s body gets
+///    straight to it (`direct`). Its point is at the hill's foot on any side of it, and a follower that went there ran round
+///    the hill and on round it, turned off its side by the feelers each time it made for its leader.
+pub fn toward<'a>(m: &mut Player, g: Option<&'a mut Graph>, at: Vec3, to: Option<u32>) -> Option<&'a mut Graph> {
+    toward_in(world::arena().as_deref(), m, g, at, to)
+}
+
+/// `toward` on the map whose arena is `a`.
+fn toward_in<'a>(a: Option<&world::Arena>, m: &mut Player, g: Option<&'a mut Graph>, at: Vec3, to: Option<u32>) -> Option<&'a mut Graph> {
+    let g = g?;
+    let up = g.made.as_ref().is_some_and(|made| made.far_off(at + Vec3::Y * GROUND, OFF_GROUND));
+    if !(up && direct(a, m, at)) && g.joined(m.router.own.point, to) {
+        return Some(g);
+    }
+    stop(m, g);
+    None
+}
+
+/// Whether `m`'s body gets straight to `to` (a floor's place or a character's hips), a place off a made map's graph that its walk is steered
+/// at from this frame on (#720): looked at every DIRECT_AGAIN s (`straight_to`), and kept for the feelers (`Router::direct`). `a`: the
+/// map's arena.
+fn direct(a: Option<&world::Arena>, m: &mut Player, to: Vec3) -> bool {
+    let kept = m.router.direct.filter(|d| (0.0..DIRECT_AGAIN).contains(&(m.sim_time - d.at)) && d.to.distance(to) < DIRECT_JUMP);
+    let (at, ok) = kept.map_or_else(|| (m.sim_time, a.is_some_and(|a| straight_to(a, m, to))), |d| (d.at, d.ok));
+    m.router.direct = Some(Direct { to, at, ok });
+    ok
+}
+
+/// Whether `m`'s body gets straight from where it stands to the floor under `to`, or a step over it, no more than LAST_LEG m off (#720): play_nav.rs
+/// `way_to`, over the ground up to the movement's 65 degrees.
+fn straight_to(a: &world::Arena, m: &Player, to: Vec3) -> bool {
+    let me = m.position.xz();
+    me.distance(to.xz()) <= LAST_LEG && super::nav::way_to(a, me, m.position.y + GROUND, floor_under(a, to)).is_ok()
+}
+
+/// The floor under the place `to`, or a step over it; the place itself with none.
+fn floor_under(a: &world::Arena, to: Vec3) -> Vec3 {
+    a.floor_at(to.x, to.z, to.y + STEP_UP, world::Mover::Ai).map_or(to, |f| to.with_y(f.0))
 }
 
 /// Whether `m`'s brain is a deathmatch bot's (`Brain::is_bot`: only a deathmatch on an arena has bots, play_bots.rs
@@ -736,7 +856,7 @@ fn walkable_point(a: &world::Arena, m: &Player, g: &Graph, but: &[u32], stays: b
 fn upkeep_stays(m: &Player, g: &Graph, q: u32) -> bool {
     let own = m.router.own;
     let mut trial = OwnPoint { point: Some(q), check: f32::MAX, deep: f32::MAX, flags: own.flags & !OwnPoint::COUNT, ..own };
-    trial.update(g, m.position, 0.0, false, &ray);
+    trial.update(g, m.position, 0.0, false, &ray, &|at, p| walks(g, at, p));
     trial.point.is_some_and(|r| !level_off(m.position, g.nodes[r as usize].at))
 }
 
@@ -1423,33 +1543,138 @@ pub fn stop(m: &mut Player, g: &mut Graph) {
 /// walked at 2 m (FUN_00026d80 at 2.0) to its end, at the pace the caller asks and the level
 /// allows (`pace`). `There` at the end (the caller's GUARD and e635ecc6); `Stand` with no route (the update stands facing, its route empty: what the start
 /// does when it finds none isn't read).
-pub fn move_out(m: &mut Player, g: &mut Graph, point: Option<Vec3>) -> Way {
+///
+/// **On a made map (#720, Reloaded's own)** it goes to the place itself (`made_dest`), and what the graph has no way over it goes
+/// straight, as without one: None, the caller's straight walk (play_orders.rs `move_out`). The graph leaves out floors steeper
+/// than 45 degrees, which the movement climbs up to 65: its first build went to the point nearest the place and said it was there,
+/// at the foot of a hill 9 to 12 m short of its top, where the straight walk without a graph climbed it. Straight too where its
+/// route ends short of the place (held on its last way there, or gone round what holds it). Once it is on another part of the graph
+/// on its way, down off a ledge, say, its way is looked for anew from there.
+pub fn move_out(m: &mut Player, g: &mut Graph, point: Option<Vec3>) -> Option<Way> {
+    if let Some(s) = m.router.straight.filter(|s| s.on && Some(s.to) == point) {
+        if s.part == g.part(m.router.own.point) || s.turns >= STRAIGHT_TURNS {
+            direct(world::arena().as_deref(), m, s.to);
+            return None;
+        }
+        m.router.straight = Some(Straight { on: false, turns: s.turns + 1, ..s });
+        m.router.drop_route(g);
+    }
+    // (the place on a made map, None on any other)
+    let made = point.filter(|_| g.made.is_some());
     if m.router.ordered != point || (m.router.walker.is_none() && m.router.dest.is_none()) {
         m.router.drop_route(g);
-        let goal = point.and_then(|p| {
-            g.nodes.iter().position(|n| n.at.distance_squared(p) < 1e-6).map(|i| i as u32).or_else(|| {
-                g.nodes.iter().enumerate().filter(|(i, n)| g.valid(*i as u32) && n.flags & WorldPoint::BIT_14 != 0 && n.flags & WorldPoint::BIT_15 == 0)
-                    .min_by(|a, b| a.1.at.distance_squared(p).total_cmp(&b.1.at.distance_squared(p))).map(|(i, _)| i as u32)
-            })
-        }).or(m.router.own.point);
+        let to = match made {
+            Some(p) => made_dest(world::arena().as_deref(), m, g, p),
+            None => point.and_then(|p| {
+                g.nodes.iter().position(|n| n.at.distance_squared(p) < 1e-6).map(|i| i as u32).or_else(|| {
+                    g.nodes.iter().enumerate().filter(|(i, n)| g.valid(*i as u32) && n.flags & WorldPoint::BIT_14 != 0 && n.flags & WorldPoint::BIT_15 == 0)
+                        .min_by(|a, b| a.1.at.distance_squared(p).total_cmp(&b.1.at.distance_squared(p))).map(|(i, _)| i as u32)
+                })
+            }).or(m.router.own.point).map(Dest::Point),
+        };
         m.router.ordered = point;
-        let Some(goal) = goal else { return Way::Stand };
-        if plan(m, g, Dest::Point(goal), "Move To").is_err() {
-            // (an empty route: it stands, MOVE_OUT kept; `dest` keeps the order planned)
-            m.router.dest = Some(Dest::Point(goal));
-            return Way::Stand;
+        let planned = to.map(|to| plan(m, g, to, "Move To"));
+        match (planned, made) {
+            (Some(Ok(())), _) => {}
+            (_, Some(p)) => return go_straight(m, g, p),
+            (None, None) => return Some(Way::Stand),
+            (Some(Err(_)), None) => {
+                // (an empty route: it stands, MOVE_OUT kept; `dest` keeps the order planned)
+                m.router.dest = to;
+                return Some(Way::Stand);
+            }
         }
     }
-    // (no route: the plan found none)
+    // (no route: the plan found none, or on a made map it was ended before its walk's end)
     if !m.router.walking() {
-        return Way::Stand;
+        return made.map_or(Some(Way::Stand), |p| arrived(m, g, p));
     }
-    let s = step(m, g, nav::ARRIVE, nav::ARRIVE);
+    // (the last point before a place off the graph is walked up to, as far as a corner: the way on was looked at from there)
+    let last = made.is_some_and(|p| matches!(m.router.dest, Some(Dest::Point(q)) if g.nodes[q as usize].at.distance_squared(p) >= 1e-6));
+    let s = step(m, g, nav::ARRIVE, if last { nav::CORNER_RADIUS } else { nav::ARRIVE });
     if !s.walking {
-        return Way::There;
+        return made.map_or(Some(Way::There), |p| arrived(m, g, p));
     }
     let w = m.router.walker.as_ref().expect("walking");
-    Way::Go { target: s.target, along: w.remaining(g, m.position) }
+    Some(Way::Go { target: s.target, along: w.remaining(g, m.position) })
+}
+
+/// The end of `m`'s route to `place` on a made map (`move_out`): `There` within THERE of it, else straight on.
+fn arrived(m: &mut Player, g: &mut Graph, place: Vec3) -> Option<Way> {
+    if is_there(m, place) { Some(Way::There) } else { go_straight(m, g, place) }
+}
+
+/// Whether `m` is at the place `place` of its Move To: within THERE m across, and on the floor there, not over it or under it: within
+/// THERE_HIGH m of its height, or with a straight way to it, on a hill's side of over 50 degrees.
+pub fn is_there(m: &Player, place: Vec3) -> bool {
+    m.position.xz().distance(place.xz()) < THERE
+        && ((m.position.y + GROUND - place.y).abs() < THERE_HIGH || world::arena().is_some_and(|a| straight_to(&a, m, place)))
+}
+
+/// `m`'s Move To to `place` goes straight from here (`move_out`): its route, if it had one, dropped, and its way looked at (`direct`). None,
+/// which says so.
+fn go_straight(m: &mut Player, g: &mut Graph, place: Vec3) -> Option<Way> {
+    let turns = m.router.straight.filter(|s| s.to == place).map_or(0, |s| s.turns);
+    m.router.drop_route(g);
+    m.router.straight = Some(Straight { to: place, part: g.part(m.router.own.point), turns, on: true });
+    direct(world::arena().as_deref(), m, place);
+    if log_level() > 0 {
+        println!("t {:.2}: {}: Move To: straight from ({:.1}, {:.1}, {:.1}) to ({:.1}, {:.1}, {:.1}), the rest of its way not the graph's (#720)", m.sim_time,
+                 unit_name(m), m.position.x, m.position.y + GROUND, m.position.z, place.x, place.y, place.z);
+    }
+    None
+}
+
+/// Where a Move To to `place` goes by the graph of a made map (#720, `move_out`): to the point it is the place of (the cursor's place
+/// is one's, and so is the one the hand-over sends to); else to the place itself, beside the point of the ground there; each where a way leads there
+/// from `m`'s own point; else to the last point before the place (`off_graph`), from which the rest is straight. None where all of it is.
+/// `a`: the map's arena.
+fn made_dest(a: Option<&world::Arena>, m: &Player, g: &Graph, place: Vec3) -> Option<Dest> {
+    let own = m.router.own.point;
+    if let Some(p) = g.nodes.iter().position(|n| n.at.distance_squared(place) < 1e-6).map(|p| p as u32).filter(|&p| g.joined(own, Some(p))) {
+        return Some(Dest::Point(p));
+    }
+    let made = g.made.as_ref()?;
+    let floor = made.field.under(place).filter(|&f| made.point_of(f).is_some_and(|p| g.valid(p) && g.joined(own, Some(p))));
+    if let Some((f, point)) = floor.and_then(|f| Some((f, made.point_of(f)?))) {
+        return Some(Dest::Beside { at: place.with_y(made.field.place(f).y - GROUND), point });
+    }
+    let a = a?;
+    if straight_to(a, m, place) {
+        return None;
+    }
+    off_graph(a, m, g, floor_under(a, place)).map(Dest::Point)
+}
+
+/// The last point of `m`'s way to `to`, the floor at a place off the ground of a made map's graph, or off `m`'s part of it, with no straight
+/// way there from where `m` stands (#720, `made_dest`): of the points nearest the place each way round it (LAST_WAYS, LAST_LEG), the
+/// one from which a body gets there straight (play_nav.rs `way_from`: the ground up to the movement's 65 degrees) that is least out of the way;
+/// else the point nearest the place, None of none. `a`: the map's arena.
+fn off_graph(a: &world::Arena, m: &Player, g: &Graph, to: Vec3) -> Option<u32> {
+    let (me, own) = (m.position.xz(), m.router.own.point);
+    let mut round = [None::<(f32, u32)>; LAST_WAYS];
+    let mut nearest = None::<(f32, u32)>;
+    for (i, n) in g.nodes.iter().enumerate().map(|(i, n)| (i as u32, n)).filter(|&(i, _)| g.valid(i) && g.joined(own, Some(i))) {
+        let off = n.at - to;
+        let far = (off.length(), i);
+        let nearer = |b: Option<(f32, u32)>| b.is_none_or(|b| far.0 < b.0);
+        if nearer(nearest) {
+            nearest = Some(far);
+        }
+        if off.xz().length() <= LAST_LEG {
+            let way = &mut round[(((off.z.atan2(off.x) / std::f32::consts::TAU + 1.0) * LAST_WAYS as f32) as usize) % LAST_WAYS];
+            if nearer(*way) {
+                *way = Some(far);
+            }
+        }
+    }
+    let long = |p: u32| {
+        let at = g.nodes[p as usize].at.xz();
+        me.distance(at) + at.distance(to.xz())
+    };
+    let mut round: Vec<u32> = round.into_iter().flatten().map(|n| n.1).collect();
+    round.sort_by(|&p, &q| long(p).total_cmp(&long(q)));
+    round.into_iter().find(|&p| super::nav::way_from(a, &g.nodes[p as usize], to).is_ok()).or(nearest.map(|n| n.1))
 }
 
 /// The liquid guard on `m`'s way `dir` (xz; the steered direction, play_avoid.rs `steer`)
@@ -2728,6 +2953,143 @@ mod tests {
         }).collect();
         assert_eq!(again.len(), 1);
         assert!((again[0] as f32 * FRAME - HELD_AGAIN).abs() < 2.0 * FRAME, "{again:?}");
+    }
+
+    /// A made map 64 m a side with a hill 5.5 m high on it, its top 10 m a side round (10, 0), its sides rising `steep` m a metre (STEEP: 47
+    /// degrees), which the movement climbs and the graph leaves out; and with `walled` a wall 3 m high before its west side, 16 m
+    /// long. Its graph for one at (-19, 0), and that one, its own point the graph's there.
+    fn steep_hill(walled: bool, steep: f32) -> (world::Arena, Graph, Player) {
+        let grid = bf_viewer::arena::GroundGrid { origin: Vec2::splat(-32.0), spacing: 1.0, cells: 64 };
+        let heights: Vec<f32> = (0..grid.side().pow(2)).map(|k| {
+            let (x, z) = ((k % grid.side()) as f32 - 32.0, (k / grid.side()) as f32 - 32.0);
+            (5.5 - ((x - 10.0).abs().max(z.abs()) - 5.0).max(0.0) * steep).clamp(0.0, 5.5)
+        }).collect();
+        let at = |z: f32, y: f32| Vec3::new(-8.0, y, z);
+        let side = [[at(-8.0, 0.0), at(8.0, 3.0), at(8.0, 0.0)], [at(-8.0, 0.0), at(-8.0, 3.0), at(8.0, 3.0)]];
+        let wall: Vec<([Vec3; 3], u8)> = side.iter().filter(|_| walled).flat_map(|&[p, q, r]| [([p, q, r], 0), ([p, r, q], 0)]).collect();
+        let a = world::Arena::ending_at_ground(grid, &heights, 0.0).with_piece(&wall, Mat4::IDENTITY).0;
+        let feet = Vec3::new(-19.0, 0.0, 0.0);
+        let (g, _) = super::super::made_nav::graph_of(&a, &[], &[feet]).expect("a graph");
+        let mut m = Player::new(2);
+        m.position = feet - Vec3::Y * GROUND;
+        m.router.own.point = g.made.as_ref().unwrap().point_at(feet);
+        m.router.made = g.made.clone();
+        assert!(m.router.own.point.is_some());
+        (a, g, m)
+    }
+
+    /// `steep_hill`'s sides of 47 degrees, a little too steep for the graph.
+    const STEEP: f32 = 1.072;
+
+    /// #720: a Move To on a made map to ground its graph leaves out, the top of a hill of 47 degrees: straight from where the member
+    /// stands when a body gets there so; with a wall between by the graph to a point past the wall from which one does, the
+    /// nearest way; to a place on the graph's ground, that very place. The first build went to the graph's point nearest the
+    /// place and was done there, 9 to 12 m short, at the hill's foot.
+    #[test]
+    fn a_move_to_goes_on_where_the_graph_ends() {
+        let top = Vec3::new(10.0, 5.5, 0.0);
+        let (a, g, m) = steep_hill(false, STEEP);
+        assert!(g.made.as_ref().unwrap().point_at(top).is_none() && g.made.as_ref().unwrap().point_at(Vec3::new(1.5, 1.5, 0.0)).is_none(), "nothing on the hill");
+        assert_eq!(made_dest(Some(&a), &m, &g, top), None, "straight up it");
+        let (a, g, m) = steep_hill(false, 2.05);
+        assert_eq!(made_dest(Some(&a), &m, &g, Vec3::new(3.8, 3.1, 0.0)), None, "straight up onto a side of 64 degrees");
+        let (a, g, m) = steep_hill(true, STEEP);
+        let Some(Dest::Point(p)) = made_dest(Some(&a), &m, &g, top) else { panic!("by the graph round the wall") };
+        let at = g.nodes[p as usize].at;
+        assert!(super::super::nav::way_from(&a, &g.nodes[p as usize], top).is_ok(), "from {at}");
+        assert!(at.x > -8.0 && at.x < 8.0 && at.xz().distance(top.xz()) < 22.0, "past the wall, before the hill: {at}");
+        // (a place on the ground there: itself, on its floor; one the graph's own points are at: the point)
+        let place = Vec3::new(-14.3, 0.3, 9.1);
+        let own = g.made.as_ref().unwrap().point_at(place);
+        assert_eq!(made_dest(Some(&a), &m, &g, place), own.map(|point| Dest::Beside { at: place.with_y(-GROUND), point }));
+        assert_eq!(made_dest(Some(&a), &m, &g, at), Some(Dest::Point(p)));
+    }
+
+    /// #720: a Move To on a made map is done only at its place (`move_out`): where its route is over short of it, held there or with no
+    /// more of the graph, the rest is straight (None), and so it stays for that order, whichever way it goes; not under the place
+    /// either, nor over it. The first build said it was there at its route's end, wherever that was.
+    #[test]
+    fn a_move_to_is_done_only_at_its_place() {
+        let (_, mut g, mut m) = steep_hill(true, STEEP);
+        let place = Vec3::new(-14.3, 0.0, 20.1);
+        assert!(matches!(move_out(&mut m, &mut g, Some(place)), Some(Way::Go { .. })), "by a route");
+        // (its route over on its way there)
+        m.position = Vec3::new(-18.0, -GROUND, 9.0);
+        m.router.walker.as_mut().unwrap().done = true;
+        assert_eq!(move_out(&mut m, &mut g, Some(place)), None, "straight on");
+        assert!(m.router.straight.is_some_and(|s| s.on) && m.router.walker.is_none());
+        assert_eq!(move_out(&mut m, &mut g, Some(place)), None, "and no route again");
+        // (and at the place)
+        m.router.straight = None;
+        assert!(matches!(move_out(&mut m, &mut g, Some(place)), Some(Way::Go { .. })), "another order there");
+        m.position = place - Vec3::Y * GROUND + Vec3::X;
+        m.router.walker.as_mut().unwrap().done = true;
+        assert_eq!(move_out(&mut m, &mut g, Some(place)), Some(Way::There));
+        for (off, there) in [(Vec3::X * 2.0, true), (Vec3::X * 2.2, false), (Vec3::Y * 2.4, true), (Vec3::Y * 3.0, false), (Vec3::Y * -3.0, false)] {
+            m.position = place - Vec3::Y * GROUND + off;
+            assert_eq!(is_there(&m, place), there, "{off}");
+        }
+    }
+
+    /// #720: who has no point of its own on a made map's graph walks by none (`graph_for`), and who has no way on it to where it goes
+    /// neither, what it had of a route dropped (`toward`); on a level both have its points, as in the game. A new graph's
+    /// characters are bots by their brains again.
+    #[test]
+    fn one_with_no_way_on_a_made_map_walks_by_no_graph() {
+        let tops: Vec<([Vec3; 3], u8)> = [[(10.0, -4.0), (10.0, 4.0), (18.0, 4.0)], [(10.0, -4.0), (18.0, 4.0), (18.0, -4.0)]].iter()
+            .map(|t| (t.map(|(x, z)| Vec3::new(x, 9.0, z)), 0)).collect();
+        let a = steep_hill(false, STEEP).0.with_piece(&tops, Mat4::from_translation(Vec3::X * -30.0)).0;
+        let (ground, top) = (Vec3::new(-28.0, 0.0, 20.0), Vec3::new(-16.0, 9.0, 0.0));
+        let (mut g, _) = super::super::made_nav::graph_of(&a, &[], &[ground, top]).expect("a graph");
+        let at = |g: &Graph, p: Vec3| g.made.as_ref().unwrap().point_at(p);
+        let (low, high, far) = (at(&g, ground), at(&g, top), at(&g, Vec3::new(28.0, 0.0, 20.0)));
+        assert!(low.is_some() && high.is_some() && far.is_some());
+        let mut m = Player::new(2);
+        m.position = ground - Vec3::Y * GROUND;
+        assert!(graph_for(&m, Some(&mut g)).is_none(), "no point of its own");
+        m.router.own.point = low;
+        assert!(graph_for(&m, Some(&mut g)).is_some());
+        plan(&mut m, &mut g, Dest::Point(far.unwrap()), "a test").unwrap();
+        let by_graph = |m: &mut Player, g: &mut Graph, to: Option<u32>| toward_in(Some(&a), m, Some(g), top - Vec3::Y * GROUND, to).is_some();
+        assert!(by_graph(&mut m, &mut g, far) && m.router.walking());
+        assert!(!by_graph(&mut m, &mut g, high) && !m.router.walking(), "up on the top");
+        assert!(!by_graph(&mut m, &mut g, None));
+        g.made = None;
+        assert!(by_graph(&mut m, &mut g, high) && by_graph(&mut m, &mut g, None), "a level's");
+        m.router.own.point = None;
+        assert!(graph_for(&m, Some(&mut g)).is_some());
+        m.router.bot = true;
+        new_graph(&mut m, Some(&mut g));
+        assert!(!bot(&m));
+    }
+
+    /// #720: one up on a hill too steep for a made map's graph is gone straight at from where a body gets to it so (`toward`), and the
+    /// feelers leave the hill's side to that way, for as long as it is that place the walk is steered at (play_avoid.rs
+    /// `ground_shown`): a follower whose leader stood on a hill of 60 degrees ran to his point at its foot, on another side as often
+    /// as not, and round and round the hill from there. From behind a wall it's gone to by the graph, and so is one on the graph's
+    /// ground. The way is looked at again after half a second.
+    #[test]
+    fn one_up_on_a_steep_hill_is_gone_straight_at() {
+        let (top, ground) = (Vec3::new(10.0, 5.5 - GROUND, 0.0), Vec3::new(-14.0, -GROUND, 12.0));
+        let foot = Vec3::new(-0.8, 0.8, 0.0);
+        for (walled, to) in [(false, top), (true, top), (false, ground)] {
+            let (a, mut g, mut m) = steep_hill(walled, STEEP);
+            let point = g.nearest_valid(to);
+            let by_graph = toward_in(Some(&a), &mut m, Some(&mut g), to, point).is_some();
+            assert_eq!(by_graph, walled || to == ground, "walled {walled}, to {to}");
+            assert_eq!(m.router.direct.map(|d| d.ok), (to == top).then_some(!walled));
+            let met = |m: &Player, to: Vec3| avoid::meets(&a, avoid::ground_shown(m, to).as_deref(), foot, Vec3::X, 4.0).is_some();
+            assert_eq!(met(&m, top), by_graph, "the hill's side");
+            assert!(met(&m, top + Vec3::Z), "on the way to another place");
+            // (the wall put up or taken away: known half a second later)
+            let other = steep_hill(!walled, STEEP).0;
+            if to == top {
+                m.sim_time += DIRECT_AGAIN - 0.1;
+                assert_eq!(direct(Some(&other), &mut m, to), !walled);
+                m.sim_time += 0.2;
+                assert_eq!(direct(Some(&other), &mut m, to), walled);
+            }
+        }
     }
 
     /// A deathmatch bot's walk stepped from place to place (across) on `walkway` (`bot_step` at the routes' radius,

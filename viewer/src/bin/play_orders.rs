@@ -496,20 +496,27 @@ pub(super) fn hold(m: &mut Player) {
 /// not to the target (FUN_00019ed0, #363), so it runs facing its way with the gun on the target by
 /// the upper body (play_avoid.rs `pick`; until #363 it walked facing the target). Without
 /// a point (none given) the route is to its own point: it's there, GUARD at once. Without a
-/// level's points (the test map) the walk is straight, given up when it stalls (STALL_TIME).
+/// level's points (the test map) the walk is straight, given up when it stalls (STALL_TIME), and so is what a made map's graph has no
+/// way over (#720, `routes::move_out`). The log says it reaches the place only where it does (`routes::is_there`).
 fn move_out(m: &mut Player, dt: f32, target: Option<Vec3>, toward: Option<Vec3>, graph: Option<&mut bf_viewer::bf::nav::Graph>) {
     let now = m.sim_time;
     let here = m.position;
     let point = m.command.point;
     let dist = point.map_or(0.0, |p| p.xz().distance(here.xz()));
     let mut graph = graph;
-    let way = match graph.as_deref_mut() {
-        Some(g) => routes::move_out(m, g, point),
+    let routed = graph.as_deref_mut().and_then(|g| routes::move_out(m, g, point));
+    let on_route = routed.is_some();
+    let way = match routed {
+        Some(way) => {
+            // (a straight walk after it counts from there)
+            (m.command.best, m.command.stalled, m.command.straight) = (f32::MAX, 0.0, m.command.since);
+            way
+        }
         None => {
             // (the walk's progress: given up after STALL_TIME s without coming closer)
             if dist < m.command.best - STALL_PROGRESS {
                 (m.command.best, m.command.stalled) = (dist, 0.0);
-            } else if m.command.since > STALL_GRACE {
+            } else if m.command.since - m.command.straight > STALL_GRACE {
                 m.command.stalled += dt;
             }
             match point {
@@ -525,7 +532,9 @@ fn move_out(m: &mut Player, dt: f32, target: Option<Vec3>, toward: Option<Vec3>,
     };
     let to = match way {
         routes::Way::There => {
-            arrive(m, now, if point.is_some() { "reaches" } else { "has no" }, dist);
+            // (on a made map only where it is there: not on the bridge over it, #720)
+            let why = point.map_or("has no", |p| if m.router.made.is_none() || routes::is_there(m, p) { "reaches" } else { "stops short of" });
+            arrive(m, now, why, dist);
             guard(m, dt, target, toward);
             return;
         }
@@ -533,7 +542,7 @@ fn move_out(m: &mut Player, dt: f32, target: Option<Vec3>, toward: Option<Vec3>,
         routes::Way::Go { target, .. } => Some(target),
     };
     // (its pace near its way's end: FUN_0004d840 on the route, `pace_near`; the straight walk's end without one, `pace_to`)
-    let g = graph.as_deref();
+    let g = graph.as_deref().filter(|_| on_route);
     dash_to(m, to, |m| match (g, point) {
         (Some(g), _) => routes::pace_near(m, g),
         (None, Some(p)) => routes::pace_to(m, p),
@@ -602,10 +611,13 @@ pub(super) fn dash_to(m: &mut Player, to: Option<Vec3>, near: impl FnOnce(&mut P
 
 /// MOVE_OUT's end (FUN_00045fa0's tail, and its failed walk at 0x46256): the point given up
 /// (brain+0x8ac = 0), GUARD by the full mode change, and the line e635ecc6 asked of the chatter
-/// gate (play_chatter.rs `say`). `why` and `dist` for the log.
+/// gate (play_chatter.rs `say`). `why` and `dist` for the log, which says of one short of its place on a made map how far over or
+/// under it it is (#720): the place may be on a roof.
 fn arrive(m: &mut Player, now: f32, why: &str, dist: f32) {
     if log_level() > 0 {
-        println!("t={now:.2} order {}: {why} the Move To point ({dist:.1} m off, at ({:.1}, {:.1})): GUARD, asks e635ecc6", unit_name(m), m.position.x,
+        let up = m.command.point.map_or(0.0, |p| p.y - m.position.y - GROUND);
+        let high = if why != "stops short of" { String::new() } else { format!(" and {:.1} m {} it", up.abs(), if up > 0.0 { "under" } else { "over" }) };
+        println!("t={now:.2} order {}: {why} the Move To point ({dist:.1} m off{high}, at ({:.1}, {:.1})): GUARD, asks e635ecc6", unit_name(m), m.position.x,
                  m.position.z);
     }
     set(m, Mode::Guard, None);
@@ -624,7 +636,7 @@ fn set(u: &mut Player, mode: Mode, point: Option<Vec3>) -> bool {
     }
     // (the goal's route goes with it: play_routes.rs, at the next AI update; the follow's goal
     // starts again, play_follow.rs)
-    u.router.stale = true;
+    (u.router.stale, u.router.straight) = (true, None);
     u.follow.restart();
     u.still_time = 0.0;
     u.idle_pause = 0;

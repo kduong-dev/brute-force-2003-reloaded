@@ -7568,7 +7568,9 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             // (a deathmatch bot's own difficulty in the match's place, #809: `think` takes the n for the
             // accuracy alone, FUN_00024ae0)
             let accuracy_n = m.bot_difficulty.unwrap_or(difficulty.n);
-            brain::think(m, &player, lead, &follow_mates, place, heading, dt, target, patrols, &game.0, accuracy_n, nav.graph.as_mut(), &leads, &profiles, kits);
+            // (#720: by a made map's graph where it has a point of its own on it, here and below)
+            let graph = routes::graph_for(m, nav.graph.as_mut());
+            brain::think(m, &player, lead, &follow_mates, place, heading, dt, target, patrols, &game.0, accuracy_n, graph, &leads, &profiles, kits);
             // (#265: a joined member's brain drives the body by `testtools::npc_ai` in the goals that aren't the follow's, and that
             // takes the character's NPC state, which the brain makes where it finds none: the member goes on being one of the squad)
             if m.joined {
@@ -7584,7 +7586,8 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             // (#569: the burst gate's pause, every frame, as the four's: play_vary.rs `ai_step`; `orders::think` asks the gate
             // by the squad's stand-in)
             vary::ai_step(m, &game.0, &unit_name(m), dt);
-            orders::think(m, &player, lead, &follow_mates, place, heading, dt, target.filter(|_| fights), toward.filter(|_| fights), &game.0, nav.graph.as_mut());
+            let graph = routes::graph_for(m, nav.graph.as_mut());
+            orders::think(m, &player, lead, &follow_mates, place, heading, dt, target.filter(|_| fights), toward.filter(|_| fights), &game.0, graph);
         } else if m.npc.is_some() {
             // (an NPC that followed and doesn't now stands where it is: `follow::let_go`; one of a type of its own
             // that never followed keeps the routes its fight plans from frame to frame, a squad type's are
@@ -7595,7 +7598,8 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             // turret's EVT_TURRET goal runs for it as for a brain (#619). (#569's review: a dummy, one not set to fight,
             // asks the burst gate nothing, as it fires at nothing, `npc_ai`)
             let fights = m.npc.is_some_and(|n| n.fight);
-            match goals::npc_fight(m, &game.0, &leads, nav.graph.as_mut(), target.is_some(), dt) {
+            let graph = routes::graph_for(m, nav.graph.as_mut());
+            match goals::npc_fight(m, &game.0, &leads, graph, target.is_some(), dt) {
                 goals::NpcMove::Walks => {
                     testtools::npc_ai(m, None, None);
                     // (not while a skill's motion holds it: a body that follows the gun's aim turns with the
@@ -7649,7 +7653,8 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             }
         } else if (slot != 0 || std::env::var("BF_TEST_TARGET").is_err()) && !m.test_hold {
             // (its goal by its command mode: the follow, GUARD's hold, MOVE_OUT's walk)
-            orders::think(m, &player, lead, &follow_mates, slot, heading, dt, target, toward, &game.0, nav.graph.as_mut());
+            let graph = routes::graph_for(m, nav.graph.as_mut());
+            orders::think(m, &player, lead, &follow_mates, slot, heading, dt, target, toward, &game.0, graph);
         } else {
             // (held where it is by a test hook: a Toggle Ability goal's command still goes, as
             // BF_TEST_HOSTILE's stealthed Hawk needs, #333; no view of its own, #363)

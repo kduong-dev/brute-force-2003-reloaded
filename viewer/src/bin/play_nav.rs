@@ -450,7 +450,7 @@ fn walkable(a: &world::Arena, objects: &[bf_viewer::bf::level::Placement], from:
                             either side, is blocked)", from.radius));
     }
     if body {
-        body_walk(a, objects, (from.at.xz(), fa), (to.at.xz(), fb)).1?;
+        body_walk(a, objects, (from.at.xz(), fa), (to.at.xz(), fb), RISES).1?;
     }
     Ok(())
 }
@@ -511,12 +511,28 @@ pub fn body_way(a: &world::Arena, from: Vec2, feet: f32, to: &nav::Node) -> Resu
     body_on(a, from, feet, to).1
 }
 
+/// `body_way` to a place that is no point of the graph (#720, Reloaded's own), the floor at `to`: whether the last of a way off a
+/// made map's graph can be walked straight (play_routes.rs `straight_to`, `off_graph`), over ground too steep for the graph which the
+/// movement climbs (floors up to 65 degrees, CLIMBS).
+pub fn way_to(a: &world::Arena, from: Vec2, feet: f32, to: Vec3) -> Result<(), String> {
+    let to = grid_node(to.xz(), to.y);
+    ground_way(a, from, feet, &to)?;
+    let fb = point_floor(a, &to).ok_or_else(|| "no floor under it".to_string())?;
+    body_walk(a, &[], (from, feet), (to.at.xz(), fb), CLIMBS).1
+}
+
+/// `way_to` from a point of the graph, the floor under it.
+pub fn way_from(a: &world::Arena, from: &nav::Node, to: Vec3) -> Result<(), String> {
+    let feet = point_floor(a, from).ok_or_else(|| "no floor under the point".to_string())?;
+    way_to(a, from.at.xz(), feet, to)
+}
+
 /// A deathmatch bot's body steered straight at the point `to` from where it stands, `from` with its feet at `feet`: how far
 /// (m, in all) the walls held it short on the way, and whether it gets there, or why not: `body_walk`, the patch's test of
 /// its own links, alone (`body_way`; #920, play_routes.rs `hold_to_link`, asked as the walk turns at a point).
 pub fn body_on(a: &world::Arena, from: Vec2, feet: f32, to: &nav::Node) -> (f32, Result<(), String>) {
     match point_floor(a, to) {
-        Some(fb) => body_walk(a, &[], (from, feet), (to.at.xz(), fb)),
+        Some(fb) => body_walk(a, &[], (from, feet), (to.at.xz(), fb), RISES),
         None => (0.0, Err("no floor under the point".to_string())),
     }
 }
@@ -548,6 +564,13 @@ pub fn on_slide(f: (f32, Vec3, u8), feet: f32) -> bool {
 /// the walk's own spacing (`walk`). Reloaded's own.
 const PATCH_STEP: f32 = 0.2;
 
+/// How much a made map's floor may rise or fall over each metre of what is left of the way where the walker's body gets there
+/// (`body_walk`, #720): on a link of its graph what a floor of 45 degrees does, its steepest...
+const RISES: f32 = 1.0;
+/// ...and on the way to a place off the graph (`way_to`) what one of 65 degrees does, the steepest the movement climbs (the tangent
+/// of the angle whose cosine is arena.rs FLOOR_NORMAL).
+const CLIMBS: f32 = 2.1445;
+
 /// Whether the walker's body gets from `from` to `to` (#850, the patch's test, `walkable`), or why it
 /// doesn't, and before it how far (m, in all) the walls held its steps short till then (#920,
 /// `body_on`). It's steered straight at `to` a PATCH_STEP at a time, as the route walk steers, and moved as the
@@ -566,17 +589,16 @@ const PATCH_STEP: f32 = 0.2;
 /// collision's steep slivers going up links the rest of the test passed (BF_HELD_LOG: "held ...
 /// short ... by body 3 (object 44)", at (-18.9, 14.9) and (-19.5, 12.2)), and slid along them down
 /// the slope to the west, where it stood for good. Reloaded's own: the game sweeps a capsule up the
-/// slope with the move (FUN_0012cd10), and its routes have no such test.
-fn body_walk(a: &world::Arena, objects: &[bf_viewer::bf::level::Placement], (from, fa): (Vec2, f32), (to, fb): (Vec2, f32)) -> (f32, Result<(), String>) {
+/// slope with the move (FUN_0012cd10), and its routes have no such test. `rises`: RISES, or CLIMBS to a place off a made map's graph.
+fn body_walk(a: &world::Arena, objects: &[bf_viewer::bf::level::Placement], (from, fa): (Vec2, f32), (to, fb): (Vec2, f32), rises: f32) -> (f32, Result<(), String>) {
     let who = world::Mover::Ai;
     let (mut at, mut feet, mut short) = (from, fa, 0.0);
     let steps = 3 * (from.distance(to) / PATCH_STEP).ceil() as usize + 10;
     for _ in 0..steps {
         let left = to - at;
         if left.length() <= nav::CORNER_RADIUS {
-            // (#720: on a made map with what a floor of 45 degrees, its graph's steepest, rises over what's left of the way,
-            // which `walk` followed to its end)
-            let slope = if a.is_flat() { left.length() } else { 0.0 };
+            // (#720: on a made map with what its floor may rise over what's left of the way, which `walk` followed to its end)
+            let slope = if a.is_flat() { rises * left.length() } else { 0.0 };
             if (feet - fb).abs() > STEP_UP + slope {
                 return (short, Err(format!("the body gets there {:.1} m {} the far end's floor", (feet - fb).abs(), if feet < fb { "under" } else { "over" })));
             }
@@ -1195,15 +1217,17 @@ fn test_route(mut test: ResMut<RouteTest>, mut nav: ResMut<Nav>, mut player: Res
     let me = p.position;
     // the own point, every frame (the game's for every living character with a brain)
     let jumping = matches!(p.action, Action::JumpCrouch | Action::JumpLaunch | Action::JumpFall | Action::JumpLand);
-    if let Some(c) = own.update(g, me, dt, jumping, &ray) {
+    if let Some(c) = own.update(g, me, dt, jumping, &ray, &|at, p| routes::walks(g, at, p)) {
         if log {
             let (how, i) = match c {
-                OwnChange::Near(i) => ("the near walk", i),
-                OwnChange::Deep(i) => ("the 6-link search", i),
-                OwnChange::Wide(i) => ("the 10-link search", i),
-                OwnChange::Far(i) => ("the nearest valid point (FUN_000ab260)", i),
+                OwnChange::Near(i) => ("the near walk", Some(i)),
+                OwnChange::Deep(i) => ("the 6-link search", Some(i)),
+                OwnChange::Wide(i) => ("the 10-link search", Some(i)),
+                OwnChange::Far(i) => ("the nearest valid point (FUN_000ab260)", Some(i)),
+                OwnChange::Lost => ("the made map's (#720): none it can walk to", None),
             };
-            println!("t {:.2}: route test: own point {} by {how}, the character at ({:.1}, {:.1}, {:.1})", p.sim_time, label(g, Some(i)), me.x, me.y, me.z);
+            println!("t {:.2}: route test: own point {} by {how}, the character at ({:.1}, {:.1}, {:.1})", p.sim_time,
+                     i.map_or("none".to_string(), |i| label(g, Some(i))), me.x, me.y, me.z);
         }
     }
     if t.over || p.sim_time < t.from || p.dead {

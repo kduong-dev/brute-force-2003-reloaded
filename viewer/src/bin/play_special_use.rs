@@ -974,7 +974,7 @@ pub fn think(m: &mut Player, dt: f32, graph: Option<&mut Graph>) -> bool {
     let log = log_on();
     let mut graph = graph;
     if !goal.started {
-        goal.started = true;
+        (goal.started, m.router.straight) = (true, None);
         // (FUN_000ab260 on FUN_0015a500's use point: the valid world point nearest it, in 3D)
         goal.point = graph.as_deref().and_then(|g| {
             g.nodes.iter().enumerate().filter(|(i, _)| g.valid(*i as u32)).min_by(|a, b| a.1.at.distance_squared(goal.object.point)
@@ -986,11 +986,9 @@ pub fn think(m: &mut Player, dt: f32, graph: Option<&mut Graph>) -> bool {
         }
     }
     let dist = m.position.xz().distance(goal.object.point.xz());
-    let way = match (graph.as_deref_mut(), goal.point) {
-        (Some(g), Some(p)) => routes::move_out(m, g, Some(p)),
-        _ if dist > GOAL_NEAR => routes::Way::Go { target: goal.object.point, along: dist },
-        _ => routes::Way::There,
-    };
+    // (straight at it without points, or where a made map's have no way to it, #720)
+    let straight = if dist > GOAL_NEAR { routes::Way::Go { target: goal.object.point, along: dist } } else { routes::Way::There };
+    let way = graph.as_deref_mut().zip(goal.point).and_then(|(g, p)| routes::move_out(m, g, Some(p))).unwrap_or(straight);
     let there = match way {
         routes::Way::There => true,
         routes::Way::Stand => {

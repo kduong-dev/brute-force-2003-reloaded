@@ -315,6 +315,9 @@ pub struct Command {
     /// closer (the demo's stall rule, play_orders.rs `move_out`)
     pub best: f32,
     pub stalled: f32,
+    /// ...and the time in its mode (`since`) it last had a route at, on a made map (#720): its straight walk began then; 0 where it
+    /// never had one
+    pub straight: f32,
     /// the character's rounds fired (`Player::shots_fired`) when last looked at: a change is a
     /// round fired since (the demo's bookkeeping for play_orders.rs `mate_firing`)
     pub rounds: u32,
@@ -368,7 +371,7 @@ impl Default for Command {
     /// none said it before an order (#33 take04: a 40 m follow walk, no line); the walk line is
     /// Fire At Will's alone (`walk_said`, #343), so a fresh start's walks say nothing.
     fn default() -> Self {
-        Command { mode: Mode::Follow, allow: ALLOW_COMBAT | ALLOW_COVER, grant: None, point: None, events: 0, since: 0.0, best: f32::MAX, stalled: 0.0, rounds: 0,
+        Command { mode: Mode::Follow, allow: ALLOW_COMBAT | ALLOW_COVER, grant: None, point: None, events: 0, since: 0.0, best: f32::MAX, stalled: 0.0, straight: 0.0, rounds: 0,
                   toggle: None, heal: heal::Heal::default(), guns: gun_poll::GunPoll::default(), walk_said: false, joined: 0 }
     }
 }
@@ -400,6 +403,7 @@ impl Command {
         self.since = 0.0;
         self.best = f32::MAX;
         self.stalled = 0.0;
+        self.straight = 0.0;
         self.toggle = None;
         // (the heal goal and its event go with the goal stack and the event queues; the heal record at brain+0x890
         // isn't the goal's and stays, an armed use with it: play_heal.rs `Heal::mode_changed`)

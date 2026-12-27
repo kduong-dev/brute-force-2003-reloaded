@@ -829,9 +829,10 @@ const STEER_ROOM: f32 = 1.0;
 /// edges. A made map's routes go along them. Of two that ran side by side along a cliff's top the push sent one over it,
 /// and one a step down a bank was turned away from the bank by the feelers, down all of it (Long Array, 3 to 5 m, four
 /// times in two walks; Temple Bay, off a shore into deep water). From off the ground only a steer back onto it is taken;
-/// without one the way is straight at the target, which is on it.
+/// without one the way is straight at the target, which is on it. One with no point of its own there (`OwnPoint::on_made`) is
+/// steered as on a map without a graph.
 pub(super) fn keeps_ground(m: &Player, dir: Vec2) -> bool {
-    let Some(made) = &m.router.made else { return true };
+    let Some(made) = m.router.made.as_ref().filter(|_| m.router.own.point.is_some()) else { return true };
     let feet = m.position + Vec3::Y * GROUND;
     // (the ground there looked for from half a metre over the feet: on a slope up)
     let to = feet + (dir.normalize_or_zero() * STEER_ROOM).extend(0.5).xzy();
@@ -938,11 +939,14 @@ fn met(a: &world::Arena, k: world::BodyKind, n: Vec3) -> Met {
 }
 
 /// The ground of a made map that `m`'s feelers go by on its way to `target` (#720, Reloaded's own: `meets`): where that
-/// way goes straight on over it, and where `m` stands off it, against a wall or on a bank it slipped down. None where a
-/// wall or a drop is in the way, and on every other map.
+/// way goes straight on over it, where `m` stands off it, against a wall or on a bank it slipped down, and where `target` is a place
+/// off it that `m`'s body gets straight to (`Router::direct`): up a hill steeper than the graph's ground, whose side turned
+/// whoever came to it along its foot, round and round it. None where a wall or a drop is in the way, for one that has no
+/// point of its own on it, and on every other map.
 pub(super) fn ground_shown(m: &Player, target: Vec3) -> Option<std::sync::Arc<bf_viewer::bf::walk_field::Made>> {
     let feet = m.position + Vec3::Y * GROUND;
-    m.router.made.clone().filter(|made| made.point_at(feet).is_none() || made.line(feet, target))
+    let direct = m.router.direct.is_some_and(|d| d.ok && d.to == target);
+    m.router.made.clone().filter(|made| direct || (m.router.own.point.is_some() && (made.point_at(feet).is_none() || made.line(feet, target))))
 }
 
 /// What a feeler from `o` along `d` (unit) meets within `len` m in the arena. With `made`, a made map's ground

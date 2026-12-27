@@ -140,7 +140,8 @@ fn start(m: &mut Player, g: Option<&mut Graph>, foe: &Foe, leash: &Leash, label:
 /// outside the leash), which leaves the character to its other goals (it stands and fires where it is, as
 /// before the goal existed).
 pub fn molotov(m: &mut Player, g: Option<&mut Graph>, foe: Foe, leash: &Leash, label: &str, dt: f32) -> bool {
-    let mut g = g;
+    // (#720: straight at it, as without points, where a made map's have no way to it)
+    let mut g = routes::toward(m, g, foe.at, foe.point);
     let log = std::env::var("BF_BRAIN_LOG").is_ok();
     m.goals.note_foe(foe.who, foe.at.distance(m.position));
     if lunge_cut(m) {

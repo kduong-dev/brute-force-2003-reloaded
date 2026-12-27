@@ -245,9 +245,11 @@ impl Lead {
     /// `u` as a leader. The driver of the player's hummer (the body parked in the ride) has his head and hips at his seat, where the
     /// sight list sees him (#558, play_vehicle_ai.rs `seat_of`, play.rs `sight_list`), so that the cover's flank test and ATTACK_VARY's
     /// line end where the sight ray and the muzzle's corridors do; his place (`at`, `point`) is the parked body's, beside the hummer.
+    /// Where he has no point of his own on a made map's graph (#720, `nav::OwnPoint::on_made`: on a rock's top, say), `point` is the one
+    /// nearest him: whoever goes to him goes there first, and straight on from it.
     pub fn of(u: &Player) -> Lead {
         let seat = super::vehicle_ai::seat_of(u);
-        Lead { who: u.who(), at: u.position, point: u.router.own.point, class: class(u), head: seat.map_or_else(|| brain::ray_point(u), |s| s.head),
+        Lead { who: u.who(), at: u.position, point: u.router.own.point.or(u.router.own.near), class: class(u), head: seat.map_or_else(|| brain::ray_point(u), |s| s.head),
                hips: seat.map_or_else(|| missile::root_point(u), |s| s.hips), human: u.controlled, team: u.team, alive: !u.dead && !u.absent,
                visibility: skills::visibility(u) }
     }
@@ -611,14 +613,15 @@ fn staged_order(squad: &[Player]) -> Option<Vec<Who>> {
 
 /// One frame of `m`'s follow (FUN_00020b10 in FOLLOW or WINGMAN, after the AI update's route
 /// steps): its leader `lead` (the formation's, `sync`), the squad `mates` (state 4's filter) and the
-/// level's points `graph` (the routes; without them the straight walk). The way it goes: toward a
+/// level's points `graph` (the routes; without them the straight walk, as where a made map's have no way to
+/// its leader, #720, `routes::toward`). The way it goes: toward a
 /// steering target at the dash (FUN_0004d970 mode 4 from states 0 and 5, held to its pace level by
 /// the caller's `routes::pace`), or standing. The speed record is left in `Follow::record`.
 pub fn update(m: &mut Player, lead: &Lead, mates: &[Mate], graph: Option<&mut Graph>) -> routes::Way {
     let mode = m.command.mode;
     let d = distances(mode);
     let dist = m.position.distance(lead.at);
-    let mut graph = graph;
+    let mut graph = routes::toward(m, graph, lead.at, lead.point);
     if !m.follow.started {
         start(m, graph.as_deref_mut());
     }
@@ -780,7 +783,8 @@ fn in_burning(lead: &Lead) -> bool {
 }
 
 /// State 0 without a level's points (the test map's floor; the game's state 0 always has its
-/// route): the leader's position walked to straight at the dash, the same tests on him (within d2
+/// route), or with none that lead to the leader on a made map (#720): his position walked to straight at
+/// the dash, the same tests on him (within d2
 /// and not running: FOLLOW's state 4, which finds no point, or WINGMAN's 2), and within CHASE_ARRIVE
 /// of him (the route's end) the hold within d4. The demo's.
 fn chase_straight(m: &mut Player, lead: &Lead, d: &[f32; 5], dist: f32, mode: Mode) -> Next {

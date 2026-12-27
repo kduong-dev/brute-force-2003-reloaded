@@ -1260,7 +1260,8 @@ pub enum Act {
 
 /// One frame of `m`'s fight, the attack goal `goal` against `foe` (its target), over the level's
 /// points `g` (None: the test map's floor, where the approach walks straight at the target, the
-/// demo's): GOAL_REPOSITION_LOS_TO_TGT or GOAL_PURSUE while one runs (the goal the target pick's
+/// demo's; so do it and the pursuit where a made map's have no way to it, #720, `routes::toward`):
+/// GOAL_REPOSITION_LOS_TO_TGT or GOAL_PURSUE while one runs (the goal the target pick's
 /// EVT_TGT_LOST_SIGHT or EVT_SHOT_BLOCKAGE drew, `draw_lost`: `foe` is its contact then, and `goal` is
 /// none), else the attack goal's approach (see the module notes), and past the approach ATTACK_VARY's
 /// behaviours (play_vary.rs, `vx` what they read of the character). `standoff` and `near` are
@@ -1302,7 +1303,8 @@ pub fn fight(m: &mut Player, g: Option<&mut Graph>, goal: i64, foe: Foe, leash: 
             }
             return Act::Failed;
         }
-        return if pursue_walk(m, g, &foe, leash, label, dt) { Act::Walks } else { Act::Failed };
+        let way = routes::toward(m, g, foe.at, foe.point);
+        return if pursue_walk(m, way, &foe, leash, label, dt) { Act::Walks } else { Act::Failed };
     }
     let Some(clamp) = approaches(goal) else {
         m.router.stop = None;
@@ -1360,7 +1362,8 @@ pub fn fight(m: &mut Player, g: Option<&mut Graph>, goal: i64, foe: Foe, leash: 
             m.goals.vary.start();
         }
         let open = m.goals.unreachable <= 0.0;
-        m.goals.approach = if open && approach_route(m, g.as_deref_mut(), &foe, label) {
+        let way = routes::toward(m, g.as_deref_mut(), foe.at, foe.point);
+        m.goals.approach = if open && approach_route(m, way, &foe, label) {
             Approach::On
         } else {
             if open {
@@ -1377,6 +1380,8 @@ pub fn fight(m: &mut Player, g: Option<&mut Graph>, goal: i64, foe: Foe, leash: 
     }
     if m.goals.approach == Approach::On {
         if d >= stop {
+            // (#720: straight at it, as without points, where a made map's have no way to it)
+            let mut g = routes::toward(m, g.as_deref_mut(), foe.at, foe.point);
             let mode = if standoff < d { DASH } else { RUN };
             m.goals.replan -= dt;
             let walking = g.is_none() || m.router.walking();
@@ -1570,7 +1575,10 @@ pub fn draw_lost(m: &mut Player, g: Option<&mut Graph>, game: &Game, personality
     while let Some(goal) = e.draw(u, &out) {
         let started = match goal {
             GOAL_REPOSITION_LOS_TO_TGT => g.as_deref_mut().is_some_and(|g| reposition_start(m, g, foe, label)),
-            GOAL_PURSUE => pursue_start(m, g.as_deref_mut(), foe, leash, label),
+            GOAL_PURSUE => {
+                let way = routes::toward(m, g.as_deref_mut(), foe.at, foe.point);
+                pursue_start(m, way, foe, leash, label)
+            }
             _ => false,
         };
         if started {

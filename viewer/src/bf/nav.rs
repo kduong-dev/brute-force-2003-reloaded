@@ -309,6 +309,17 @@ const MADE_OFF: f32 = 1.5;
 /// ...and how far round a place that isn't a character's (`Graph::nearest_valid_where`): the spot by a
 /// vehicle's door, whose ground may be the vehicle's own. Reloaded's own.
 const MADE_NEAR: f32 = 4.0;
+/// How far (m, across) off its ground a character on a made map looks for a point it can walk to (#720, `OwnPoint::on_made`),
+/// past MADE_OFF, and how many in sight it asks of its body, the nearest first: a way of 6 m takes some 0.1 ms. Reloaded's own.
+const MADE_REACH: f32 = 6.0;
+const MADE_TRIES: usize = 6;
+/// ...and how soon (s) one that hasn't come MADE_MOVED m since looks again, where what it found is what there is. Reloaded's own.
+const MADE_AGAIN: f32 = 2.0;
+const MADE_MOVED: f32 = 0.25;
+/// ...and how much nearer (m) than the one it has the nearest point of all must be to take its place. In the middle of a hill's top
+/// the points at its foot either side are as near, and with none kept whoever came to one standing there ran from the one side to the
+/// other as they changed places, every 2 s. Reloaded's own.
+const MADE_NEARER: f32 = 2.0;
 /// What a made graph's search counts the straight way left as (`Graph::search_to`, #720): the game's
 /// counts a link's length twice and that way once (FUN_00059000's g and h), so it looks at nearly all of
 /// a graph with a point every 4 m; counted twice as well, h is a link's own cost. On the ten large maps
@@ -321,6 +332,10 @@ const MADE_WAY: f64 = 2.0;
 /// (the terrain, placed geometry, the blockers and hinters; not characters, items or liquids:
 /// its object-type mask 0x435a1018) lies between them.
 pub type Clear<'a> = &'a dyn Fn(Vec3, Vec3, f32) -> bool;
+
+/// Whether a character at a place (its hips) can walk straight to a point, by its body moved along the way as the movement moves it
+/// (bf_play's play_nav.rs `body_way`): what `OwnPoint::update` asks on a made map (#720), and on no other.
+pub type Walks<'a> = &'a dyn Fn(Vec3, u32) -> bool;
 
 /// One world point in the graph (`Level::points`' element of the same index; a node
 /// `Graph::push` adds after the level's, #850's own walk points, has no element there).
@@ -452,7 +467,7 @@ pub enum Start {
 /// neighbours, and the route ends at the position itself (FUN_00042880 drops the temporary,
 /// FUN_00022d70 + FUN_00038320 append the position). Who sets bit 1 in the game isn't found
 /// (leads §1.1); the demo's follow uses it for its formation place (play_routes.rs).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Dest {
     Point(u32),
     Character { at: Vec3, point: Option<u32> },
@@ -517,7 +532,8 @@ pub enum NoRoute {
     /// forward search can't reach (leads §6, inferred)
     NoGoal,
     /// the heap ran dry (FUN_00059000 returns 0): every way there blocked by invalid or avoided
-    /// points, or one-way links
+    /// points, or one-way links; on a made map (#720) told without a search where the two are on parts of the graph with no
+    /// link between them (`Graph::joined`)
     Unreachable,
 }
 
@@ -791,6 +807,18 @@ impl Graph {
         made.point_at(feet).filter(ok).or_else(|| made.points_round(feet, reach).into_iter().map(|p| p.0).find(ok))
     }
 
+    /// Whether a way leads from the point `from` to `to` as far as the graph's links go: on a made map (#720), whose links all go both
+    /// ways, whether both are of one part of it (`strong`), not where either is none. On any other yes, as the game takes it: there
+    /// the search finds out.
+    pub fn joined(&self, from: Option<u32>, to: Option<u32>) -> bool {
+        self.made.is_none() || self.part(from).is_some_and(|p| self.part(to) == Some(p))
+    }
+
+    /// The part of a made map's graph (#720) the point `p` is of, by its number in `strong`; None on any other map, or with no point.
+    pub fn part(&self, p: Option<u32>) -> Option<u32> {
+        self.made.as_ref()?.strong.0.get(p? as usize).copied()
+    }
+
     /// Whether a character at `at` (its hips) can walk straight to the place `to` (hips too), as far as the
     /// graph knows: on a made map by its ground (#720, `Made::line`: the steps a floor goes on over from
     /// one to the other); on any other yes, as the game takes it.
@@ -1046,7 +1074,7 @@ impl Graph {
     ///     review not when that line passes over a teleporter pad's plate (`crosses_plate`,
     ///     Reloaded's own: the game's AI never walks an arena), which would warp it off the route,
     ///     unless the route takes that pad next. On a made map (#720) its ground says whether that way is
-    ///     open, not the corridor (`way_open`).
+    ///     open, not the corridor (`way_open`), and one to another part of its graph isn't looked for (`joined`).
     pub fn plan(&self, at: Vec3, own: Option<u32>, to: Dest, within: Option<f32>, clear: Clear) -> Result<(Route, Found), NoRoute> {
         let goal = match to {
             Dest::Point(p) => Some(p),
@@ -1063,6 +1091,9 @@ impl Graph {
         }
         let own = own.ok_or(NoRoute::NoStart)?;
         let goal = goal.ok_or(NoRoute::NoGoal)?;
+        if !self.joined(Some(own), Some(goal)) {
+            return Err(NoRoute::Unreachable);
+        }
         let target = match to {
             Dest::Beside { at, point } => Goal::Beside { at, point },
             _ => Goal::Point(goal),
@@ -2010,6 +2041,11 @@ pub struct OwnPoint {
     pub deep: f32,
     pub check: f32,
     pub forced: f32,
+    /// on a made map (#720) the graph's point nearest a character that has none of its own (`on_made`), None with one: where
+    /// whoever goes to it goes, and no start for it itself, which can't walk there
+    pub near: Option<u32>,
+    /// where it last looked for one off the made map's ground, None on it
+    pub looked: Option<Vec3>,
 }
 
 /// What `OwnPoint::update` did, for the log.
@@ -2022,6 +2058,8 @@ pub enum OwnChange {
     Wide(u32),
     /// FUN_0014f7a0's: the nearest valid point of all
     Far(u32),
+    /// none any more: on a made map (#720) there is no point it can walk to from where it is
+    Lost,
 }
 
 impl OwnPoint {
@@ -2055,8 +2093,8 @@ impl OwnPoint {
     /// which keeps the point when it finds none; within the 0.25 s the near walk's point is
     /// taken as it is. The count moves on and the one-frame ask clears every frame. (The game
     /// skips it all on a deathmatch arena, mode 0x120785ef: the caller's.) On a made map (#720) the
-    /// point is the ground's under the feet instead (`on_made`).
-    pub fn update(&mut self, graph: &Graph, at: Vec3, dt: f32, jumping: bool, clear: Clear) -> Option<OwnChange> {
+    /// point is the ground's under the feet instead (`on_made`, which alone asks `walks`).
+    pub fn update(&mut self, graph: &Graph, at: Vec3, dt: f32, jumping: bool, clear: Clear, walks: Walks) -> Option<OwnChange> {
         if self.flags & Self::WANTED == 0 {
             return None;
         }
@@ -2071,7 +2109,7 @@ impl OwnPoint {
         }
         if let Some(made) = &graph.made {
             self.flags &= !Self::ASKED;
-            return self.on_made(graph, made, at, forced, jumping, clear);
+            return self.on_made(graph, made, at, forced, jumping, clear, walks);
         }
         let near = self.point.filter(|&p| !forced && graph.nodes[p as usize].at.distance_squared(at) <= OWN_NEAR * OWN_NEAR);
         let change = match near {
@@ -2115,33 +2153,51 @@ impl OwnPoint {
     /// The own point on a made map (#720, Reloaded's own): the point of the floor under the feet
     /// (`Made::point_at`), which the character has a straight way to, each frame, where the game's
     /// rule above takes the nearest in 3D, there as often one behind the wall or on the next floor.
-    /// Off that ground (against a wall, on a crate, on a bank too steep for a route) the point of the
-    /// nearest floor within MADE_OFF its ray meets nothing to, looked for again every OWN_RECHECK s; with none,
-    /// the one it has while that's within OWN_KEEP m, and past that the nearest of all (`keep_near`). In
-    /// the air of a jump the one it has, however far that is, till it's down again.
-    fn on_made(&mut self, graph: &Graph, made: &Made, at: Vec3, forced: bool, jumping: bool, clear: Clear) -> Option<OwnChange> {
+    ///
+    /// Off that ground (against a wall, on a crate, on a bank too steep for a route) it is looked for again every
+    /// OWN_RECHECK s, by one that stands still every MADE_AGAIN s: a point its ray meets nothing to, of the nearest floor within
+    /// MADE_OFF; the one it has, within OWN_KEEP m; one in sight round it (MADE_REACH); the nearest of all, or the one it has where
+    /// that is hardly farther (MADE_NEARER), within OWN_NEAR m. **Each only where it can walk there** (`walks`; one a step or two off
+    /// its own part of the graph is taken for that by its ray): its routes start there, and one held on its way is put on them
+    /// (bf_play's play_routes.rs `walk_held`). The first build took the nearest of all, however far off and with no way there: a
+    /// hound on the ground 90 m from a tower, whose top was the only ground with points, ran for that and was put up there. With
+    /// none it has no point of its own, and walks straight as on a map without a graph; what is nearest is kept for whoever
+    /// comes to it (`near`). In the air of a jump it has the one it had, however far that is, till it's down again.
+    #[allow(clippy::too_many_arguments)]
+    fn on_made(&mut self, graph: &Graph, made: &Made, at: Vec3, forced: bool, jumping: bool, clear: Clear, walks: Walks) -> Option<OwnChange> {
         let feet = at - Vec3::Y * HIPS;
         let was = self.point;
-        let under = made.point_at(feet).filter(|&p| graph.valid(p) && !(jumping && was.is_some()));
-        if let Some(p) = under {
-            self.point = Some(p);
+        let aloft = jumping && was.is_some();
+        if let Some(p) = made.point_at(feet).filter(|&p| graph.valid(p) && !aloft) {
+            (self.point, self.near, self.looked) = (Some(p), None, None);
             return (was != Some(p)).then_some(OwnChange::Near(p));
         }
-        if was.is_some() && !forced && (jumping || self.check <= OWN_RECHECK) {
+        let wait = match self.looked {
+            Some(l) => self.check <= if l.distance(at) < MADE_MOVED { MADE_AGAIN } else { OWN_RECHECK },
+            None => was.is_some() && self.check <= OWN_RECHECK,
+        };
+        if aloft || (wait && !forced) {
             return None;
         }
-        self.check = 0.0;
-        let seen = |p: u32| {
-            let to = graph.nodes[p as usize].at;
-            clear(at, to, to.distance(at) + OWN_RAY_SLACK)
-        };
-        match graph.made_near(at, MADE_OFF, &seen) {
-            Some(p) => {
-                self.point = Some(p);
-                (was != Some(p)).then_some(OwnChange::Near(p))
-            }
-            None => self.keep_near(graph, at),
-        }
+        (self.check, self.looked) = (0.0, Some(at));
+        let off = |p: u32| graph.nodes[p as usize].at.distance(at);
+        let seen = |p: u32| clear(at, graph.nodes[p as usize].at, off(p) + OWN_RAY_SLACK);
+        let had = was.or(self.near);
+        let mut near = None;
+        self.point = graph.made_near(at, MADE_OFF, &|p| seen(p) && ((was.is_some() && graph.joined(was, Some(p))) || walks(at, p)))
+            .or_else(|| was.filter(|&p| graph.valid(p) && off(p) < OWN_KEEP && walks(at, p)))
+            .or_else(|| {
+                let round = made.points_round(feet, MADE_REACH).into_iter().map(|p| p.0).filter(|&p| graph.valid(p) && seen(p));
+                round.take(MADE_TRIES).find(|&p| walks(at, p))
+            })
+            .or_else(|| {
+                let nearest = graph.nearest_valid(at)?;
+                let had = had.filter(|&p| graph.valid(p) && off(p) < off(nearest) + MADE_NEARER);
+                near = had.or(Some(nearest));
+                had.into_iter().chain([nearest]).find(|&p| off(p) <= OWN_NEAR && walks(at, p))
+            });
+        self.near = near.filter(|_| self.point.is_none());
+        (was != self.point).then(|| self.point.map_or(OwnChange::Lost, OwnChange::Near))
     }
 
     /// FUN_0014f7a0 (EAX the position, EBX the slot): wanted, the point is kept within 5 m of
@@ -2919,16 +2975,16 @@ mod tests {
         let pts = [point(1, 0.0, 0.0, &[2]), point(2, 10.0, 0.0, &[1, 3]), point(3, 20.0, 0.0, &[2]), point(4, 60.0, 0.0, &[])];
         let g = Graph::new(&pts);
         let mut own = OwnPoint::spawned();
-        assert_eq!(own.update(&g, Vec3::new(1.0, 0.25, 0.0), 0.1, false, &open), Some(OwnChange::Far(0)));
+        assert_eq!(own.update(&g, Vec3::new(1.0, 0.25, 0.0), 0.1, false, &open, &|_, _| true), Some(OwnChange::Far(0)));
         // moved to 2's side: the near walk (one link on) sees 2, another point, and the re-check's
         // 0.25 s have passed (0.1 + 0.2): the deeper search (6 links) decides, and picks it
-        let c = own.update(&g, Vec3::new(9.0, 0.25, 0.0), 0.2, false, &open);
+        let c = own.update(&g, Vec3::new(9.0, 0.25, 0.0), 0.2, false, &open, &|_, _| true);
         assert_eq!(c, Some(OwnChange::Deep(1)));
         // within 0.25 s of that, the near walk's pick is taken as it is
-        let c = own.update(&g, Vec3::new(19.0, 0.25, 0.0), 0.1, false, &open);
+        let c = own.update(&g, Vec3::new(19.0, 0.25, 0.0), 0.1, false, &open, &|_, _| true);
         assert_eq!(c, Some(OwnChange::Near(2)));
         // far from every point but 4: FUN_0014f7a0
-        let c = own.update(&g, Vec3::new(58.0, 0.25, 0.0), 0.1, false, &open);
+        let c = own.update(&g, Vec3::new(58.0, 0.25, 0.0), 0.1, false, &open, &|_, _| true);
         assert_eq!(c, Some(OwnChange::Far(3)));
     }
 
@@ -3886,7 +3942,7 @@ mod tests {
         for k in 0..20 * 20 * 2 {
             let (x, z, y) = ((k % 20) as f32 * 0.7 - 6.9, (k / 20 % 20) as f32 * 0.7 - 6.9, (k / 400) as f32 * 3.0);
             let Some(p) = made.point_at(Vec3::new(x, y, z)) else { continue };
-            own.update(&g, hips(x, y, z), 0.01, false, &open);
+            own.update(&g, hips(x, y, z), 0.01, false, &open, &|_, _| true);
             assert_eq!(own.point, Some(p), "at ({x}, {y}, {z})");
             assert!(g.straight(hips(x, y, z), g.nodes[p as usize].at + Vec3::Y * HIPS), "a straight way to it");
             assert_eq!(g.nearest_valid(hips(x, y, z)), Some(p), "the nearest to a place there too");
@@ -3895,20 +3951,79 @@ mod tests {
         assert!(stood > 300, "{stood}");
         let (low, high) = (made.point_at(Vec3::new(-6.0, 0.0, 0.0)), made.point_at(Vec3::new(0.0, 3.0, 0.0)));
         // (up from the ground onto the plate: its point once it stands there, not in the jump)
-        own.update(&g, hips(-6.0, 0.0, 0.0), 0.01, false, &open);
-        assert_eq!(own.update(&g, hips(0.0, 3.0, 0.0), 0.01, true, &open), None);
+        own.update(&g, hips(-6.0, 0.0, 0.0), 0.01, false, &open, &|_, _| true);
+        assert_eq!(own.update(&g, hips(0.0, 3.0, 0.0), 0.01, true, &open, &|_, _| true), None);
         assert_eq!(own.point, low);
-        own.update(&g, hips(0.0, 3.0, 0.0), 0.01, false, &open);
+        own.update(&g, hips(0.0, 3.0, 0.0), 0.01, false, &open, &|_, _| true);
         assert_eq!(own.point, high);
         // (off the map's edge by a metre, where the ground's nearest point is the edge's)
         let edge = made.point_at(Vec3::new(15.7, 0.0, 0.3));
-        own.update(&g, hips(16.8, 0.0, 0.3), 0.01, false, &open);
+        own.update(&g, hips(16.8, 0.0, 0.3), 0.01, false, &open, &|_, _| true);
         assert_eq!(own.point, edge, "looked for at once, the last look long ago");
         own.point = low;
-        assert_eq!(own.update(&g, hips(16.8, 0.0, 0.3), 0.01, false, &open), None, "and again only after 0.25 s");
+        assert_eq!(own.update(&g, hips(16.8, 0.0, 0.6), 0.01, false, &open, &|_, _| true), None, "and again only after 0.25 s");
         assert_eq!(own.point, low);
-        own.update(&g, hips(16.8, 0.0, 0.3), 0.3, false, &open);
+        own.update(&g, hips(16.8, 0.0, 0.6), 0.3, false, &open, &|_, _| true);
         assert_eq!(own.point, edge);
+        own.point = low;
+        own.update(&g, hips(16.8, 0.0, 0.6), 1.0, false, &open, &|_, _| true);
+        assert_eq!(own.point, low, "standing still only after 2 s");
+        own.update(&g, hips(16.8, 0.0, 0.6), 1.1, false, &open, &|_, _| true);
+        assert_eq!(own.point, edge);
+    }
+
+    /// The own point on a made map is one the character can walk to (#720): on a tower's top that has no points, 8 m over the ground, it
+    /// has none, and the ground's point nearest it is known for whoever comes to it; on the ground off its edge it has the
+    /// edge's, as far as a body gets there. Between the parts of a graph nothing leads (`joined`): no route is looked for.
+    #[test]
+    fn on_a_made_map_the_own_point_is_one_it_can_walk_to() {
+        let top = |high: f32| crate::bf::walk_field::tests::plate(Vec3::new(-2.0, high, -2.0), Vec3::new(2.0, high, 2.0));
+        let tower = flat_with(&[]).with_piece(&top(8.0), bevy::math::Mat4::IDENTITY).0;
+        let g = made_graph(&tower, Vec3::new(-10.0, 0.0, 0.0));
+        let (up, down) = (Vec3::new(0.3, 8.0 + HIPS, 0.3), Vec3::new(16.8, HIPS, 0.3));
+        let under = g.nearest_valid(up);
+        assert!(under.is_some() && g.nodes.iter().all(|n| n.at.y < 1.0), "no point on the top");
+        // (asked for each point it looks at, and there is none; then of one it had before it was put up there)
+        let mut own = OwnPoint::spawned();
+        assert_eq!(own.update(&g, up, 0.01, false, &open, &|_, _| false), None);
+        assert_eq!((own.point, own.near), (None, under));
+        own = OwnPoint { point: under, ..OwnPoint::spawned() };
+        assert_eq!(own.update(&g, up, 0.3, false, &open, &|_, _| false), Some(OwnChange::Lost));
+        assert_eq!((own.point, own.near), (None, under));
+        // (and with a way there)
+        assert_eq!(own.update(&g, up, 2.1, false, &open, &|_, p| Some(p) == under), under.map(OwnChange::Near));
+        assert_eq!((own.point, own.near), (under, None));
+        own = OwnPoint::spawned();
+        own.update(&g, down, 0.01, false, &open, &|_, _| false);
+        assert_eq!(own.point, None);
+        own.update(&g, down, 2.1, false, &open, &|_, _| true);
+        assert_eq!(own.point, g.made.as_ref().unwrap().point_at(Vec3::new(15.7, 0.0, 0.3)));
+        // (as near to two points, it keeps the one it has until another is 2 m nearer)
+        let sides = [0.0, 1.0].map(|x| g.nearest_valid(Vec3::new(x * 4.0 - 2.0, 8.0 + HIPS, 0.3)).unwrap());
+        assert_ne!(sides[0], sides[1]);
+        for had in sides {
+            own = OwnPoint { point: None, near: Some(had), ..OwnPoint::spawned() };
+            own.update(&g, up, 0.01, false, &open, &|_, _| false);
+            assert_eq!((own.point, own.near), (None, Some(had)), "no way to it");
+            own = OwnPoint { point: Some(had), ..OwnPoint::spawned() };
+            own.update(&g, up, 0.3, false, &open, &|_, _| true);
+            assert_eq!(own.point, Some(had));
+        }
+        // (one with a part of its own on the top: the two are apart)
+        let on = crate::bf::walk_field::tests::make_of(&tower, &[Vec3::new(-10.0, 0.0, 0.0), Vec3::new(0.0, 8.0, 0.0)]);
+        let mut g = Graph::default();
+        for (k, (p, to)) in on.points.iter().zip(&on.links).enumerate() {
+            g.push(&WorldPoint { at: p.at + Vec3::Y * 0.45, ..point(k as u32 + 1, 0.0, 0.0, &[]) });
+            g.nodes[k].links.clone_from(to);
+        }
+        g.made = Some(Arc::new(on.made));
+        let at = |x: f32, y: f32| g.made.as_ref().unwrap().point_at(Vec3::new(x, y, 0.3));
+        let (low, far, high) = (at(-10.0, 0.0), at(10.0, 0.0), at(0.3, 8.0));
+        assert!(g.joined(low, far) && !g.joined(low, high) && !g.joined(low, None) && !g.joined(None, None));
+        assert_eq!(g.plan(down, low, Dest::Point(high.unwrap()), None, &open).err(), Some(NoRoute::Unreachable));
+        assert!(g.plan(down, low, Dest::Point(far.unwrap()), None, &open).is_ok());
+        g.made = None;
+        assert!(g.joined(low, high) && g.joined(None, None), "a level's: the search says");
     }
 
     /// From a character's place to a position by the same point (#720): straight there where the made map's ground is

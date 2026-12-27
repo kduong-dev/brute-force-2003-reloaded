@@ -551,7 +551,7 @@ mod tests {
     /// The steering keeps to a made map's ground (#720, play_avoid.rs `keeps_ground`, `ground_shown`): from the top of a bank
     /// of 63 degrees no steer over its edge is taken, one along it or up the slope of 40 degrees behind it is; from a step down
     /// the bank only the one back up. There the feelers go by the ground, as where the way is open over it, and not across
-    /// the bank. On a level they steer as they like.
+    /// the bank. On a level they steer as they like, and so does one with no point of its own on the ground.
     #[test]
     fn the_steering_keeps_to_the_ground() {
         let a = map(|x, _| if x > 4.0 { -2.0 * (x - 4.0).min(4.0) } else { (-x).clamp(0.0, 8.0) * 0.84 });
@@ -559,6 +559,7 @@ mod tests {
         let at = |made: bool, x: f32, y: f32| {
             let mut m = Player::new(2);
             m.router.made = g.made.clone().filter(|_| made);
+            m.router.own.point = Some(0);
             m.position = Vec3::new(x, y, 0.0) - Vec3::Y * GROUND;
             m
         };
@@ -570,6 +571,12 @@ mod tests {
         let shown = |m: Player, x: f32, y: f32| avoid::ground_shown(&m, Vec3::new(x, y, 0.0)).is_some();
         assert!(shown(at(true, 3.2, 0.0), -2.0, 1.7) && shown(at(true, 4.4, -0.8), -2.0, 1.7));
         assert!(!shown(at(true, 3.2, 0.0), 10.0, -8.0) && !shown(at(false, 3.2, 0.0), -2.0, 1.7));
+        let lost = |x: f32, y: f32| {
+            let mut m = at(true, x, y);
+            m.router.own.point = None;
+            m
+        };
+        assert!(taken(lost(4.4, -0.8)) == [true; 3] && !shown(lost(4.4, -0.8), -2.0, 1.7));
     }
 
     /// A dash down a ramp of 44 degrees in a frame of 15 a second, 0.57 m, ends more than a step under the feet: they are brought
