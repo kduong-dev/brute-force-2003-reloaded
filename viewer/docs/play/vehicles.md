@@ -5622,8 +5622,8 @@ generator, a locker, gas cylinders, ammunition, two rifles and a hatch in the fl
 for the first time, at the sticks. **Reloaded's own design**, which the product owner approved on 2026-12-24 (the ticket's pictures),
 furnished with the game's own props, for one pilot and no passengers.
 
-**This is the first part of #985.** The door's moving, its steps and the climbing in and out are still to come: getting in and out are as
-[Vehicles 10](#vehicles-10-fly-the-chopper-562) has them, at once.
+**This was the first part of #985.** The door's moving, its steps and the climbing in and out came after, in
+[climbing in and out of the chopper](#vehicles-climbing-in-and-out-of-the-chopper-and-the-transports-doors-and-ladder-985-973).
 
 #### What the real game does
 
@@ -5818,7 +5818,8 @@ so a chopper drawn, or drawn again, in a frame has its cockpit in that frame, an
 
 * **Reloaded's own**, all of it: the game has no interior and no pilot. Fits, each labelled in its comment: how the pilot sits, the light of
   the roof and of the walls, the glass. The plain shapes' grey is a guess.
-* **Not done**, the rest of #985: the door's moving, the steps, walking in at them, the climbing in and out, the seat's sliding. **Not in it**
+* **Done since**: the door's moving, the steps, walking in at them, the climbing in and out, the seat's sliding
+  ([below](#vehicles-climbing-in-and-out-of-the-chopper-and-the-transports-doors-and-ladder-985-973)). **Not in it**
   (the ticket's): the guns (#820; the sight on the dashboard is only a shape), a view from the seat, sticks that move and screens that show
   something true, passengers, a pilot hit through the glass. The wreck is the game's.
 * **Known**: a map made in the editor has the choppers of the level it is made from, and no other: the editor neither puts one down nor copies
@@ -5839,17 +5840,21 @@ word "climb") over the whole move at the HUD's place (play_chopper_board.rs). **
   out through the door, down the steps, a few metres off) and the ride is left at once; the view blends back to the body as it would to a
   door. A chopper hanging clear of the ground (#824) keeps its hold prompt and goes in at once.
 * **The transport's passenger doors** are the game model's own panels: the triangles in the boxes the design cut (30 on the left, 35 on
-  the right of the model's parts, with their handles and frames) are cut out of the hull's parts and hung on nodes of their own, and both
+  the right of the model's parts) are cut out of the hull's parts and hung on nodes of their own, and both
   are **open at the start**: they slide 2.5 m along the hull to the tail. Walking up to a door offers "Hold [X] to close the door." ("to
   open the door." when shut); the 0.3 s hold toggles it and the panel slides shut or open in 0.8 s.
 * **The transport's ladder**: a ladder of our own at the design's place (rails x +-0.24, rungs every 0.3 m from the cabin floor up to the
   cockpit floor) and the four cabin chairs at the design's places are drawn inside. On foot on the left side ahead of the door, with the
-  left door open, the transport's usable offers "Hold [X] to climb." (at the ladder's foot the hull's collision keeps a body about 2.2 m
-  away, so the prompt reaches there and not at the door). Its 0.3 s hold starts `trans_in` (8.51 s: in through the left door, 4 s up the
+  left door open, the transport's usable offers "Hold [X] to climb." (the hull's collision keeps a body about 2.2 m from the ladder's
+  foot, so the prompt is offered standing on the left side ahead of the door's middle; at the door itself the door's own hold wins).
+  Its 0.3 s hold starts `trans_in` (8.51 s: in through the left door, 4 s up the
   ladder, the aisle, onto the pilot's seat at the controls) with the ring over it; the transport is flown only after it. **E landed**
-  plays `trans_out` (7.543 s) down and out through the door and the body is set down on the spot the ride would have used.
+  plays `trans_out` (7.543 s) down and out through the door; the last walk ends in the doorway, so the body is set down on the ground
+  just outside the left door, facing away from the hull.
 * **Not done** (the rest of #973): the furnished interior of the transport (the walls, floor, cockpit and hatch of play_interior.rs), and
-  passengers sitting on the cabin chairs during the flight: the chairs are drawn and placed, but nobody sits on them yet.
+  passengers sitting on the cabin chairs during the flight: the chairs are drawn and placed, but nobody sits on them yet. While the body
+  is inside the transport the follow camera has no cabin to sit in yet (no interior) and presses close to it, in `trans_in` and
+  `trans_out` alike.
 * **Hooks**: `BF_BOARD_LOG=1` logs each move's start and end, the door cut and each door's toggle. Run on the flat test map
   (`BF_TEST_PLACE=1.0,Attack chopper,4,0` with `BF_TEST_GOTO` walking at the steps and `BF_TEST_VEHICLE_LEAVE`; the transport with
   `BF_TEST_USE`), with captures of the climb, the seat, the doors sliding and the get-out.

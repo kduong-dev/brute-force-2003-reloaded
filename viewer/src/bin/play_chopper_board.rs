@@ -31,7 +31,7 @@
 //! transport's doors, draw the ladder, steps and chairs, and update the ring. `play_vehicles.rs` calls `ladder_ride`
 //! (the transport's hold's take-over) and `begin_out` (the get-out).
 //!
-//! **Hooks.** BF_BOARD_LOG=1: each move's start and end, each door toggle.
+//! **Hooks.** BF_BOARD_LOG=1: each move's start and end, the transport's door cut, each door toggle.
 
 use std::sync::Mutex;
 
@@ -67,7 +67,7 @@ const LADDER_FOOT: Vec3 = Vec3::new(0.0, CF, LZ + 0.42);
 /// (the transport's collision is the attack chopper's, wider than its cabin), and the prompt is for the left side alone, ahead of
 /// the passenger door (`LADDER_ZONE_Z`) so the door's own toggle keeps its place at the door.
 pub(super) const LADDER_REACH: f32 = 3.2;
-pub(super) const LADDER_ZONE_Z: f32 = -2.3;
+pub(super) const LADDER_ZONE_Z: f32 = -2.0;
 /// The transport's passenger doors in its frame: the boxes the design cut (left x -1.74..-1.21, right 1.21..1.74, y -1.9..0.89,
 /// z -3.0..-0.27), with a centimetre or two of margin. Both slide 2.5 m to the tail to open.
 const DOOR_BOX: [[Vec3; 2]; 2] = [
@@ -205,10 +205,27 @@ fn begin(kind: Kind, v: &Vehicle, player: &mut Player, home: Vec3, yaw: f32, ski
 /// The get-out: E landed in a chopper (`exit` is the spot `control` would set the body down on). True when the move plays
 /// and the ride is left to it (`control` calls `leave` with no exit: the body's way out is the move).
 pub(super) fn begin_out(v: &Vehicle, exit: Exit, player: &mut Player, log: bool) -> bool {
-    let kind = if v.arch == super::chopper::TRANSPORT { Kind::TransportOut } else { Kind::ChopperOut };
-    begin(kind, v, player, exit.feet, exit.yaw, 0.0, log);
+    let transport = v.arch == super::chopper::TRANSPORT;
+    let kind = if transport { Kind::TransportOut } else { Kind::ChopperOut };
+    // (#973: the transport's last walk ends in the doorway at the left, so the body is set down on the ground just outside it)
+    let place = v.place();
+    let (feet, yaw) = if transport {
+        let mut p = place.transform_point3(OUTSIDE_LEFT_DOOR);
+        p.y = exit.feet.y;
+        // (facing away from the hull: out from the left door, so the camera behind him stands clear of the chopper)
+        let door = place.transform_point3(DOOR_CENTRE[0]);
+        let out = Vec2::new(p.x - door.x, p.z - door.z);
+        (p, (-out.x).atan2(-out.y))
+    } else {
+        (exit.feet, exit.yaw)
+    };
+    begin(kind, v, player, feet, yaw, 0.0, log);
     true
 }
+
+/// Where the body is set down after `trans_out`: the ground straight out from the left door, in the transport's frame (the design's
+/// last walk ends at (-1.0, CF, -1.0), in the doorway).
+const OUTSIDE_LEFT_DOOR: Vec3 = Vec3::new(-2.7, 0.0, -1.0);
 
 /// The move's pose for `p` this frame (play.rs `step_player`, after `vehicle_seated::pose`): replaces `pose` and places the
 /// root at the animated root, or returns false when no move plays for `p`.
@@ -279,7 +296,10 @@ pub(super) struct Board { hold: f32, target: Option<(u32, usize)>, latch: bool }
 pub(super) fn plugin(app: &mut App) {
     app.init_resource::<Board>()
         .add_systems(OnEnter(AppState::Playing), reset)
-        .add_systems(super::cockpit::CockpitUpdate, (finish_or_board, part_motion, door_prompt, ring_hud).chain()
+        // (the prompt is drawn by play_hints.rs `draw` in Update: set it after the targets, before the draw)
+        .add_systems(Update, door_prompt.after(super::weapon_pickups::use_target).before(super::triggers::hints::prompt_set)
+            .run_if(in_state(AppState::Playing)))
+        .add_systems(super::cockpit::CockpitUpdate, (finish_or_board, part_motion, ring_hud).chain()
             .before(super::cockpit::fit).run_if(in_state(AppState::Playing)));
 }
 
@@ -689,27 +709,28 @@ fn door_prompt(usables: Option<Res<Usables>>, ctl: Res<VehicleControl>, player: 
     }
     let Some(usables) = usables else { reset(&mut board); return };
     let feet = player.position + Vec3::Y * GROUND;
-    let mut best: Option<(u32, usize, f32)> = None;
+    let mut best: Option<(u32, usize, f32, Vec3)> = None;
     for v in usables.choppers().filter(|v| v.arch == super::chopper::TRANSPORT && v.usable() && !v.rolling() && !v.hanging()) {
         let place = v.place();
         for side in 0..2 {
             let w = place.transform_point3(DOOR_CENTRE[side]);
             let d = Vec2::new(w.x - feet.x, w.z - feet.z).length();
             if d <= DOOR_NEAR && (w.y - player.position.y).abs() <= 2.6 && best.is_none_or(|b| d < b.2) {
-                best = Some((v.name, side, d));
+                best = Some((v.name, side, d, w));
             }
         }
     }
-    let Some((name, side, _)) = best else { reset(&mut board); return };
+    let Some((name, side, _, at)) = best else { reset(&mut board); return };
     let want_open = DOORS.lock().ok().and_then(|d| d.iter().find(|s| s.name == name).map(|s| s.want[side])).unwrap_or(true);
     let text = if want_open { DOOR_PROMPT_SHUT } else { DOOR_PROMPT_OPEN };
     let ours = match &use_panel.prompt {
         None => {
             use_panel.prompt = Some(Prompt::Special { glyph: true, text: text.to_string() });
+            use_panel.target = Some(at);
             use_panel.ring.colour = RingColour::Usable;
             true
         }
-        Some(Prompt::Special { text: t, .. }) => t == text,
+        Some(Prompt::Special { text: t, .. }) => t == text && use_panel.target == Some(at),
         _ => false,
     };
     if !ours {
@@ -766,8 +787,9 @@ fn ring_hud(mut commands: Commands, mut game: ResMut<GameData>, mut images: ResM
         return;
     }
     let seen = SEEN.lock().ok().and_then(|s| s.clone()).filter(|s| s.t < s.total);
-    if !hud.spawned {
-        let Some(_) = seen.as_ref() else { return };
+    // (made at the first move, and made again on a map after the last one's HUD was despawned: `parts` empty)
+    if parts.is_empty() {
+        let Some(_) = seen.as_ref() else { hud.spawned = false; return };
         let base = texture(&mut game.0, &mut images, &mut cache, RING_BASE);
         hud.texels = game.0.texture_rgba(RING_FILL);
         hud.image = None;
@@ -780,6 +802,7 @@ fn ring_hud(mut commands: Commands, mut game: ResMut<GameData>, mut images: ResM
         commands.spawn((RingPart::Label, ChildOf(screen), Visibility::Hidden, record_text("", LABEL_AT.x, LABEL_AT.y, &BODY12,
                         vec![Color::srgb_u8(LABEL_COLOUR[0], LABEL_COLOUR[1], LABEL_COLOUR[2])], Some(shadow), Across::Centre)));
         hud.spawned = true;
+        hud.image = None;
         return;
     }
     for (e, part, mut vis) in &mut parts {
@@ -832,7 +855,6 @@ mod tests {
 
     #[test]
     fn the_door_boxes_and_parts_are_the_designs() {
-        let _ = (LADDER_FOOT, LADDER_REACH, STEP_START, STEP_RADIUS);
         // (the design's ladder rails are at x +-0.24, its four chairs in the cabin)
         assert_eq!(CHAIRS.len(), 4);
         for (x, z, _) in CHAIRS {
