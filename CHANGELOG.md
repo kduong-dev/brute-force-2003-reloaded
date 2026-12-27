@@ -6,6 +6,10 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ## [Unreleased]
 
+### Added
+
+- The map editor's vehicles group now has the attack chopper and a transport chopper (made from the original transport model as a stand-in). Both can be placed, moved, copied, saved in a map and flown.
+
 ## [0.2.1] - 2026-12-25
 
 Better bots: they hunt, fight back and find their way round the arenas, and characters stand, run and

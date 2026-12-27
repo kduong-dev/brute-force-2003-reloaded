@@ -1,7 +1,10 @@
-//! Hummers the map editor puts down (#662): the object tool's "vehicles" group (play_testtools.rs `VEHICLES`) has the hummer, and
+//! Vehicles the map editor puts down (#662, #824): the object tool's "vehicles" group (play_testtools.rs `VEHICLES`) has the hummer,
 //! one put down with it is the drivable hummer a level places (#554-#559, #639, #645, #650, #663): the use prompt, the ride, the exit
-//! spots, the sounds, its hit points, its death and its wreck. docs/play/vehicles.md ("A hummer the map editor puts down") and
-//! docs/editor.md have the checks.
+//! spots, the sounds, its hit points, its death and its wreck. Since #824 the group also has the attack chopper (`fv_chopper`,
+//! play_chopper.rs `CHOPPER`) and a makeshift transport chopper (the original `xv_transport`, `TRANSPORT`): one put down is made as a
+//! level's chopper is (its model, hit points and collision, the usable of `Usable::of_chopper`) and play_chopper.rs's flight flies it;
+//! the transport has no collision of its own in the data and takes the chopper's. docs/play/vehicles.md ("A hummer the map editor puts
+//! down", "Choppers the map editor puts down") and docs/editor.md have the checks.
 //!
 //! The tool puts down a root where its see-through copy was (its lowest vertex, the tyres', on the ground, turned as the copy was) and
 //! marks it `LateVehicle`; this module makes it what a level's hummer is at the map's load, in that same frame (`late_vehicles`), once
@@ -81,6 +84,13 @@ pub(super) struct LateVehicle {
 /// its hangar among them, and 1 LU_OUTDOOR: #662's count over the levels). The demo's choice: a placement's own light-usage is its
 /// level's, and nothing in the data picks one for a hummer put down anywhere.
 pub(super) const LIGHT_USAGE: u8 = LU_GEOSET;
+
+/// Whether `kind` is a chopper the object tool puts down (#824, `VEHICLES`): the attack chopper (`fv_chopper`, play_chopper.rs
+/// `CHOPPER`) or the makeshift transport chopper (the original `xv_transport`, `TRANSPORT`). Both are made a level's chopper is and
+/// flown by play_chopper.rs; a hummer is driven by play_driving.rs.
+pub(super) fn is_chopper(kind: u32) -> bool {
+    matches!(kind, super::chopper::CHOPPER | super::chopper::TRANSPORT)
+}
 
 /// The sounds a hummer plays that a map's libraries may lack, each borrowed from other levels' where a map has a hummer (play.rs
 /// `load_map`): the engine and the door (#639, play_vehicle_sound.rs), the horn (#645, play_vehicle_horn.rs), a damaged one's zap and
@@ -181,11 +191,13 @@ fn late_vehicles(mut commands: Commands, placed: Query<(Entity, &LateVehicle, &T
     for (e, late, &place) in &placed {
         commands.entity(e).remove::<LateVehicle>();
         let kind = late.kind;
+        let chopper = is_chopper(kind);
+        let word = if chopper { "chopper" } else { "hummer" };
         let Some(arch) = game.0.object_meshes.get(&kind).copied() else {
-            println!("placed hummer: type h_{kind:08x} has no model in the loaded data");
+            println!("placed {word}: type h_{kind:08x} has no model in the loaded data");
             continue;
         };
-        // its model, as a level draws its hummer (`spawn_level`: the parts on the root, by the pair the light-usage picks)
+        // its model, as a level draws its hummer or chopper (`spawn_level`: the parts on the root, by the pair the light-usage picks)
         let parts = object_parts(&mut game.0, arch, &mut meshes, &mut level_materials, &mut images, &lamps, &mut book.cache);
         let indoor = &mut book.indoor;
         spawn_object_parts(&mut commands, &parts, e, |p| {
@@ -195,36 +207,59 @@ fn late_vehicles(mut commands: Commands, placed: Query<(Entity, &LateVehicle, &T
         let name = name_of(n);
         let mut assets = ModelAssets { meshes: &mut meshes, materials: &mut materials, images: &mut images, bindposes: &mut bindposes };
         let Some(b) = scenery.add_turret(&mut commands, &mut game.0, &mut assets, ale.as_deref_mut(), kind, name, place, e) else {
-            println!("placed hummer: type h_{kind:08x} has no hit points: left as a model");
+            println!("placed {word}: type h_{kind:08x} has no hit points: left as a model");
             continue;
         };
         book.made += 1;
-        // its collision and its blocker, as a level's arena has a hummer's (`Arena::new`: the model's physics surfaces, and the level's
-        // blocker for it, of its archetype's blocker surface at its transform)
-        let tris: Vec<([Vec3; 3], u8)> = bf_viewer::arena::physics_tris(&game.0, arch).into_iter().map(|(t, _, m)| (t, m)).collect();
+        // its collision and its blocker, as a level's arena has a hummer's or a chopper's (`Arena::new`: the model's physics surfaces,
+        // and the level's blocker for it, of its archetype's blocker surface at its transform)
+        let physics = |arch: u32| -> Vec<([Vec3; 3], u8)> {
+            bf_viewer::arena::physics_tris(&game.0, arch).into_iter().map(|(t, _, m)| (t, m)).collect()
+        };
+        let mut tris = physics(arch);
+        // (the transport model has no collision of its own in the data: it takes the chopper's, its footprint the same, #824; the
+        // transport's hull reaches 2.27 m under its origin, the chopper's 0.02 m over it, so the chopper's collision moved down by that
+        // stands on the transport's own ground plane in the frame the editor put it in)
+        if tris.is_empty() && kind == super::chopper::TRANSPORT {
+            if let Some(a) = game.0.object_meshes.get(&super::chopper::CHOPPER).copied() {
+                tris = physics(a);
+                if let (Some(low), Some(chopper_low)) = (super::chopper::lowest(&game.0, arch), super::chopper::lowest(&game.0, a)) {
+                    for (t, _) in &mut tris {
+                        for v in t {
+                            v.y += low - chopper_low;
+                        }
+                    }
+                }
+            }
+        }
         let blocker = game.0.archetype_blocker(arch).map(|s| game.0.collision(s)).unwrap_or_default();
         if tris.is_empty() {
-            println!("placed hummer h_{name:08x}: its model h_{arch:08x} has no collision in the loaded data: shots pass through it");
+            println!("placed {word} h_{name:08x}: its model h_{arch:08x} has no collision in the loaded data: shots pass through it{}",
+                     if chopper { ", and it can't be flown" } else { "" });
         }
         let rest = place.compute_matrix();
         let (arena, object) = world::Arena::place_vehicle(&tris, &blocker, rest, GROUND, b);
         // (what the editor's selection moves it by: its number and where it was put, #623)
         commands.entity(e).insert(InArena { object, rest });
-        let Some(v) = Vehicle::made(name, object as usize, arch, rest, &game.0, super::vehicle_wreck::footprint(&game.0)) else {
-            println!("placed hummer h_{name:08x}: its model h_{arch:08x} can't be measured: it can't be driven");
+        // (a hummer's wreck footprint: a chopper has no wreck of its own, it is flown as a level's is)
+        let wreck = if chopper { None } else { super::vehicle_wreck::footprint(&game.0) };
+        let Some(v) = Vehicle::made(name, object as usize, arch, rest, &game.0, wreck) else {
+            println!("placed {word} h_{name:08x}: its model h_{arch:08x} can't be measured: it can't be {}", if chopper { "flown" } else { "driven" });
             continue;
         };
-        usables.add(Usable::of_vehicle(v.clone()));
-        // (in the air: its car made now, so the drive's physics takes it down, `Driving::drop_in`)
-        if late.air {
+        usables.add(if chopper { Usable::of_chopper(v.clone()) } else { Usable::of_vehicle(v.clone()) });
+        // (a hummer in the air: its car made now, so the drive's physics takes it down, `Driving::drop_in`; a chopper hangs where it is
+        // put and flies from there when someone gets in)
+        if late.air && !chopper {
             driving.drop_in(&v, &arena, now, std::env::var("BF_VEHICLE_LOG").is_ok());
         }
         if log {
             let hp = game.0.object_types.get(&kind).map_or(0.0, |t| t.hitpoints);
-            println!("t {now:.2}: placed hummer h_{name:08x} (vehicle:{n}): type h_{kind:08x}, model h_{arch:08x}, at {:.2}{}, {hp} hp, object {object}, \
-                      breakable {b}, collision {} triangles, blocker {} triangles; drawn by light-usage {LIGHT_USAGE} with {} parts{}",
-                     place.translation, if late.air { " in the air (it falls)" } else { "" }, tris.len(), blocker.len(), parts.len(),
-                     if v.rig.is_some() { "" } else { "; no wheels in its model: it isn't driven" });
+            let note = if chopper || v.rig.is_some() { "" } else { "; no wheels in its model: it isn't driven" };
+            println!("t {now:.2}: placed {word} h_{name:08x} (vehicle:{n}): type h_{kind:08x}, model h_{arch:08x}, at {:.2}{}, {hp} hp, object {object}, \
+                      breakable {b}, collision {} triangles, blocker {} triangles; drawn by light-usage {LIGHT_USAGE} with {} parts{note}",
+                     place.translation, if late.air { if chopper { " in the air" } else { " in the air (it falls)" } } else { "" }, tris.len(),
+                     blocker.len(), parts.len());
         }
     }
     // the sounds the map lacks, with the first hummer made on it
@@ -314,6 +349,14 @@ mod tests {
     fn a_placed_hummer_is_lit_by_each_geosets_flag() {
         assert_eq!(LIGHT_USAGE, 3);
         assert!(indoor_lit(LIGHT_USAGE, true) && !indoor_lit(LIGHT_USAGE, false));
+    }
+
+    /// #824: the two choppers the group has (`fv_chopper`, `xv_transport`) are made a level's chopper is and flown by play_chopper.rs;
+    /// the hummer is not one of them.
+    #[test]
+    fn the_choppers_are_made_as_choppers() {
+        assert!(is_chopper(super::super::chopper::CHOPPER) && is_chopper(super::super::chopper::TRANSPORT));
+        assert!(!is_chopper(super::super::vehicles::HUMMER));
     }
 
     /// The sounds borrowed for it are the five a hummer map's load borrows, each its own.

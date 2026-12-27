@@ -274,8 +274,8 @@ fn update(mut commands: Commands, mut ctl: ResMut<VehicleControl>, mut game: Res
     let hud = &mut s.hud;
     if hud.root.is_none() {
         let Some(font) = font else { return };
-        // (its type's hit points: the hummer's 100, a chopper's 400, #562)
-        let kind = if craft == Craft::Chopper { super::chopper::CHOPPER } else { HUMMER };
+        // (its type's hit points: the hummer's 100, a chopper's 400, the transport chopper's 40, #562, #824: its model is its type's)
+        let kind = if craft == Craft::Chopper { s.vehicle.arch } else { HUMMER };
         let ty = game.0.shootable(kind).map_or(0.0, |t| t.hitpoints);
         hud.full = ty.max(hp.unwrap_or(0.0));
         make(&mut commands, &mut game.0, &mut images, &mut cache, &font.0, hud, hp.is_some() && !off.0, craft);

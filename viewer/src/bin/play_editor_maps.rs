@@ -2613,7 +2613,8 @@ mod tests {
         }
     }
 
-    /// #662: a hummer the object tool put down is written `"object": "vehicle"` with its type's key, and read back the same, in or out
+    /// #662, #824: a vehicle the object tool put down (the hummer, the attack chopper, the transport chopper) is written
+    /// `"object": "vehicle"` with its type's key, and read back the same, in or out
     /// of the air (it falls from there); the object tool's kind goes to the word and back. An older demo, which doesn't know the word,
     /// passes over the entry and keeps it (`unknown_kinds_are_reported_and_skipped`), so the version stays 1.
     #[test]
@@ -2633,6 +2634,21 @@ mod tests {
         assert_eq!(ObjectKind::Vehicle.kind(hummer, &super::super::grenade::GrenadeKits::default()), Some(Kind::Vehicle(hummer)));
         assert_eq!((ObjectKind::named("vehicle"), ObjectKind::Vehicle.word()), (Some(ObjectKind::Vehicle), "vehicle"));
         assert_eq!(VERSION, 1);
+        // (#824: the attack chopper and the transport chopper are `vehicle` entries too, by their own types)
+        for (key, label) in [(super::super::chopper::CHOPPER, "Attack chopper"), (super::super::chopper::TRANSPORT, "Transport chopper")] {
+            let entry = FilePlacement { id: 3, thing: FileThing::Object { what: ObjectKind::Vehicle, key, team: None, label: label.into(),
+                                                                                         light: LightUse::Level },
+                                         at: Vec3::new(32.25, -4.0, -197.75), yaw: 3.1416, air: false, sunk: 0.0 };
+            let map = MapFile { version: VERSION, level: "flat".into(), placed: vec![entry], ..default() };
+            let text = map.to_json();
+            assert!(text.contains("\"object\": \"vehicle\"") && text.contains(&format!("\"type\": \"h_{key:08x}\"")), "{text}");
+            let (back, problems) = MapFile::from_json(&text).expect("read back");
+            assert!(problems.is_empty(), "{problems:?}");
+            assert_eq!(back, map);
+            assert_eq!(back.to_json(), text);
+            assert_eq!(ObjectKind::of(Kind::Vehicle(key), None), Some((ObjectKind::Vehicle, key)));
+            assert_eq!(ObjectKind::Vehicle.kind(key, &super::super::grenade::GrenadeKits::default()), Some(Kind::Vehicle(key)));
+        }
     }
 
     /// #769: a piece set into the ground is written with its depth (`sunk`, only where it has one: a file

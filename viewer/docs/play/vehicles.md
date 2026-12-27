@@ -4666,6 +4666,46 @@ demo's own, as for a level's (the sections above).
   the unit test `a_hummer_gone_over_the_edge_takes_its_riders_down` has the rule); a hand-over to a rider while the hummer falls; a
   placed hummer in a liquid (#650's flooding takes any hummer in `Usables`).
 
+### Choppers the map editor puts down (#824)
+
+The map editor's object tool has two choppers in its "vehicles" group: the **attack chopper** (`fv_chopper`, h_f96a4b05, 400 hp), the
+Confed chopper Vehicles 10 flies on a level, and a **makeshift transport chopper** (`xv_transport`, h_f8f66fa8, 40 hp), the original
+game's animated transport on m01_a (`fv_transport_0`, 20 m long and 12 m wide, the chopper's footprint; its two sliding doors don't
+open yet). One put down is made as a level's chopper is (`play_placed_vehicles.rs` `late_vehicles`) and flown by play_chopper.rs the
+same way. **Reloaded's own** (the game flies no chopper by hand, Vehicles 10); the transport is a stand-in until #973 gives it its
+own flight, seats and doors. The editor's side is [editor.md](../editor.md), "Vehicles".
+
+* **What it is made as**: its `Vehicle` record (`Vehicle::made`, measured as a level's; `Vehicle::arch` gives the flight its model's
+  hardpoints, `Gear::of`), its model's geosets drawn as a level's (`LIGHT_USAGE`, the level's lamps), its hit points and debris in the
+  scenery's list (`Scenery::add_turret`), its collision in the arena under one object number past the level's
+  (`Arena::place_vehicle`), and its usable with the prompt "Hold [X] to fly the chopper." (`Usable::of_chopper`, `Craft::Chopper`).
+  Its name is `vehicle:<n>`, from 0 in the order made on the map, shared with placed hummers (play_placed_vehicles.rs `name_of`):
+  `BF_TEST_VEHICLE_ENTER=<s>,vehicle:<n>` gets into it. The attack chopper's collision is its model's; the transport model has none
+  of its own in the data, so it takes the attack chopper's (the footprint is the same, 966 triangles). The transport's hull reaches
+  2.27 m under its origin (its model's lowest vertex, where the editor stands it on the ground): the chopper's collision is moved down
+  by that onto the transport's own hull's bottom, and the flight's feet, when a model lacks the chopper's foot hardpoints, are at the
+  model's lowest point (the transport's at -2.27 m; its engine's and nose's hardpoints it has). Its prompt, reach and exit spots are
+  measured from its hull's bottom (`Footprint::levels`), so getting in and out works as for the chopper. Its blocker, if its archetype
+  names one, is put in as a hummer's is.
+* **Its flight**: play_chopper.rs's: the same speeds, controls, engine loop (`h_1f936150`, borrowed with the first placed vehicle on a
+  map whose level has none), beacons, landing and get-out. The ceiling's tops are measured once for the map (`Fleet::measure`): at
+  the map's start where the level has a `fv_chopper`, else at the first flight in a placed one (60 m over the floor with no level to
+  measure). A transport flies with the chopper's numbers: it is not heavier or slower yet (#973).
+* **Damage**: the attack chopper has the level chopper's 400 hp, damage factors, debris and `exp-chopper-master` blast; the transport
+  has its type's 40 hp and no debris, so shot down it dies where it is and is flown no more. Neither has a wreck of its own (as a
+  level's chopper has none). The HUD's bar is full at the vehicle's own type's hit points (the transport's 40, the attack chopper's
+  400; `play_vehicle_hud.rs` reads the vehicle's model type).
+* **Hooks**: `BF_TEST_PLACE=<s>,attack chopper,<x>,<z>[,<yaw>[,<height>]]` and `...,transport chopper,...` put one down (the words
+  `attack` and `transport` find them); in the air a chopper hangs where it is put. `BF_TEST_VEHICLE_ENTER=<s>,vehicle:<n>` gets in;
+  `BF_TEST_PILOT` flies it; `BF_TOOLS_LOG=1` or `BF_VEHICLE_LOG=1` print each one made.
+* **Checked in test runs** (`--test` and `BF_TEST_MAP_FILE`, `BF_VEHICLE_LOG=1`): on the flat test map, an attack chopper and a
+  transport put down with `BF_TEST_PLACE` were got into (`BF_TEST_VEHICLE_ENTER`), lifted off, climbed (ceiling y 58.95) and flew,
+  and the transport came down and landed on its gear where it was put; its HUD read 40 of 40. Ember Isles' map file's 1T1 transport
+  (the converted scenery piece) was got into, lifted off at 5.04 s and landed at 15.06 s at [-168.00, 1.26, -41.00], 0.00 m from
+  where the map put it. All nine large maps with chopper pads loaded their choppers and transports (20 attack choppers, 8 transports;
+  the maps' files in `originals/`). Not checked in a windowed run: the editor's own click, copy and paste, and a save and reload
+  through the editor's UI (the unit test `a_hummer_round_trips_as_a_vehicle` covers saving and loading the three types).
+
 ### Vehicles: back where it was placed at a squad deathmatch's new round (#800)
 
 Squad deathmatch's maps with a hummer (sdm_e10's `fv_hummer_0` in its garage, sdm_m03's) give it back at every new round: where the

@@ -1860,8 +1860,8 @@ impl Things<'_, '_> {
 
     /// What a copy of it is (`Clip`) and where its original's lowest point is (a piece's origin): a
     /// placed thing's from its listing; a level object's pickup, gun or breakable as the object tool's
-    /// entry of its type, if it has one, from its foot (`Things::base`), a hummer as the object tool's
-    /// (#662: drivable, ahead of the scenery tool's static piece of it), and a turret the same way (#623:
+    /// entry of its type, if it has one, from its foot (`Things::base`), a hummer or a chopper as the object tool's
+    /// (#662, #824: drivable or flyable, ahead of the scenery tool's static piece of it), and a turret the same way (#623:
     /// the object tool's "Human turret on its stand" for one on a stand, `level_stand`, with the
     /// turret's team); a level object that is static scenery (#622: `testscenery::is_piece`, not a door)
     /// as the scenery tool's piece of its level and type, from its origin, turned as it is about the
@@ -1883,7 +1883,7 @@ impl Things<'_, '_> {
                     t if t == h("weapon-object") => Kind::Weapon(p.kind),
                     t if t == H_TURRET_OBJECT && self.level_stand(i).is_some() => Kind::OnStand(p.kind),
                     t if t == H_TURRET_OBJECT => Kind::Turret(p.kind),
-                    _ if p.kind == HUMMER => Kind::Vehicle(p.kind),
+                    _ if p.kind == HUMMER || super::placed_vehicles::is_chopper(p.kind) => Kind::Vehicle(p.kind),
                     _ => Kind::Breakable(p.kind),
                 };
                 // (a turret's team, the level's: its placement's item-alignment, #475)
@@ -1934,14 +1934,14 @@ fn level_label(game: &Game, catalogue: &Catalogue, p: &Placed) -> String {
 
 /// A level object's category in the panel's list, by its element and type: a breakable is one that
 /// breaks (`Game::breakable`: a debris list; most of the scenery has hit points and stays whole); a
-/// hummer is a vehicle (#662, the object tool's group).
+/// hummer or a chopper is a vehicle (#662, #824, the object tool's group).
 fn level_category(game: &Game, p: &Placed) -> &'static str {
     match p.tag {
         t if t == h("inventory-object") => "level: pickups",
         t if t == h("weapon-object") => "level: weapons",
         H_TURRET_OBJECT => "level: turrets",
         H_LIQUID_OBJECT => "level: liquids",
-        _ if p.kind == HUMMER => "level: vehicles",
+        _ if p.kind == HUMMER || super::placed_vehicles::is_chopper(p.kind) => "level: vehicles",
         _ if game.breakable(p.kind).is_some() => "level: breakables",
         _ => "level: scenery and objects",
     }
@@ -1977,13 +1977,13 @@ fn placed_thumb(thing: &Thing, catalogue: &Catalogue, pieces: &super::testscener
     }
 }
 
-/// A level object's row picture: a pickup's, a gun's, a breakable's or a hummer's (#662) as the object
+/// A level object's row picture: a pickup's, a gun's, a breakable's, a hummer's or a chopper's (#662, #824) as the object
 /// tool's entry of its type has it, if one does; none for the rest (their models are the level's).
 fn level_thumb(p: &Placed, catalogue: &Catalogue) -> super::thumbs::Thumb {
     let kind = match p.tag {
         t if t == h("inventory-object") => Kind::Pickup(p.kind),
         t if t == h("weapon-object") => Kind::Weapon(p.kind),
-        _ if p.kind == HUMMER => Kind::Vehicle(p.kind),
+        _ if p.kind == HUMMER || super::placed_vehicles::is_chopper(p.kind) => Kind::Vehicle(p.kind),
         _ => Kind::Breakable(p.kind),
     };
     super::testtools::placed_object_thumb(catalogue, kind)

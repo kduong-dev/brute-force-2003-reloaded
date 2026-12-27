@@ -418,6 +418,8 @@ pub(super) struct Vehicle {
     /// the arena's object number (`Tri::object`), what its collision is by: a level's its place in `Level::objects`, the map
     /// editor's one past them (`Arena::place_vehicle`)
     pub object: usize,
+    /// its object type's archetype (the model the flight reads its hardpoints from, play_chopper.rs `Gear::of`)
+    pub arch: u32,
     /// its transform as the level places it, or as the map editor put it down; where it is now is `place`
     pub rest: Mat4,
     /// the box round its collision (`Hull`)
@@ -505,7 +507,7 @@ impl Vehicle {
         let drawn = model.unwrap_or(hull);
         let door_z = Hull::of(doors).map_or((hull.lo.z + hull.hi.z) * 0.5, |d| (d.lo.z + d.hi.z) * 0.5);
         let rig = super::driving::Rig::of(&tyres, &rims, &axles);
-        Some(Vehicle { name, object, rest, hull, drawn, door_z, rig, wreck })
+        Some(Vehicle { name, object, arch, rest, hull, drawn, door_z, rig, wreck })
     }
 
     /// Where it is now: the arena's place for it if it is movable and has been moved (BF_TEST_MOVE_OBJECT, #553, and the map
@@ -941,10 +943,11 @@ impl Footprint {
     /// The heights a floor at `at` (x, z across the ground) is measured from (`Floor::fits`, `ground_in`): the ground the hummer rests on there
     /// (the plane of the face it lies on, `Rest`: a hummer across a slope has the slope's own height there) and its lowest corner (a hummer
     /// propped on a rock has its face's plane in the air and its lowest corner on the ground); a floor near either is level with it. A level
-    /// hummer's two are its origin's height, as before #635.
+    /// hummer's two are its origin's height, as before #635, or its hull's lowest point where the hull reaches under its origin (#824: the
+    /// transport chopper's collision sits on its hull's bottom, 2.27 m under the origin the editor placed it by).
     fn levels(&self, at: Vec2) -> [f32; 2] {
         match self.rest {
-            None => [self.frame.w_axis.y; 2],
+            None => [self.frame.w_axis.y + self.hull.lo.y.min(0.0); 2],
             Some(r) => [r.height(at), r.lowest],
         }
     }
@@ -1940,7 +1943,7 @@ mod tests {
     /// A hummer as the real one measures (`LO`..`HI`, its doors' centre 0.42 m ahead of the middle: BF_VEHICLE_LOG's "doors at z -0.42"),
     /// placed at sdm_e10's `fv_hummer_0`.
     fn hummer() -> Vehicle {
-        Vehicle { name: bf_viewer::bf::hash::h("fv_hummer_0"), object: 7, rest: Mat4::from_translation(Vec3::new(47.6, 16.9, -31.5)),
+        Vehicle { name: bf_viewer::bf::hash::h("fv_hummer_0"), object: 7, arch: HUMMER, rest: Mat4::from_translation(Vec3::new(47.6, 16.9, -31.5)),
                   hull: Hull { lo: LO, hi: HI }, drawn: Hull { lo: LO, hi: HI }, door_z: -0.42, rig: None, wreck: None }
     }
 
