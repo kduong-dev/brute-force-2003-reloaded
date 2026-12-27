@@ -1,8 +1,8 @@
 //! The outside of the Phoenix (#982, `super`): the wreck of e40 and e06 set level and made whole again, with the front hull and the
-//! cockpit it lacks (`super::front`, `super::cockpit`) and the troop ship's landing legs, nose guns and row of ports on it. Every shape of
-//! the game's is taken from the player's own files when the ship is built; what is here is what is done with it, to the design's numbers
-//! (#982's model, accepted by the product owner): how the wreck is turned, where it is cut, what is mirrored, where a piece goes, and
-//! between which places our own plates close what the wreck has open.
+//! cockpit it lacks (`super::front`, `super::cockpit`), the troop ship's landing legs and row of ports on it, and the housing of its guns
+//! (`super::turret`). Every shape of the game's is taken from the player's own files when the ship is built; what is here is what is done
+//! with it, to the design's numbers (#982's model, accepted by the product owner): how the wreck is turned, where it is cut, what is
+//! mirrored, where a piece goes, and between which places our own plates close what the wreck has open.
 //!
 //! The wreck's mesh is 25 welded pieces, told apart by where they are, as the mesh names none:
 //!
@@ -18,7 +18,7 @@ use bevy::math::{Mat3, Vec2, Vec3};
 
 use super::dress::{plated, wound, Dress, Plate};
 use super::front::{self, BACK};
-use super::{arm, braces, cockpit};
+use super::{arm, braces, cockpit, turret};
 use crate::bf::character::Geoset;
 use crate::ship_rooms::clip::{area, fan, less_all, split, Cell, Half, Vertex};
 use crate::ship_rooms::{pieces, sheets, triangles, Sheet, Triangle};
@@ -71,8 +71,6 @@ const LEGS: [Part; 3] = [
     Part { boxes: &[(Vec3::new(-0.6, -1.0, -17.8), Vec3::new(0.0, 0.3, -16.5))], from: Vec3::new(0.19, -0.98, -17.0), to: Vec3::new(0.0, SOLES, -9.6), scale: Vec3::new(-1.0, 1.0, 1.0), both: false },
     Part { boxes: &[(Vec3::new(3.1, -1.0, -1.6), Vec3::new(7.6, 5.05, 1.2)), (Vec3::new(5.9, -1.0, -4.7), Vec3::new(7.6, 0.0, 3.8))], from: Vec3::new(4.0, -0.94, -0.4), to: Vec3::new(4.15, SOLES, 10.2), scale: Vec3::splat(0.82), both: true },
 ];
-/// Its twin guns, one mount on each side under the cockpit's windows, at the blocks there (`cockpit::shell`).
-const GUNS: Part = Part { boxes: &[(Vec3::new(1.2, 2.4, -24.8), Vec3::new(2.7, 4.1, -21.4))], from: Vec3::new(1.27, 2.49, -21.5), to: Vec3::new(1.93, -3.06, -10.15), scale: Vec3::new(0.72, 0.72, 0.8), both: true };
 /// The troop ship's material with the picture of two round ports on it (texture h_0340918c).
 pub(super) const PORTS: u32 = 0xE8AF_0E7A;
 /// Where a row of those is on the cockpit's side, under the rim: how far out (x), its lower and its upper edge (y), from where to where (z),
@@ -248,6 +246,7 @@ impl Hull {
         out.plate(plates, &BACK, rooms);
         out.front(plates, rooms);
         out.cockpit(&materials, rooms);
+        out.add(&materials, turret::housing(), rooms);
         out.borrow(troop_ship, rooms)?;
         Ok(out)
     }
@@ -323,14 +322,13 @@ impl Hull {
         }
     }
 
-    /// The troop ship's landing legs, its guns and its row of ports, out of its hull's mesh. (The guns' rear ends come within a few centimetres
-    /// of the cockpit: what of them would be in `rooms` is cut away.)
+    /// The troop ship's landing legs and its row of ports, out of its hull's mesh.
     fn borrow(&mut self, geosets: &[Geoset], rooms: &[Cell]) -> Result<(), String> {
         let found = apart(geosets);
-        for (what, part) in LEGS.iter().map(|p| ("legs", p)).chain([("guns", &GUNS)]) {
+        for part in &LEGS {
             let wanted: Vec<&Piece> = found.iter().filter(|p| part.boxes.iter().any(|b| p.in_box(*b))).collect();
             if wanted.is_empty() {
-                return Err(format!("the troop ship has no {what}"));
+                return Err("the troop ship has no legs".into());
             }
             for t in wanted.iter().flat_map(|p| &p.tris) {
                 let mut corners = t.corners.map(|c| Vertex { at: part.to + (c.at - part.from) * part.scale, normal: (c.normal / part.scale).normalize_or(Vec3::Y), uv: c.uv });

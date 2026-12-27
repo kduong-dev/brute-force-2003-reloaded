@@ -2,8 +2,9 @@
 //! roof, sides and belly go straight on in it. Its front corners are cut off at 45 degrees and its underside rises to the nose. It is made
 //! like the boxes of the wreck's engines: a thick dark rim round one band of windows, across the front, over the cut corners and back
 //! along both sides; behind its lip a bright reveal goes in to the glass, with a post on each corner of that; the wall under the windows
-//! is set back at the front, with the guns on it. It is Reloaded's own, to the design that the product owner chose for it (#982's square
-//! cockpit, "A5"); its pictures are the wreck's, laid on as the wreck's own engine boxes have them. What is inside is `super::rooms`.
+//! is set back at the front, with the housing of the guns on it (`super::turret`). It is Reloaded's own, to the design that the product owner
+//! chose for it (#982's square cockpit, "A5"); its pictures are the wreck's, laid on as the wreck's own engine boxes have them. What is
+//! inside is `super::rooms`.
 //!
 //! All of it is on the right side of the ship; the left side is its mirror image (`super::hull`). The ship's frame: x to the right, y up, z
 //! to the tail (the nose at -z), in metres.
@@ -140,14 +141,12 @@ fn posts() -> Vec<Plate> {
     all
 }
 
-/// Its plates: the roof, the wall under the windows with the rim's underside before it, the belly and the slope from that up to the nose, a block
-/// behind each pair of guns, and one over the nose leg, which stands under the slope.
+/// Its plates: the roof, the wall under the windows with the rim's underside before it, the belly and the slope from that up to the nose, and
+/// a block over the nose leg, which stands under the slope.
 fn plates() -> Vec<(Vec<Vec3>, Vec3)> {
     /// Where the underside begins to rise (z).
     const RISE: f32 = -7.3;
-    /// The block behind the guns: between which places across (x), its front (z), and between which heights (y) it is. It goes 3 cm into the wall.
-    const MOUNT: ((f32, f32), f32, (f32, f32)) = ((1.98, 2.86), -10.62, (-2.98, -2.02));
-    /// The one over the nose leg: half its width, its front and its rear (z), and between which heights (y) it is.
+    /// The block over the nose leg: half its width, its front and its rear (z), and between which heights (y) it is.
     const HOUSING: (f32, (f32, f32), (f32, f32)) = (0.38, (-9.75, -8.88), (-3.22, -2.52));
     let at = Vec3::new;
     let ((nose, foot), front) = (CHIN.high, CHIN.corners(0.0)[0].z);
@@ -163,20 +162,11 @@ fn plates() -> Vec<(Vec<Vec3>, Vec3)> {
         (vec![middle, corner, side, rise, rise.with_x(0.0)], Vec3::NEG_Y),
     ];
     out.extend(strips(edge, wall).into_iter().take(2).map(|s| (s.to_vec(), Vec3::NEG_Y)));
-    // (the blocks, by their corners seen from above; a side in the ship's middle is none)
-    let mut block = |plan: [(f32, f32); 4], (low, high): (f32, f32)| {
-        let [foot, top] = [low, high].map(|y| plan.map(|(x, z)| at(x, y, z)));
-        let middle = foot.iter().sum::<Vec3>() / 4.0;
-        for (i, j) in (0..4).map(|i| (i, (i + 1) % 4)).filter(|&(i, j)| foot[i].x + foot[j].x > 0.0) {
-            out.push((vec![foot[i], foot[j], top[j], top[i]], (foot[i] + foot[j]) / 2.0 - middle));
-        }
-        out.extend([(foot.to_vec(), Vec3::NEG_Y), (top.to_vec(), Vec3::Y)]);
-    };
-    let ((x0, x1), z, high) = MOUNT;
-    let into = |x: f32| x - (corner.x - corner.z) + 0.03;
-    block([(x0, z), (x1, z), (x1, into(x1)), (x0, into(x0))], high);
-    let (half, (z0, z1), high) = HOUSING;
-    block([(0.0, z0), (half, z0), (half, z1), (0.0, z1)], high);
+    // (the block's front, side, rear, underside and top)
+    let (half, (z0, z1), (low, high)) = HOUSING;
+    let [foot, top] = [low, high].map(|y| [at(0.0, y, z0), at(half, y, z0), at(half, y, z1), at(0.0, y, z1)]);
+    out.extend([Vec3::NEG_Z, Vec3::X, Vec3::Z].into_iter().enumerate().map(|(i, toward)| (vec![foot[i], foot[i + 1], top[i + 1], top[i]], toward)));
+    out.extend([(foot.to_vec(), Vec3::NEG_Y), (top.to_vec(), Vec3::Y)]);
     out
 }
 

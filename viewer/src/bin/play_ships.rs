@@ -202,7 +202,7 @@ pub(super) fn park_as(name: &'static str, ship: Option<Parked>) {
 }
 
 /// The numbers of a hook's value, separated by commas; None if one of them isn't a number.
-fn numbers(v: &str) -> Option<Vec<f32>> {
+pub(super) fn numbers(v: &str) -> Option<Vec<f32>> {
     v.split(',').map(|x| x.trim().parse::<f32>().ok().filter(|f| f.is_finite())).collect()
 }
 
@@ -499,6 +499,15 @@ pub(super) struct Yard<'w, 's> {
     player: ResMut<'w, Player>,
 }
 
+/// A piece of a ship that is to move by itself, as its guns are: an entity of its own under the ship's, with what is drawn of it under that.
+pub(super) struct Piece {
+    /// the entity's name
+    pub(super) name: &'static str,
+    /// where it is in the ship's frame, about the point it turns on
+    pub(super) at: Transform,
+    pub(super) parts: Vec<ObjectPart>,
+}
+
 /// A ship as its own module has made it ready to be put on the map.
 pub(super) struct Ready<'a, R> {
     /// its name in the log
@@ -509,6 +518,7 @@ pub(super) struct Ready<'a, R> {
     /// what is drawn of it
     pub(super) parts: Vec<ObjectPart>,
     pub(super) screens: Vec<Screen>,
+    pub(super) pieces: Vec<Piece>,
     /// the light buffers of its rooms (`Yard::lights`), and those of its materials that give off light of their own
     pub(super) rooms: Vec<Handle<ShaderStorageBuffer>>,
     pub(super) lifted: Option<(Shade, Vec<Handle<LevelMaterial>>)>,
@@ -554,6 +564,10 @@ impl Yard<'_, '_> {
         let lit = Sunlit { rooms: ship.rooms, suns: sun_pair(&self.suns), lifted, shade, daylight };
         let root = self.commands.spawn((at, Visibility::default(), Name::new(name), lit)).id();
         spawn_object_parts(&mut self.commands, &ship.parts, root, |p| p.material.clone());
+        for piece in &ship.pieces {
+            let own = self.commands.spawn((piece.at, Visibility::default(), Name::new(piece.name), ChildOf(root))).id();
+            spawn_object_parts(&mut self.commands, &piece.parts, own, |p| p.material.clone());
+        }
         for (mesh, pass) in ship.screens.iter().flat_map(|(mesh, passes)| passes.iter().map(move |p| (mesh, p))) {
             self.commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(pass.clone()), Transform::IDENTITY, NotShadowCaster, ChildOf(root)));
         }

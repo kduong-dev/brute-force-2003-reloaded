@@ -2,7 +2,7 @@
 //! player's own files (`bf_viewer::phoenix`: the wreck of e40 and e06 made whole, its rooms, its ramp, its furniture, the
 //! collision) made ready for play_ships.rs, which lights and draws it, makes it solid and answers what the game asks about it. Without
 //! the hook nothing here is added to the game: no system, no resource, and every map is as it was, the wrecks of e40 and e06 among
-//! them. The ship doesn't fly, its legs and its ramp don't move, nobody sits in its seats or fires its guns, and the AI knows no
+//! them. The ship doesn't fly, its legs, its ramp and its guns don't move, nobody sits in its seats or fires those, and the AI knows no
 //! way through it (the parts of #982 that come later).
 //! viewer/docs/maps/phoenix.md has the whole of it.
 //!
@@ -12,20 +12,21 @@
 //!    rooms by the ship's lamps alone, all of them together, as they are open to each other. Walls, trim and floors have pictures of
 //!    the troop ship's hull, from the player's files.
 //!
-//! Test hooks: `BF_PHOENIX=<x>,<z>[,<yaw>]` parks it (`Phoenix`); `BF_TEST_SHIP_WALK` walks the player through it (play_ships.rs).
+//! Test hooks: `BF_PHOENIX=<x>,<z>[,<yaw>]` parks it (`Phoenix`), its guns turned by `BF_TEST_SHIP_TURRET=<turn>,<tilt>` (`Aim`);
+//! `BF_TEST_SHIP_WALK` walks the player through it (play_ships.rs).
 
 use std::time::Instant;
 
 use bf_viewer::phoenix::hull::GROUND as SOLE;
 use bf_viewer::phoenix::props::{furnish, lamps, props};
 use bf_viewer::phoenix::rooms::{Finish, Room};
-use bf_viewer::phoenix::{ramp, Ship, TROOP_SHIP, WRECK};
+use bf_viewer::phoenix::{ramp, turret, wants, Ship};
 use bf_viewer::ship_rooms::furniture::{kinds, Stock};
 use bf_viewer::ship_rooms::ramp::turn;
 use bf_viewer::ship_rooms::stand;
 use bf_viewer::troop_ship::{TRIM_MATERIAL, WALL_MATERIAL};
 
-use super::ships::{count, faces, ground, mesh, park_as, Berth, Indoor, Looks, Parking, Picture, Ready, Shade, Yard, DARK, HAZARD};
+use super::ships::{count, faces, ground, mesh, numbers, park_as, Berth, Indoor, Looks, Parking, Picture, Piece, Ready, Shade, Yard, DARK, HAZARD};
 use super::*;
 
 /// The rooms' light besides their lamps: with the lamps' strengths (`phoenix::props::lamps`) and the brightness of the walls', the
@@ -53,6 +54,9 @@ const RED: LinearRgba = LinearRgba::rgb(0.5, 0.03, 0.02);
 const SHADE: Shade = Shade { glow: 0.16, taken: 0.75 };
 /// The windows: a dark blue glass seen through from both sides (linear, its opacity last). The design's.
 const GLASS: LinearRgba = LinearRgba::new(0.06, 0.16, 0.26, 0.3);
+/// How bright its guns' pictures are drawn (of their linear colours): on the human bases, where the gun stands in the open, they are
+/// twice as bright as the wreck's plates that it hangs among here. The draft's.
+const GUNS: f32 = 0.5;
 /// Its name in the log.
 const NAME: &str = "Phoenix";
 
@@ -62,12 +66,34 @@ const NAME: &str = "Phoenix";
 /// high, and stands on a nose leg 10 m in front of the place and two skids 6 to 7 m either side of its middle, 7 to 14 m behind: the
 /// hook's user picks a place where that is level and empty.
 #[derive(Resource, Clone, Copy, Debug)]
-struct Phoenix(Berth);
+struct Phoenix(Berth, Aim);
+
+/// BF_TEST_SHIP_TURRET=<turn>,<tilt>: the Phoenix's guns turned so many degrees to the right and tilted so many up as it is parked, as far
+/// as they go (`turret::placed`), for pictures. Without it they point straight ahead and level. Nothing turns them in the game yet.
+#[derive(Clone, Copy, Debug, Default)]
+struct Aim {
+    turn: f32,
+    tilt: f32,
+}
+
+impl Aim {
+    /// The hook from the environment; at rest when it isn't set or doesn't read (said).
+    fn from_env() -> Aim {
+        let Ok(v) = std::env::var("BF_TEST_SHIP_TURRET") else { return Aim::default() };
+        match numbers(&v).as_deref() {
+            Some(&[turn, tilt]) => Aim { turn, tilt },
+            _ => {
+                eprintln!("BF_TEST_SHIP_TURRET={v:?}: wants <turn>,<tilt>: the guns are at rest");
+                Aim::default()
+            }
+        }
+    }
+}
 
 /// Parks the ship as a map starts, with its hook; whether that is set. (After the troop ship, where both are parked.)
 pub(super) fn plugin(app: &mut App) -> bool {
     let Some(berth) = Berth::from_env("BF_PHOENIX") else { return false };
-    app.insert_resource(Phoenix(berth)).add_systems(OnEnter(AppState::Playing), park.after(setup).after(troop_ship::park).in_set(Parking));
+    app.insert_resource(Phoenix(berth, Aim::from_env())).add_systems(OnEnter(AppState::Playing), park.after(setup).after(troop_ship::park).in_set(Parking));
     true
 }
 
@@ -88,14 +114,14 @@ fn picture(finish: Finish) -> Picture {
 /// stands it on the ground and puts it on the map (`Yard::place`).
 fn park(mut yard: Yard, berth: Res<Phoenix>) {
     park_as(NAME, None);
-    let (began, berth) = (Instant::now(), berth.0);
-    let stock = Stock::read(&yard.game.0.scenery_base(), &data_dir(), kinds(&props()), &[WRECK, TROOP_SHIP]);
+    let (began, Phoenix(berth, aim)) = (Instant::now(), *berth);
+    let stock = Stock::read(&yard.game.0.scenery_base(), &data_dir(), kinds(&props()), &wants());
     let read_ms = began.elapsed().as_secs_f32() * 1000.0;
     let ship = match Ship::read(&stock.props) {
         Ok(ship) => ship,
         Err(e) => return eprintln!("{NAME}: not parked: {e}"),
     };
-    for (name, why) in stock.missing() {
+    for (name, why) in stock.missing().chain(ship.lacks.iter().map(|(name, why)| (*name, why.as_str()))) {
         eprintln!("{NAME}: goes without its {name}: {why}");
     }
     let (lamps, furniture) = (lamps(), furnish(&stock, &ship));
@@ -116,21 +142,29 @@ fn park(mut yard: Yard, berth: Res<Phoenix>) {
         lifted.extend(parts.last().filter(|_| room == Room::Outside).map(|p| p.material.clone()));
     }
     parts.push(looks.glass(meshes, &ship.glass, GLASS));
+    // (its guns, each of their pieces about the point it turns on)
+    let darker = |look: &mut StandardMaterial| look.base_color = (look.base_color.to_linear() * GUNS).with_alpha(1.0).into();
+    let guns: Vec<Piece> = ship.turret.iter().flat_map(|t| &t.pieces).map(|p| {
+        Piece { name: p.joint.name(), at: turret::placed(p.joint, aim.turn, aim.tilt), parts: looks.sheets(meshes, &p.drawn, None, Transform::IDENTITY, darker) }
+    }).collect();
+    lifted.extend(guns.iter().flat_map(|p| &p.parts).map(|p| p.material.clone()));
     let rooms_too = parts.len();
     let (more, screens) = looks.furniture(meshes, &mut yard.liquids, &furniture);
     parts.extend(more);
     // what it stops, and what the AI has to know of it
     let ramp_solid = ramp::solid(down);
-    let solid = [&ship.solid[..], &ramp_solid, &furniture.solid].concat();
+    let guns_solid = ship.turret.as_ref().map(|t| t.solid(aim.turn, aim.tilt)).unwrap_or_default();
+    let solid = [&ship.solid[..], &guns_solid, &ramp_solid, &furniture.solid].concat();
     let blocker = [&ship.blocker[..], &ramp::walls(down), &furniture.blocker].concat();
     let way_round = ramp::way_round(down, at, ship.faces.iter().flat_map(|f| &f.points).copied());
-    let all = parts.len() + screens.len();
-    let arena = yard.place(Ready { name: NAME, at, yaw: berth.yaw, parts, screens, rooms: inside, lifted: Some((SHADE, lifted)), solid: &solid, blocker: &blocker, ramp: way_round, down,
+    let of_guns = guns.iter().map(|p| p.parts.len()).sum::<usize>();
+    let all = parts.len() + screens.len() + of_guns;
+    let arena = yard.place(Ready { name: NAME, at, yaw: berth.yaw, parts, screens, pieces: guns, rooms: inside, lifted: Some((SHADE, lifted)), solid: &solid, blocker: &blocker, ramp: way_round, down,
                                    lamps: &lamps, indoor: INDOOR, feet: &ship.feet });
     let of_furniture = furniture.shapes.parts.iter().map(|p| p.indices.len() / 3).sum::<usize>();
-    println!("{NAME}: {all} parts ({outside} the hull, {} the furniture), triangles: hull {}, rooms and ramp {}, glass {}, furniture {of_furniture}; collision {} ({} the \
-              furniture's) and {} for people alone ({}), the arena's {}; read in {read_ms:.0} ms, all in {:.0} ms",
-             all - rooms_too, count(&ship.hull), rooms.values().map(Vec::len).sum::<usize>(), ship.glass.len(), solid.len(), furniture.solid.len(), blocker.len(),
+    println!("{NAME}: {all} parts ({outside} the hull, {of_guns} the guns, {} the furniture), triangles: hull {}, guns {}, rooms and ramp {}, glass {}, furniture {of_furniture}; \
+              collision {} ({} the furniture's) and {} for people alone ({}), the arena's {}; read in {read_ms:.0} ms, all in {:.0} ms",
+             all - of_guns - rooms_too, count(&ship.hull), ship.turret.iter().flat_map(|t| &t.pieces).map(|p| count(&p.drawn)).sum::<usize>(), rooms.values().map(Vec::len).sum::<usize>(), ship.glass.len(), solid.len(), furniture.solid.len(), blocker.len(),
              furniture.blocker.len(), arena.stats().0, began.elapsed().as_secs_f32() * 1000.0);
     yard.go_aboard(NAME, at, &arena);
 }

@@ -65,10 +65,9 @@ fn made_up_wreck(without: &str) -> Vec<Geoset> {
     vec![geoset(hull::PLATES, &wreck.iter().map(|t| t.map(hull::laid_down)).collect::<Vec<_>>())]
 }
 
-/// A made-up troop ship: what is taken from the game's for the legs and the guns, a box each, and something with the ports' material.
+/// A made-up troop ship: what is taken from the game's for the legs, a box each, and something with the ports' material.
 fn made_up_troop_ship() -> Vec<Geoset> {
-    let parts = boxes(&[((-0.3, -0.98, -17.6), (0.4, 2.6, -16.6)), ((-0.5, -0.98, -17.4), (-0.35, 0.2, -16.7)), ((3.4, -0.94, -1.0), (4.6, 5.0, 0.8)), ((6.0, -0.94, -4.5), (7.5, -0.2, 3.5)),
-                        ((1.3, 2.5, -24.5), (2.6, 4.0, -21.5))]);
+    let parts = boxes(&[((-0.3, -0.98, -17.6), (0.4, 2.6, -16.6)), ((-0.5, -0.98, -17.4), (-0.35, 0.2, -16.7)), ((3.4, -0.94, -1.0), (4.6, 5.0, 0.8)), ((6.0, -0.94, -4.5), (7.5, -0.2, 3.5))]);
     let ports = plate(&[Vec3::new(5.0, 4.0, -9.0), Vec3::new(5.0, 5.0, -9.0), Vec3::new(5.0, 5.0, -3.0)], Vec3::X);
     vec![geoset(1, &parts), geoset(hull::PORTS, &ports)]
 }
@@ -92,9 +91,10 @@ fn data() -> Option<PathBuf> {
 /// The ship out of the game's own files, and one of each kind of prop in it; None without them.
 fn read() -> Option<(Stock, Ship)> {
     let dir = data()?;
-    let stock = Stock::read(&Game::load(&dir).expect("the game's data").scenery_base(), &dir, kinds(&props()), &[WRECK, TROOP_SHIP]);
-    assert_eq!(stock.missing().collect::<Vec<_>>(), [], "not found");
+    let stock = Stock::read(&Game::load(&dir).expect("the game's data").scenery_base(), &dir, kinds(&props()), &wants());
+    assert_eq!(stock.props.missing, [], "not found");
     let ship = Ship::read(&stock.props).expect("the ship's meshes");
+    assert_eq!(ship.lacks, [], "it goes without");
     Some((stock, ship))
 }
 
@@ -122,9 +122,9 @@ enum Seen {
 }
 
 impl Parked {
-    /// The ship as bf_play's play_phoenix.rs puts it on the map: its collision, its ramp's turned `down` and its furniture's, and its
-    /// blocker with theirs; leaning so, its frame turned about its origin. On level ground (None), or on ground that leans as it does
-    /// and is so high in its frame.
+    /// The ship as bf_play's play_phoenix.rs puts it on the map: its collision, its guns' at rest, its ramp's turned `down` and its
+    /// furniture's, and its blocker with the ramp's and the furniture's; leaning so, its frame turned about its origin. On level ground
+    /// (None), or on ground that leans as it does and is so high in its frame.
     fn on(&self, ground: Option<f32>, down: f32, lean: Quat) -> (Arena, u32) {
         let at = Mat4::from_quat(lean);
         let floor = match ground {
@@ -134,7 +134,8 @@ impl Parked {
                 Arena::flat(-30.0).with_piece(&field.into_iter().map(|t| (t, 0)).collect::<Vec<_>>(), at).0
             }
         };
-        let (a, object) = floor.with_piece(&[&self.ship.solid[..], &ramp::solid(down), &self.furniture.solid].concat(), at);
+        let guns = self.ship.turret.as_ref().map(|t| t.solid(0.0, 0.0)).unwrap_or_default();
+        let (a, object) = floor.with_piece(&[&self.ship.solid[..], &guns, &ramp::solid(down), &self.furniture.solid].concat(), at);
         (a.with_blocker(&[&self.ship.blocker[..], &ramp::walls(down), &self.furniture.blocker].concat(), at, object, None), object)
     }
 
@@ -359,7 +360,7 @@ fn the_furniture_stands_in_the_rooms() {
     }
 }
 
-/// Every archive a prop's row names has it, its mesh and its collision surface, and those of the two meshes the ship is made of have them, so
+/// Every archive a prop's row names has it, its mesh and its collision surface, and so do those of the pieces the ship itself is made of, so
 /// that a player whose first one can't be read has it from the next.
 #[test]
 fn every_archive_named_has_the_prop() {
@@ -368,9 +369,10 @@ fn every_archive_named_has_the_prop() {
     for n in 0..4 {
         let from = |all: &'static [&'static str]| all.get(n..=n).unwrap_or(all);
         let named = kinds(&props()).into_iter().map(|k| crate::ship_rooms::furniture::Kind { from: from(k.from), ..k }).collect();
-        let stock = Stock::read(&base, &dir, named, &[WRECK, TROOP_SHIP].map(|w| crate::bf::props::Want { from: from(w.from), ..w }));
+        let ours: Vec<Want> = wants().into_iter().map(|w| Want { from: from(w.from), ..w }).collect();
+        let stock = Stock::read(&base, &dir, named, &ours);
         println!("the {n}. choices: {}", stock.props.summary());
-        assert_eq!(stock.missing().collect::<Vec<_>>(), [], "the {n}. choices");
+        assert_eq!(stock.props.missing, [], "the {n}. choices");
     }
 }
 
@@ -728,6 +730,30 @@ fn the_rooms_faces_are_flat() {
         assert!(bent < 0.02, "a face is bent by {bent:.3} m: {:.2?}", f.points);
         assert!(n.dot(f.normal) > 0.99, "a face is wound the wrong way: {:.2?}", f.points);
     }
+}
+
+/// The guns can turn and tilt as far as they go (`turret::TURN`, `turret::TILT`) without going through any of the ship, their own housing
+/// and the nose leg among that, and at rest they hang higher over the ground than the tallest is (the Seer Priest, 2.74 m): nobody walks
+/// into them.
+#[test]
+fn the_guns_turn_clear_of_the_ship() {
+    let Some((_, ship)) = read() else { return };
+    let guns = ship.turret.expect("the game's turret");
+    // (what of the ship is near them)
+    let hull: Vec<[Vec3; 3]> = ship.hull.iter().flat_map(|s| &s.tris).map(|t| t.map(|c| c.at)).filter(|t| t.iter().any(|c| c.z < -6.0 && c.x.abs() < 3.5)).collect();
+    let poses: Vec<(f32, f32)> = (-6..=6).flat_map(|k| [turret::TILT.0, -30.0, 0.0, turret::TILT.1].map(|tilt| (k as f32 / 6.0 * turret::TURN, tilt))).collect();
+    let through: Vec<String> = side_by_side(&poses, |(turn, tilt)| {
+        let moving = |piece: &turret::Piece| { let at = turret::placed(piece.joint, turn, tilt); piece.drawn.iter().flat_map(|s| &s.tris).map(move |t| t.map(|c| at.transform_point(c.at))).collect::<Vec<_>>() };
+        let guns: Vec<[Vec3; 3]> = guns.pieces.iter().filter(|p| p.joint != turret::Joint::Ring).flat_map(moving).collect();
+        // (an edge of one through a triangle of the other)
+        let crossed = |edges: &[[Vec3; 3]], tris: &[[Vec3; 3]]| edges.iter().flat_map(|t| (0..3).map(|i| (t[i], t[(i + 1) % 3]))).filter(|(a, b)| a != b)
+            .find_map(|(a, b)| tris.iter().find_map(|t| meet(t, a, (b - a).normalize())).filter(|m| m.0 < a.distance(b)).map(|m| a + (b - a).normalize() * m.0));
+        crossed(&guns, &hull).or(crossed(&hull, &guns)).map(|at| format!("turned {turn:.0}, tilted {tilt:.0}: at {at:.2}"))
+    }).into_iter().flatten().collect();
+    assert!(through.is_empty(), "the guns go through the ship:\n{}", through.join("\n"));
+    let lowest = guns.solid(0.0, 0.0).iter().flat_map(|(t, _)| *t).map(|c| c.y).fold(f32::MAX, f32::min);
+    println!("at rest they are {:.2} m over the ground", lowest - GROUND);
+    assert!(lowest - GROUND > 2.74, "at rest the guns are {:.2} m over the ground", lowest - GROUND);
 }
 
 /// What the wreck has open between its pieces is closed on the game's ship, and its side pods' arms go all the way: whoever looks at one of
