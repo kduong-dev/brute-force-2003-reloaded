@@ -10,7 +10,8 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 - The map editor's vehicles group now has the attack chopper and a transport chopper (made from the original transport model as a stand-in). Both can be placed, moved, copied, saved in a map and flown.
 - Getting in and out of the attack chopper and the transport plays a climb with the game's countdown ring over it: walk at the attack chopper's steps to board it, the transport's passenger doors are its own sliding panels that open and close by hand, and a ladder inside it is the way up to the controls.
-
+- Squad mates near the transport chopper board its four cabin chairs and sit there during the flight.
+- Leaving the transport chopper sets you down on the ground outside its left door, with the camera clear of the hull.
 
 ### Changed
 

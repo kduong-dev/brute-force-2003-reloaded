@@ -251,6 +251,7 @@ impl SeatPoints {
 /// under the hips). Where the AI sees each one sitting (a rider drawn seated, #668, by its posed pelvis and head instead:
 /// play_vehicle_seated.rs `points`), where play_vehicle_riders.rs puts a rider's pelvis (#561) and where play_vehicle_seated.rs seats it.
 /// A chopper's pilot's (#985) is its cockpit's own (play_cockpit_design.rs `HIPS`), whatever the hull and the doors; no AI sees him there.
+/// A transport's cabin chair's (#973) is its chair's (play_chopper_board.rs `CHAIRS`, `CHAIR_HIPS`), on the cabin floor.
 pub(super) fn seat_points(seat: Seat, place: Mat4, lo: Vec3, hi: Vec3, door_z: f32) -> SeatPoints {
     let l = seat_local(seat, lo, hi, door_z);
     SeatPoints { hips: place.transform_point3(l.hips), head: place.transform_point3(l.head), feet: place.transform_point3(l.feet) }
@@ -270,6 +271,12 @@ pub(super) fn seat_local(seat: Seat, lo: Vec3, hi: Vec3, door_z: f32) -> SeatPoi
             let hips = super::cockpit_design::HIPS;
             (hips.x, hips.z, (super::cockpit_design::FLOOR, hips.y, hips.y + SEAT_HEAD - SEAT_HIPS), 0.0)
         }
+        Seat::Chair(i) => {
+            // (#973: a transport's cabin chair, on its cabin floor; its own frame's floor over CF, `CHAIR_HIPS`)
+            let (x, z, _) = super::chopper_board::CHAIRS[i];
+            let floor = super::chopper_move::CF;
+            (x, z, (floor, floor + super::chopper_board::CHAIR_HIPS, floor + super::chopper_board::CHAIR_HIPS + SEAT_HEAD - SEAT_HIPS), 0.0)
+        }
     };
     SeatPoints { hips: Vec3::new(x, hips, z), head: Vec3::new(x, head, z), feet: Vec3::new(x + feet, floor, z) }
 }
@@ -280,7 +287,7 @@ pub(super) fn seat_local(seat: Seat, lo: Vec3, hi: Vec3, door_z: f32) -> SeatPoi
 pub(super) fn kneel_local(seat: Seat, lo: Vec3, hi: Vec3, door_z: f32) -> Vec3 {
     let middle = (lo.x + hi.x) * 0.5;
     match seat {
-        Seat::Driver | Seat::Front | Seat::Pilot => seat_local(seat, lo, hi, door_z).feet,
+        Seat::Driver | Seat::Front | Seat::Pilot | Seat::Chair(_) => seat_local(seat, lo, hi, door_z).feet,
         Seat::BackLeft => Vec3::new(middle - BED_KNEEL_SIDE, BED_FLOOR, BED_Z),
         Seat::BackRight => Vec3::new(middle + BED_KNEEL_SIDE, BED_FLOOR, BED_Z),
     }

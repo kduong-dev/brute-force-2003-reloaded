@@ -5557,7 +5557,7 @@ const HANDOVER_YAW_STEP: f32 = 10.0 * std::f32::consts::PI / 180.0;
 /// test leaves its whole boom there (`camera::room_at`); otherwise the nearest heading either side
 /// that does (else the wall's steps would put the camera at the body, see-through); with none, the
 /// one with the most room. The demo's choice (see HANDOVER_YAW_STEP).
-fn clear_follow_yaw(p: &Player, game: &Game, facing: f32) -> f32 {
+pub(crate) fn clear_follow_yaw(p: &Player, game: &Game, facing: f32) -> f32 {
     let (room, full) = camera::room_at(p, game, facing);
     if room >= full {
         return facing;

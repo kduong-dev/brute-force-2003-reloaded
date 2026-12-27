@@ -63,6 +63,9 @@ const LOOKS: usize = 5;
 /// from the pilot's pedals.
 const DRIVER_FEET: f32 = 0.55;
 const FRONT_FEET: f32 = 0.47;
+/// The same on a transport's cabin chair (#973, a plain chair with a back and open floor before it): as the front passenger's, a little
+/// less, the seat's back leaving the thighs no room further ahead.
+const CHAIR_FEET: f32 = 0.45;
 const PILOT_FEET: f32 = 0.5;
 /// How far (m) each ankle is set out from its hip's own place, as play_vehicle_seated.rs's `SPLAY` / 2 has the bed's; less where the foot
 /// would be nearer the console's side than `CONSOLE_GAP`.
@@ -145,7 +148,8 @@ enum Holds {
     Sticks,
 }
 
-/// What a chair asks of who sits in it: the room it has, and what the hands hold there (m, its vehicle's frame).
+/// What a chair asks of who sits in it: the room it has, and what the hands hold there (m, its vehicle's frame; a transport's cabin chair's
+/// in the chair's own frame, play_vehicle_seated.rs `facing` turning the model to it).
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Chair {
     /// how high its floor is
@@ -169,7 +173,8 @@ pub(super) struct Chair {
 }
 
 impl Chair {
-    /// The chair of `seat`; None for the hummer's bed, whose riders sit on its side boxes.
+    /// The chair of `seat`; None for the hummer's bed, whose riders sit on its side boxes. The transport's four cabin chairs (#973) share one
+    /// plain chair: a back behind the sitter, the feet on the floor ahead, the hands on the thighs.
     pub(super) fn of(seat: Seat) -> Option<Chair> {
         let driver = Chair {
             floor: SEAT_FLOOR, head_up: HEAD_UP, head_ahead: HEAD_AHEAD, feet: DRIVER_FEET, knees: DRIVER_KNEES, toes: TOE_BOARD,
@@ -184,6 +189,12 @@ impl Chair {
                 floor: cockpit::FLOOR, head_up: PILOT_HEAD_UP, head_ahead: PILOT_HEAD_AHEAD, feet: PILOT_FEET, knees: PILOT_KNEES,
                 toes: cockpit::PEDALS, console: cockpit::CONSOLES, back: (cockpit::BACK_AT, cockpit::BACK_FACES), hands: Holds::Sticks,
                 elbows: PILOT_ELBOWS, before: None,
+            }),
+            Seat::Chair(_) => Some(Chair {
+                // (#973: in the chair's own frame, its floor under the sitter, facing the way the chair faces: `facing` turns the model to it
+                // and `play_vehicle_ai.rs` `seat_local` gives its place in the transport; nothing before its toes or beside it)
+                floor: 0.0, head_up: PILOT_HEAD_UP, head_ahead: PILOT_HEAD_AHEAD, feet: CHAIR_FEET, knees: FRONT_KNEES, toes: -10.0, console: 10.0,
+                back: (Vec3::new(0.0, 0.45, 0.18), Vec3::NEG_Z), hands: Holds::Thighs, elbows: FRONT_ELBOWS, before: None,
             }),
             Seat::BackLeft | Seat::BackRight => None,
         }

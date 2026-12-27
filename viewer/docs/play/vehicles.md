@@ -5850,13 +5850,26 @@ word "climb") over the whole move at the HUD's place (play_chopper_board.rs). **
   Its 0.3 s hold starts `trans_in` (8.51 s: in through the left door, 4 s up the
   ladder, the aisle, onto the pilot's seat at the controls) with the ring over it; the transport is flown only after it. **E landed**
   plays `trans_out` (7.543 s) down and out through the door; the last walk ends in the doorway, so the body is set down on the ground
-  just outside the left door, facing away from the hull and looking the same way; a shut left door opens for the exit. The camera
-  heading is set from the door (left to the seat's, it kept the seat's and stayed pressed at the body).
-* **Not done** (the rest of #973): the furnished interior of the transport (the walls, floor, cockpit and hatch of play_interior.rs), and
-  passengers sitting on the cabin chairs during the flight: the chairs are drawn and placed, but nobody sits on them yet. While the body
-  is inside the transport the follow camera has no cabin to sit in yet (no interior) and presses close to it, in `trans_in` and
-  `trans_out` alike; after `trans_out` the view could still be pressed at the body in the captures taken (standing right at the
-  hull's side, the camera boom has little room).
-* **Hooks**: `BF_BOARD_LOG=1` logs each move's start and end, the door cut and each door's toggle. Run on the flat test map
+  just outside the left door as a standing start (`testtools::teleport`: put down by its position alone, its last ground position still
+  the animated frame's in the doorway, the hull's collision moved it back there the same frame), facing away from the hull; a shut left
+  door opens for the exit. The camera heading is the nearest to the body's facing with its whole boom clear of the hull
+  (`clear_follow_yaw`: straight behind the body is into the transport's collision, which the follow camera's wall test meets from within,
+  a 0.4 m close-up). At body 116.7 degrees the heading is -163.3 and the boom the full 4.2 m, the body on the ground at (1.30, -1.05,
+  -1.00).
+* **The transport's cabin chairs** (#973) carry the squad's passengers: when the climb in ends (the player is at the transport's
+  controls), the squad's own mates near its hull board them (`board_chairs`: FOLLOW or WINGMAN, alive, free and in reach of the hull as
+  for a hummer's riders, nearest first, up to its four chairs; a mate left out is logged and why). Each is set on its chair at once (its
+  hips `CHAIR_HIPS` over the cabin floor, its feet on it, facing the cabin's middle: `Seat::Chair`, play_vehicle_ai.rs `seat_local`),
+  drawn sitting by play_vehicle_seated.rs's chair pose (play_vehicle_cab_pose.rs `Chair::of`), and kept on its chair where the
+  transport is while the player flies it (`chair_seats`, in `CockpitUpdate` after the flight); they get out at its driver-side exit
+  spots with the player when the ride ends (`all_out`, as a hummer's riders). **Reloaded's own** (the real game's transport is the
+  level's animated model); the pose is the sitters' common one, the chairs' places the design's (chopint.py). Checked with
+  `BF_TEST_FULL_SQUAD=1` (three mates on the chairs, seen through the open left door in flight with `BF_TEST_FREECAM`) and
+  `BF_TEST_PILOT=12.0,1,1,0;13.0,0,1,0`.
+* **Not done** (the rest of #973): the furnished interior of the transport (the walls, floor, cockpit and hatch of play_interior.rs). While
+  the body is inside the transport the follow camera has no cabin to sit in yet (no interior) and presses close to it, in `trans_in` and
+  `trans_out` alike; after `trans_out` it is outside the hull with its whole boom clear.
+* **Hooks**: `BF_BOARD_LOG=1` logs each move's start and end, the door cut, each door's toggle, who boards the transport's cabin chairs and
+  who stays out and why, and the body set down after `trans_out` with its camera yaw. Run on the flat test map
   (`BF_TEST_PLACE=1.0,Attack chopper,4,0` with `BF_TEST_GOTO` walking at the steps and `BF_TEST_VEHICLE_LEAVE`; the transport with
   `BF_TEST_USE`), with captures of the climb, the seat, the doors sliding and the get-out.

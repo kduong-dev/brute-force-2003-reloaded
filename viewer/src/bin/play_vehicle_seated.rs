@@ -20,8 +20,9 @@
 //!    liquid) finds him where he is parked: he may be hundreds of metres away from it, and nobody sees or hits him in there (#562).
 //!  - **The seats** (play_vehicle_ai.rs `seat_local`): the cab's two face the hummer's front, on the seats its interior has; the bed's two
 //!    are on its side boxes, facing the middle line, troop-truck style, the feet on the bed's floor between the boxes. A kneeler kneels on
-//!    the bed's floor `BED_KNEEL_SIDE` from the middle line, facing the front.
-//!  - **The pose on a chair** (`on_chair`: the cab's two seats and the pilot's) is play_vehicle_cab_pose.rs's: upright, the feet on the
+//!    the bed's floor `BED_KNEEL_SIDE` from the middle line, facing the front. The transport's four cabin chairs face the cabin's middle
+//!    (#973, play_chopper_board.rs `CHAIRS`, `facing` turning the model to each) but the pilot's, which faces the front.
+//!  - **The pose on a chair** (`on_chair`: the cab's two seats, the pilot's and the transport's cabin chairs, #973) is play_vehicle_cab_pose.rs's: upright, the feet on the
 //!    floor, the driver's hands on the wheel, the passenger's on its thighs and the pilot's on his sticks, each body measured so its head and
 //!    knees are clear of the roof, the wheel and the dashboard. None of their guns is drawn there (`guns_away`: a rifle on a back is through
 //!    the seat's, one in the hand in the dashboard); the passenger's are as it leans out of its window. Leant out it is where and as #679 had
@@ -34,7 +35,8 @@
 //!    side, at the seat's floor plus the ankle's height over the sole in the standing idle (`Leg::sole`), the knee bent up and forward,
 //!    the foot kept as the pose turned it (flat, as it stands). A kneeler plays its kneel (`before_step`: crouched at once, no
 //!    stand-to-crouch), lifted by its own clip's lift as a kneel on foot is (play.rs `clip_lift`).
-//!  - **The root** (`place`, from play_vehicle_riders.rs `seat` after the drive): the model takes the hummer's whole turn
+//!  - **The root** (`place`, from play_vehicle_riders.rs `seat` after the drive; for the transport's cabin chairs, play_chopper_board.rs
+//!    `chair_seats` after the flight): the model takes the hummer's whole turn
 //!    (`Vehicle::place`), not only its heading, so a seated body pitches and rolls with it over bumps and turns: a sitter's root is put so
 //!    its posed pelvis bone is on the seat's hips point, turned to face the seat's way; a kneeler's so its floor (play.rs `GROUND` less
 //!    the lift) is on the kneel's point. Its place (`Player::position`) is the seat's hips for a sitter, as #561 had it (so the shots
@@ -310,6 +312,10 @@ fn on_chair(seat: Seat) -> bool {
 fn hips_of(seat: Seat) -> Option<Vec3> {
     if seat == Seat::Pilot {
         return Some(super::cockpit_design::HIPS);
+    }
+    if let Seat::Chair(_) = seat {
+        // (#973: in the chair's own frame, as its `Chair` is: over its floor, `CHAIR_HIPS`)
+        return Some(Vec3::new(0.0, super::chopper_board::CHAIR_HIPS, 0.0));
     }
     vehicle_ai::ride_frame().map(|f| vehicle_ai::seat_local(seat, f.lo, f.hi, f.door_z).hips)
 }
@@ -638,6 +644,7 @@ pub(super) fn drawn_as(m: &Player, seat: Seat) -> &'static str {
 fn facing(seat: Seat) -> Quat {
     match seat {
         Seat::Driver | Seat::Front | Seat::Pilot => Quat::IDENTITY,
+        Seat::Chair(i) => Quat::from_rotation_y(super::chopper_board::CHAIRS[i].2.to_radians()),
         Seat::BackLeft => Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2),
         Seat::BackRight => Quat::from_rotation_y(std::f32::consts::FRAC_PI_2),
     }
@@ -751,7 +758,8 @@ pub(super) struct Spot {
 /// where its head needs it (#984, play_vehicle_cab_pose.rs `Sitter::hips`). Out (#679): `LEAN_OUT` toward its door and `LEAN_RISE` up from its
 /// place before the window (`at_window`, `LEAN_FIT`). Straight from the one to the other on the way.
 fn hips_at(body: &Body, seat: Seat, lo: Vec3, hi: Vec3, door_z: f32, w: f32) -> Vec3 {
-    let own = body.sitter().zip(Chair::of(seat)).map_or(Vec3::ZERO, |(s, chair)| s.hips(&chair));
+    // (#973: a chair turned off the vehicle's front has the sitter's own shift (lower, further back) in its frame)
+    let own = body.sitter().zip(Chair::of(seat)).map_or(Vec3::ZERO, |(s, chair)| facing(seat) * s.hips(&chair));
     let sat = vehicle_ai::seat_local(seat, lo, hi, door_z).hips + own;
     sat.lerp(at_window(lo, hi, door_z) + body.lean_fit + Vec3::new(LEAN_OUT, LEAN_RISE, 0.0), w)
 }

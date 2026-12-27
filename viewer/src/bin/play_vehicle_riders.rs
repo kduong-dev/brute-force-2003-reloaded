@@ -16,7 +16,9 @@
 //!  - **The seats** (`Seat`): the driver front left (#558's seat, play_vehicle_ai.rs `seat_points`: the body parked beside the hummer,
 //!    play_vehicles.rs `parks`, its model drawn at the wheel since #984, `seat`), one passenger front right in the cab (the driver's seat
 //!    mirrored), both on the seats the cab has since #984, and two in the back, on the bed's side boxes over the wheel wells, facing each
-//!    other (#668: on the bed's floor before). Four, the whole squad. Where each is: `seat_points`.
+//!    other (#668: on the bed's floor before). Four, the whole squad. Where each is: `seat_points`. The transport's four cabin chairs are
+//!    seats too (#973, `Seat::Chair`): the squad's mates near the transport board them when the player climbs in (play_chopper_board.rs
+//!    `board_chairs`), and `chair_seats` keeps them on them where the transport is while he flies it.
 //!  - **Who boards** (`board`), at the moment the player gets in (play_vehicles.rs `enter`: the prompt's hold or the hook): the squad's
 //!    mates first, then for each seat still free and each of the mates who is dead a friendly NPC. Each one alive and in the world,
 //!    not held by a script, a scripted walk or a test hook, not frozen or in the air, within `BOARD_RANGE` across the ground of the
@@ -122,9 +124,10 @@ use brain::Mode;
 /// still running after him from farther doesn't (since #678 that one runs to a door and gets in there: play_vehicle_boarding.rs).
 pub(super) const BOARD_RANGE: f32 = 12.0;
 
-/// A seat in the hummer, or the chopper's one. **The product owner's layout** (#561, 2026-12-10): the driver front left, one passenger front
-/// right in the cab (it has two doors), two in the back; and a chopper's pilot alone in his (#985). Where each is: play_vehicle_ai.rs
-/// `seat_points`.
+/// A seat in the hummer, a chopper pilot's, or one of the transport's cabin chairs. **The product owner's layout** (#561, 2026-12-10): the
+/// driver front left, one passenger front right in the cab (it has two doors), two in the back; a chopper's pilot alone in his (#985); and
+/// the transport's four cabin chairs (#973), its squad's passengers, boarded and kept by play_chopper_board.rs (`board_chairs`,
+/// `chair_seats`), not by the hummer's `seat` loop, which leaves them to it. Where each is: play_vehicle_ai.rs `seat_points`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Seat {
     /// the driver's, front left (#554's guess of left-hand drive): the body parked in the ride sits here as the AI sees it
@@ -138,6 +141,9 @@ pub(super) enum Seat {
     /// the chopper pilot's, on its middle line under the canopy (#985, play_cockpit_design.rs): the body parked in its ride is drawn here
     /// (play_cockpit.rs), and nobody sees it there
     Pilot,
+    /// one of the transport's four cabin chairs (#973, play_chopper_board.rs `CHAIRS`, the index its place there): its squad's passengers,
+    /// drawn sitting on them while the player flies it (`play_chopper_board.rs` `board_chairs`, `chair_seats`)
+    Chair(usize),
 }
 
 impl Seat {
@@ -152,6 +158,7 @@ impl Seat {
             Seat::BackLeft => "back left",
             Seat::BackRight => "back right",
             Seat::Pilot => "pilot's",
+            Seat::Chair(_) => "cabin chair's",
         }
     }
 }
@@ -592,6 +599,11 @@ pub(super) fn seat(ctl: Res<VehicleControl>, driving: Res<super::driving::Drivin
         at_controls(v, Seat::Driver, &mut player, &mut squad, &mut bodies, &mut transforms);
     }
     if list.is_empty() {
+        return;
+    }
+    // (#973: a transport's cabin chairs are kept by play_chopper_board.rs `chair_seats`, after the flight; the hummer's seats below are the
+    // hummer's alone)
+    if ctl.riding().is_none() && ctl.piloted().is_some() && list.iter().all(|(_, s)| matches!(s, Seat::Chair(_))) {
         return;
     }
     let Some(v) = ctl.riding().cloned() else {

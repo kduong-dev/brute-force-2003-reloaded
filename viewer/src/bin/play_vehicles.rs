@@ -1822,7 +1822,8 @@ pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::
 /// squad's mates near the hummer board with it, a friendly NPC for a dead mate's seat (#561, play_vehicle_riders.rs `board`). Its model
 /// is drawn at the wheel from its next step (#984), with no blend from what it was doing (play_vehicle_seated.rs `boarded`).
 /// A chopper (`craft`, #562) is got into the same way, refused while it is off its gear or settling (`Vehicle::rolling`), its pilot drawn
-/// at its sticks from his next step (#985), and flown alone: no mate boards it (Reloaded's own; it has the pilot's seat alone).
+/// at its sticks from his next step (#985), and flown alone: no mate boards a chopper here (Reloaded's own; the attack chopper has the pilot's
+/// seat alone, and the transport's cabin chairs take the squad's mates, play_chopper_board.rs `board_chairs`).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn enter(ctl: &mut VehicleControl, v: Vehicle, craft: Craft, player: &mut Player, squad: &mut Squad, vis: &mut Query<&mut Visibility>, body: Option<Entity>,
          how: &str, log: bool) {
