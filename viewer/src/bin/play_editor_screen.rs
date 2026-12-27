@@ -38,13 +38,14 @@
 //!    or character rendered as the tool spawns it, or an icon (an effect, a sky, music, a level, a
 //!    gallery page, a predefined squad, off); a picture still being made shows its place-holder. The
 //!    count line's List and Grid switch the tool's browser to a grid of bigger pictures (COLUMNS to a
-//!    line, each with its name under it, the headings as in the list), each tool its own (kept from
-//!    map to map). The grid scrolls by its lines (a notch a line), and the pick, the clicks, the
-//!    folds and the keys work as in the list. The pictures of the lines shown are asked for each
-//!    frame, then those of the lines just past them; nothing else is made.
+//!    line, each with its name under it on up to two lines, #1024, the headings as in the list), each
+//!    tool its own (kept from map to map). The grid scrolls by its lines (a notch a line), a page of
+//!    it (Page Up / Down) is the tiles in view, and the pick, the clicks, the folds and the keys work
+//!    as in the list. The pictures of the lines shown are asked for each frame, then those of the
+//!    lines just past them; nothing else is made.
 //!  - **The status bar** along the bottom: the open tool and its pick, where the pointer's ray meets
 //!    the ground, and the tool's mouse and keys, or a tool's message while it shows. While the pointer
-//!    is on a grid's tile, the first two give way to that row's whole name (the tile cuts it), its
+//!    is on a grid's tile, the first two give way to that row's whole name (the tile may cut it), its
 //!    category and its detail (#521).
 //!  - **The seam** (`ToolLists`): each tool publishes its rows, its pick, its buttons and a note while
 //!    it's open in edit mode, and takes the screen's requests (a row asked for, `Ask`; a button pressed)
@@ -350,13 +351,19 @@ const OPEN_UP_TO: usize = 300;
 const CARET_BLINK: f32 = 0.5;
 /// The grid (#521): COLUMNS tiles to a line, each the list's width over them (92 px), its picture
 /// TILE_PIC px square TILE_TOP under its top (play_thumbs.rs THUMB_PX's 128 drawn smaller) and its
-/// name in BODY10 under that, TILE_H in all; a notch of the wheel scrolls GRID_WHEEL lines (a
-/// touchpad's pixels a line a TILE_H). The demo's.
+/// name in BODY10 under that, on up to two lines (#1024, the product owner's request: `TileName`),
+/// SMALL_H a line, TILE_H in all. Where a heading and such a tile don't fit the list (a 640 x 480
+/// window with four rows of buttons) a name is one line, cut, in TILE_H_ONE (`tile_height`). A notch
+/// of the wheel scrolls GRID_WHEEL lines (a touchpad's pixels a line a tile's height). Reloaded's own.
 const COLUMNS: usize = 3;
 const TILE_PIC: f32 = 84.0;
 const TILE_TOP: f32 = 3.0;
-const TILE_H: f32 = 108.0;
+const TILE_H_ONE: f32 = 108.0;
+const TILE_H: f32 = TILE_H_ONE + SMALL_H;
 const GRID_WHEEL: usize = 1;
+/// The room each side of a tile's name (px, #1024): 2, where its one line had 3, so that 40 of the
+/// scenery table's 736 names are still cut on two lines, against 61.
+const TILE_NAME_PAD: f32 = 2.0;
 /// A list row's picture (px): play_thumbs.rs SMALL_PX, at the row's left (after a category's indent),
 /// its name ROW_PIC_GAP right of it.
 const ROW_PIC: f32 = super::thumbs::SMALL_PX as f32;
@@ -754,7 +761,7 @@ fn wheel_lines(unit: MouseScrollUnit, dy: f32, rest: &mut f32) -> i32 {
 }
 
 /// The lines the wheel scrolls this frame, `per_notch` a notch and a line a `pitch` of a touchpad's
-/// pixels (`wheel_lines`; the grid's: GRID_WHEEL, TILE_H).
+/// pixels (`wheel_lines`; the grid's: GRID_WHEEL, a tile's height).
 fn wheel_steps(unit: MouseScrollUnit, dy: f32, rest: &mut f32, per_notch: usize, pitch: f32) -> i32 {
     let lines = *rest - match unit {
         MouseScrollUnit::Line => dy * per_notch as f32,
@@ -895,6 +902,16 @@ fn step_category(order: &[usize], of: &[usize], pick: Option<usize>, forward: bo
     order.iter().copied().find(|&i| of[i] == to)
 }
 
+/// The rows Page Up / Down move the pick by in a list of one category (`step_category`): the list's
+/// lines, and in a grid the tiles that fit its box, whole lines of COLUMNS (#1024: by the tiles'
+/// height).
+fn page_rows(b: &Browser, grid: bool) -> usize {
+    match grid {
+        true => ((b.list.height() / tile_height(b.list.height())) as usize).max(1) * COLUMNS,
+        false => b.slots,
+    }
+}
+
 /// The first line to show so line `at` is in a window of `slots` lines of `n`, moved as little as it
 /// takes from `top` (the game's listbox: its window scrolls only when the cursor is pushed past its
 /// edge, 0x102e60).
@@ -903,7 +920,7 @@ fn keep_in_view(top: usize, at: usize, slots: usize, n: usize) -> usize {
 }
 
 /// A line of the grid (#521): a category's heading (one of the list's lines, ROW_H tall), or a line
-/// of up to COLUMNS tiles (TILE_H tall): the list's lines from `first`, `n` of them.
+/// of up to COLUMNS tiles (a tile tall, `tile_height`): the list's lines from `first`, `n` of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct GridLine {
     first: usize,
@@ -912,10 +929,17 @@ struct GridLine {
 }
 
 impl GridLine {
-    /// Its height (px).
-    fn height(&self) -> f32 {
-        if self.heading { ROW_H } else { TILE_H }
+    /// Its height (px), with tiles `tile` px tall.
+    fn height(&self, tile: f32) -> f32 {
+        if self.heading { ROW_H } else { tile }
     }
+}
+
+/// A tile's height in a list box `height` px tall (#1024): TILE_H, its name on two lines, where a
+/// heading and such a tile fit it; else TILE_H_ONE, its name cut to one line, so a short window's grid
+/// still shows a tile under its heading.
+fn tile_height(height: f32) -> f32 {
+    if ROW_H + TILE_H <= height + 0.01 { TILE_H } else { TILE_H_ONE }
 }
 
 /// The list's lines as the grid's: a heading a line of its own, a category's rows COLUMNS to a line
@@ -936,10 +960,11 @@ fn grid_lines(lines: &[Line]) -> Vec<GridLine> {
 
 /// How many of the grid's lines from `top` fit whole in `height` px.
 fn grid_fit(grid: &[GridLine], top: usize, height: f32) -> usize {
+    let tile = tile_height(height);
     let mut y = 0.0;
     let mut n = 0;
     for g in grid.iter().skip(top) {
-        y += g.height();
+        y += g.height(tile);
         if y > height + 0.01 {
             break;
         }
@@ -951,10 +976,11 @@ fn grid_fit(grid: &[GridLine], top: usize, height: f32) -> usize {
 /// The last the grid's first line shown can be: the first from which every line to the end fits in
 /// `height` px (0 for an empty grid).
 fn grid_last_top(grid: &[GridLine], height: f32) -> usize {
+    let tile = tile_height(height);
     let mut y = 0.0;
     let mut top = grid.len();
     for (k, g) in grid.iter().enumerate().rev() {
-        y += g.height();
+        y += g.height(tile);
         if y > height + 0.01 {
             break;
         }
@@ -989,10 +1015,11 @@ fn grid_keep(grid: &[GridLine], top: usize, at: usize, height: f32) -> usize {
 fn grid_cells(grid: &[GridLine], lines: &[Line], top: usize, list: Rect) -> (Vec<Option<Line>>, Vec<Rect>, usize) {
     let (mut shown, mut cells) = (vec![], vec![]);
     let w = list.width() / COLUMNS as f32;
+    let tile = tile_height(list.height());
     let mut y = list.min.y;
     let mut end = grid.get(top).map_or(0, |g| g.first);
     for g in grid.iter().skip(top) {
-        if y + g.height() > list.max.y + 0.01 {
+        if y + g.height(tile) > list.max.y + 0.01 {
             break;
         }
         if g.heading {
@@ -1000,11 +1027,11 @@ fn grid_cells(grid: &[GridLine], lines: &[Line], top: usize, list: Rect) -> (Vec
             shown.push(lines.get(g.first).copied());
         } else {
             for j in 0..g.n {
-                cells.push(rect(list.min.x + j as f32 * w, y, w, TILE_H));
+                cells.push(rect(list.min.x + j as f32 * w, y, w, tile));
                 shown.push(lines.get(g.first + j).copied());
             }
         }
-        y += g.height();
+        y += g.height(tile);
         end = g.first + g.n;
     }
     (shown, cells, end)
@@ -1042,6 +1069,64 @@ fn cut(text: &str, record: &Record, width: f32) -> String {
         out.push(c);
     }
     format!("{}...", out.trim_end())
+}
+
+/// A grid tile's name in BODY10 (#1024), on one line, cut with "..." where it doesn't fit, and on two
+/// (`two_lines`): worked out once a name and kept (`EditorScreen::tile_names`), as the grid draws its
+/// tiles every frame.
+struct TileName {
+    one: String,
+    two: [String; 2],
+}
+
+impl TileName {
+    /// `label`'s, on lines `width` px wide.
+    fn new(label: &str, width: f32) -> TileName {
+        TileName { one: fit(label, &fonts::BODY10, width), two: two_lines(label, &fonts::BODY10, width) }
+    }
+}
+
+/// `text` on two lines of `width` px in `record` (#1024): one that fits a line stays on one (the second
+/// ""); else the words that fit are the first line and the rest the second, broken at a space, the rest
+/// cut with "..." where it still doesn't fit. A first word wider than a line is broken within it
+/// (`word_break`).
+fn two_lines(text: &str, record: &Record, width: f32) -> [String; 2] {
+    if record.measure(text) <= width {
+        return [text.to_string(), String::new()];
+    }
+    // (the last space the words before which fit a line, not the one between a number and its "m")
+    let space = text.match_indices(' ').map(|(i, _)| i).take_while(|&i| record.measure(text[..i].trim_end()) <= width)
+        .filter(|&i| !text[..i].trim().is_empty() && !before_unit(text, i)).last();
+    let (first, rest) = match space {
+        Some(i) => (&text[..i], &text[i..]),
+        None => text.split_at(word_break(text, record, width)),
+    };
+    [first.trim_end().to_string(), fit(rest.trim_start(), record, width)]
+}
+
+/// Whether the space at byte `i` of `text` is between a number and its unit "m", as in the sizes of
+/// the scenery's names ("6.4 m"), where a tile's name isn't broken (#1024).
+fn before_unit(text: &str, i: usize) -> bool {
+    let rest = &text[i + 1..];
+    text[..i].ends_with(|c: char| c.is_ascii_digit()) && rest.starts_with('m') && !rest[1..].starts_with(char::is_alphanumeric)
+}
+
+/// Where to break a first word of `text` too wide for a line of `width` px (#1024): after the last `_`
+/// or `-` that fits, where the rest then fits a line, else before the first character that doesn't fit
+/// (the first line has one at least).
+fn word_break(text: &str, record: &Record, width: f32) -> usize {
+    let (mut full, mut mark) = (0, None);
+    for (i, c) in text.char_indices() {
+        let end = i + c.len_utf8();
+        if full > 0 && record.measure(&text[..end]) > width {
+            break;
+        }
+        full = end;
+        if c == '_' || c == '-' {
+            mark = Some(end);
+        }
+    }
+    mark.filter(|&m| record.measure(&text[m..]) <= width).unwrap_or(full)
 }
 
 /// A line of a tool panel's notes cut to the panel's width (BODY10 in the browser's body, as
@@ -1214,6 +1299,8 @@ pub(super) struct EditorScreen {
     nodes: Option<Nodes>,
     /// the tools whose browser is a grid (#521; kept from map to map)
     grid: HashSet<Panel>,
+    /// the grid tiles' names measured and broken, by the name (`TileName`, #1024)
+    tile_names: HashMap<String, TileName>,
     /// the thumbnails a hook asked for, waiting for the open tool's list: the folder, and the text a
     /// category's name must have (BF_EDITOR_THUMBS)
     thumbs_wanted: Option<(String, Option<String>)>,
@@ -1384,8 +1471,9 @@ fn screen_input(mut screen: ResMut<EditorScreen>, mut lists: ResMut<ToolLists>, 
     if matches!(screen.hover, Some(Hit::Slot(_) | Hit::Bar(_) | Hit::List)) {
         if wheel.y != 0.0 {
             // (the grid a line a notch, #521)
+            let tile = tile_height(screen.layout.browser.as_ref().map_or(0.0, |b| b.list.height()));
             let lines = match screen.grid.contains(&tools.panel) {
-                true => wheel_steps(input.scroll.unit, wheel.y, &mut screen.wheel_rest, GRID_WHEEL, TILE_H),
+                true => wheel_steps(input.scroll.unit, wheel.y, &mut screen.wheel_rest, GRID_WHEEL, tile),
                 false => wheel_lines(input.scroll.unit, wheel.y, &mut screen.wheel_rest),
             };
             let source = source_of(&lists, tools.panel);
@@ -1512,7 +1600,7 @@ fn screen_input(mut screen: ResMut<EditorScreen>, mut lists: ResMut<ToolLists>, 
     // the list's keys, in the browser's order (not while typing: the gate hides them then)
     if tools.panel != Panel::None && !typing.0 {
         let p = tools.panel;
-        let slots = screen.layout.browser.as_ref().map_or(1, |b| b.slots);
+        let page = screen.layout.browser.as_ref().map_or(1, |b| page_rows(b, screen.grid.contains(&p)));
         let has = lists.0.get(&p).is_some_and(|l| !l.rows.is_empty() && !l.own_keys);
         if input.keys.clear_just_pressed(KeyCode::Slash) {
             typing.0 = true;
@@ -1529,8 +1617,8 @@ fn screen_input(mut screen: ResMut<EditorScreen>, mut lists: ResMut<ToolLists>, 
                     pick = match k {
                         KeyCode::ArrowDown => step(&view.order, pick, 1),
                         KeyCode::ArrowUp => step(&view.order, pick, -1),
-                        KeyCode::PageDown => step_category(&view.order, &view.of, pick, true, slots),
-                        _ => step_category(&view.order, &view.of, pick, false, slots),
+                        KeyCode::PageDown => step_category(&view.order, &view.of, pick, true, page),
+                        _ => step_category(&view.order, &view.of, pick, false, page),
                     };
                 }
                 if let Some(i) = pick.filter(|&i| Some(i) != list.pick) {
@@ -1799,6 +1887,8 @@ struct Nodes {
     pics: Vec<Entity>,
     labels: Vec<Entity>,
     details: Vec<Entity>,
+    /// each slot's second line of a grid tile's name (#1024; `details` has the first)
+    seconds: Vec<Entity>,
     /// the count line's List and Grid: their boxes and words (#521)
     mode_boxes: [Entity; 2],
     mode_words: [Entity; 2],
@@ -1920,13 +2010,14 @@ fn build(commands: &mut Commands, size: Vec2, pictures: &[Option<Handle<Image>>;
     let count = text_node(commands, canvas, small);
     let labels = (0..most).map(|_| text_node(commands, canvas, body12)).collect();
     let details = (0..most).map(|_| text_node(commands, canvas, small)).collect();
+    let seconds = (0..most).map(|_| text_node(commands, canvas, small)).collect();
     let notes = (0..NOTE_LINES).map(|_| text_node(commands, canvas, small)).collect();
     let mode_words = [text_node(commands, canvas, small), text_node(commands, canvas, small)];
     let button_words = (0..MAX_BUTTONS).map(|_| text_node(commands, canvas, body12)).collect();
     let status = [text_node(commands, canvas, body12), text_node(commands, canvas, body12), text_node(commands, canvas, body12)];
     let middle = text_node(commands, canvas, body12);
     Nodes { size, root, strip, line, entry_bands, entry_words, middle, title_bar, body, footer, title, field, search, clear, count, bands, pics,
-            labels, details, mode_boxes, mode_words, track, thumb, notes, button_boxes, button_words, status_strip, status }
+            labels, details, seconds, mode_boxes, mode_words, track, thumb, notes, button_boxes, button_words, status_strip, status }
 }
 
 /// Puts a box node at `r` (shown), or hides it (None); only what changed is written.
@@ -2254,11 +2345,13 @@ fn screen_view(mut commands: Commands, time: Res<Time>, tools: Res<Tools>, edito
             place(&mut ui.nodes, n.pics[k], None);
             write(&mut ui.texts, n.labels[k], "", 0.0, 0.0, rgba(TEXT), Across::Left);
             write(&mut ui.texts, n.details[k], "", 0.0, 0.0, rgba(GREY), Across::Left);
+            write(&mut ui.texts, n.seconds[k], "", 0.0, 0.0, rgba(TEXT), Across::Left);
             continue;
         };
         let hovered = screen.hover == Some(Hit::Slot(k));
         let line = lines_shown.get(k).copied().flatten();
-        // a tile: its band (the pick's, the pointer's), its picture and its name under it
+        // a tile: its band (the pick's, the pointer's), its picture and its name under it, on two lines
+        // where the tile is that tall (#1024)
         if let (true, Some(Line::Row(i))) = (bb.grid, line) {
             let row = &list.rows[i];
             let picked = list.pick == Some(i);
@@ -2273,8 +2366,14 @@ fn screen_view(mut commands: Commands, time: Res<Time>, tools: Res<Tools>, edito
             show_picture(&mut ui.nodes, &mut ui.pics, n.pics[k], (row.thumb != Thumb::None).then_some(pic), image);
             write(&mut ui.texts, n.labels[k], "", 0.0, 0.0, rgba(TEXT), Across::Left);
             let colour = if picked { rgba(BRIGHT) } else { rgba(TEXT) };
-            write(&mut ui.texts, n.details[k], &fit(&row.label, &fonts::BODY10, r.width() - 6.0), r.min.x + r.width() * 0.5, pic.max.y + 1.0, colour,
-                  Across::Centre);
+            if !screen.tile_names.contains_key(&row.label) {
+                screen.tile_names.insert(row.label.clone(), TileName::new(&row.label, r.width() - 2.0 * TILE_NAME_PAD));
+            }
+            let name = &screen.tile_names[&row.label];
+            let (first, second) = if r.height() > TILE_H_ONE { (&name.two[0], name.two[1].as_str()) } else { (&name.one, "") };
+            let x = r.min.x + r.width() * 0.5;
+            write(&mut ui.texts, n.details[k], first, x, pic.max.y + 1.0, colour, Across::Centre);
+            write(&mut ui.texts, n.seconds[k], second, x, pic.max.y + 1.0 + SMALL_H, colour, Across::Centre);
             continue;
         }
         // (the detail grey, but bright on the picked row's band and in the text's blue on a heading's
@@ -2317,6 +2416,7 @@ fn screen_view(mut commands: Commands, time: Res<Time>, tools: Res<Tools>, edito
         let room = if shown == Shown::Help { bb.body.width() - 2.0 * PAD } else { r.max.x - 2.0 - x - detail_w };
         write(&mut ui.texts, n.labels[k], &fit(&label, &fonts::BODY12, room), x, r.min.y, colour, Across::Left);
         write(&mut ui.texts, n.details[k], &detail, r.max.x - 4.0, r.min.y + (ROW_H - SMALL_H) * 0.5, detail_colour, Across::Right);
+        write(&mut ui.texts, n.seconds[k], "", 0.0, 0.0, rgba(TEXT), Across::Left);
     }
     // the scroll bar: its thumb's share and place are the window's of the lines (in a grid, of its
     // own lines, #521)
@@ -2371,8 +2471,8 @@ fn screen_view(mut commands: Commands, time: Res<Time>, tools: Res<Tools>, edito
         write(&mut ui.texts, n.button_words[k], &s, r.min.x + r.width() * 0.5, r.min.y, if button.on || hovered { rgba(BRIGHT) } else { rgba(TEXT) }, Across::Centre);
     }
     // the status bar: the tool and its pick, the pointer's ground, the hints or the tools' message;
-    // while the pointer is on a grid's tile, that row's whole name (the tile cuts it to fit, and many
-    // cut names look alike: the effects', the levels'), its category and its detail, in the normal blue
+    // while the pointer is on a grid's tile, that row's whole name (the tile may cut it, and many names
+    // look alike: the effects', the levels'), its category and its detail, in the normal blue
     // and with the ground's room too (#521)
     place(&mut ui.nodes, n.status_strip, Some(l.status));
     let tile = tile_hover.and_then(|i| list.rows.get(i));
@@ -2799,16 +2899,16 @@ mod tests {
         let short: Vec<(usize, usize, bool)> = grid.iter().map(|g| (g.first, g.n, g.heading)).collect();
         assert_eq!(short, [(0, 3, false), (3, 1, false), (4, 1, true), (5, 1, false), (6, 1, true), (7, 1, true), (8, 3, false), (11, 3, false),
                            (14, 1, false)]);
-        assert_eq!(grid[0].height(), TILE_H);
-        assert_eq!(grid[2].height(), ROW_H);
-        // in 3 x 108 + 20 = 344 px: from line 0 three tile lines and a heading; from line 1 two tile
-        // lines and three headings (276 px: a third tile line would make 384); from line 4 two headings
+        assert_eq!(grid[0].height(TILE_H), TILE_H);
+        assert_eq!(grid[2].height(TILE_H), ROW_H);
+        // in 3 x 125 + 20 = 395 px: from line 0 three tile lines and a heading; from line 1 two tile
+        // lines and three headings (310 px: a third tile line would make 435); from line 4 two headings
         // and two tile lines
         let h = 3.0 * TILE_H + ROW_H;
         assert_eq!(grid_fit(&grid, 0, h), 4);
         assert_eq!(grid_fit(&grid, 1, h), 5);
         assert_eq!(grid_fit(&grid, 4, h), 4);
-        assert_eq!(grid_last_top(&grid, h), 5, "from the third heading every line to the end fits (20 + 3 x 108)");
+        assert_eq!(grid_last_top(&grid, h), 5, "from the third heading every line to the end fits (20 + 3 x 125)");
         assert_eq!(grid_last_top(&[], h), 0);
         assert_eq!(grid_line_of(&grid, 0), 0);
         assert_eq!(grid_line_of(&grid, 2), 0);
@@ -2867,6 +2967,62 @@ mod tests {
         assert_eq!(wheel_steps(MouseScrollUnit::Line, -1.0, &mut rest, GRID_WHEEL, TILE_H), 1);
         assert_eq!(wheel_steps(MouseScrollUnit::Pixel, -TILE_H * 1.5, &mut rest, GRID_WHEEL, TILE_H), 1);
         assert!((rest - 0.5).abs() < 1e-5, "{rest}");
+    }
+
+    /// A grid's tiles are two names' lines tall where the list has room for a heading and one, else one,
+    /// as in a 640 x 480 window with four rows of buttons (#1024); their cells are that tall, and a page of
+    /// the grid is the whole tile lines in view.
+    #[test]
+    fn a_grid_in_a_short_window() {
+        let at = |w: f32, h: f32, buttons: usize| layout(Vec2::new(w, h), Shown::Tool, &vec![false; buttons]).browser.expect("a tool's browser");
+        // (at 640 x 480 three rows of buttons, the scenery's with a door's, leave room for two lines;
+        // four, as the NPCs' with a long gun's name, don't)
+        let (room, short) = (at(640.0, 480.0, 5), at(640.0, 480.0, 8));
+        assert_eq!(tile_height(room.list.height()), TILE_H, "{}", room.list.height());
+        assert_eq!(tile_height(short.list.height()), TILE_H_ONE, "{}", short.list.height());
+        let lines: Vec<Line> = [vec![Line::Heading(0)], (0..20).map(Line::Row).collect()].concat();
+        let grid = grid_lines(&lines);
+        for b in [&room, &short] {
+            let (shown, cells, _) = grid_cells(&grid, &lines, 0, b.list);
+            assert_eq!(cells.len(), 1 + COLUMNS, "a heading and a line of tiles");
+            assert_eq!(cells[1].height(), tile_height(b.list.height()));
+            assert!(cells[3].max.y <= b.list.max.y + 1e-3);
+            assert_eq!(shown[1], Some(Line::Row(0)));
+            assert_eq!(page_rows(b, true), COLUMNS);
+        }
+        assert_eq!(page_rows(&room, false), room.slots);
+        // at 1280 x 720 three lines of tiles, and at 1920 x 1080 six
+        assert_eq!(page_rows(&at(1280.0, 720.0, 4), true), 3 * COLUMNS);
+        assert_eq!(page_rows(&at(1920.0, 1080.0, 4), true), 6 * COLUMNS);
+    }
+
+    /// A tile's name on two lines (#1024): a short one stays on one; a longer one is broken at a space,
+    /// the most words first, and only one longer than two lines ends in "..."; a word wider than a line
+    /// is broken within it.
+    #[test]
+    fn a_tile_s_name_on_two_lines() {
+        let r = &fonts::BODY10;
+        let list = layout(Vec2::new(1280.0, 720.0), Shown::Tool, &[false; 4]).browser.expect("a tool's browser").list;
+        // (a tile's text, as `screen_view` draws it)
+        let width = list.width() / COLUMNS as f32 - 2.0 * TILE_NAME_PAD;
+        assert_eq!(two_lines("Medkit", r, width), ["Medkit", ""]);
+        assert_eq!(two_lines("Brown rock plateau", r, width), ["Brown rock", "plateau"]);
+        // (a size keeps its "m": no line of its own)
+        assert_eq!(two_lines("Blue crystal, 6.4 m", r, width), ["Blue crystal,", "6.4 m"]);
+        for name in ["Brown rock bridge, thick, 55 m", "Golden rock crag, upright, 11 m", "Ice spikes, a group, no collision"] {
+            let [a, b] = two_lines(name, r, width);
+            assert!(r.measure(&a) <= width && r.measure(&b) <= width, "{a} / {b}");
+            // the first line takes all the words that fit: with the next it wouldn't
+            let next = name[a.len() + 1..].split(' ').next().unwrap();
+            assert!(r.measure(&format!("{a} {next}")) > width, "{a} / {b}");
+            assert!(b.ends_with("...") || format!("{a} {b}") == name, "{a} / {b}");
+        }
+        let [a, b] = two_lines("A name much too long for two lines of a tile to hold it whole", r, width);
+        assert!(b.ends_with("...") && r.measure(&b) <= width && !a.ends_with("..."), "{a} / {b}");
+        // a word wider than a line: after its last _ that fits where the rest then fits, else where the line is full
+        assert_eq!(two_lines("bio_bullet_shrapnel", r, width), ["bio_bullet_", "shrapnel"]);
+        let [a, b] = two_lines("Abcdefghijklmnopqrstuvwx", r, width);
+        assert!(format!("{a}{b}") == "Abcdefghijklmnopqrstuvwx" && r.measure(&a) <= width, "{a} / {b}");
     }
 
     /// Each list has its own view: the music menu's banks and a bank's tracks don't share a search

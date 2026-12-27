@@ -103,7 +103,7 @@ What the session is, whichever opened it:
 | E or Space / Q or Ctrl | up / down |
 | Shift | four times faster |
 | wheel over the world (no menu open) | the camera's speed: x1.25 a notch, 1.5-96 m/s (6 at first), shown in the help. With a menu open, the menu's own wheel (the object and scenery copies' turn, Shift: their distance; the NPC tool's next NPC's turn, 15 degrees a notch, which its see-through copy shows (#521; in play the NPC menu's wheel still picks); the other lists' pick) |
-| wheel over the browser's list or its scroll bar | scrolls the list, 3 lines a notch (a touchpad: a line for each 20 px it scrolls); the grid (#521) a line of pictures a notch (a touchpad: a line for each 108 px); over the rest of the screen, nothing; over the gallery's picture panel, its pages |
+| wheel over the browser's list or its scroll bar | scrolls the list, 3 lines a notch (a touchpad: a line for each 20 px it scrolls); the grid (#521) a line of pictures a notch (a touchpad: a line for each tile's height, 125 px); over the rest of the screen, nothing; over the gallery's picture panel, its pages |
 | the mouse pointer | where the tools act: the ray through it places, spawns and picks, and the menus' see-through copies follow it. With no pointer (the cursor off the window, or `BF_BACKGROUND`) the crosshair's place, marked with a small white cross; while looking, the cross stands where the pointer was; while it's over the screen the world's pointer holds where it last was |
 | left click in the world | the open menu's click at the pointer (place, spawn, pick). With the squad, sky, music or level menu open, nothing (#520: their rows are clicked in the browser). With the selection open or no menu open: selects what's under the pointer, outlined white as the pointer passes over it (with none open the click opens the selection, #187: "The selection", below) |
 | left click on the screen | a toolbar entry opens its tool (the open one again closes it), Invincible is F6 (lit while on), Freeze is F7 (lit while frozen), Play is F5, Help is H; a row picks it (in the grid, a picture: #521); a category's heading folds or opens it; the count line's List or Grid shows the tool's rows as a list or as a grid of pictures; the scroll bar scrolls (click or drag); a button is its option; the search box takes the keyboard. On the gallery's picture panel, nothing. Never a click in the world |
@@ -552,15 +552,27 @@ demo's.
   left alone: `BF_THUMB_DIR=<folder>` gives one a cache there, and `BF_THUMB_DIR=none` turns it off
   in any run.
 * **The grid.** The count line's List and Grid (at its right) show the open tool's rows as the list
-  or as a grid of the big pictures, three to a line, each with its name under it (cut to fit), under
-  the same headings (a click folds them); a click that changes the view plays the change sound. Each
-  tool keeps its own choice, from map to map too. The wheel scrolls the grid a line a notch, and the
-  scroll bar by its lines; a picture is hovered and picked as a row is (the faint band, the pick's
-  band), and Up / Down and Page Up / Down move the pick in the same order, the grid scrolling to keep it
-  in view. Only whole lines show: the room under the last is left empty. A tile's name is cut to fit
-  and many cut names look alike (the effects', the levels'), so while the pointer is on a tile the
-  status bar's left gives its whole name, its category and its detail (`bio_bullet_shrap (ALE effects
-  (unused in the game))`), in the normal blue and with the pointer's ground's room too.
+  or as a grid of the big pictures, three to a line, each with its name under it on up to two lines
+  (below), under the same headings (a click folds them); a click that changes the view plays the change
+  sound. Each tool keeps its own choice, from map to map too. The wheel scrolls the grid a line a notch,
+  and the scroll bar by its lines; a picture is hovered and picked as a row is (the faint band, the
+  pick's band), and Up / Down and Page Up / Down move the pick in the same order (in a list of one
+  category a page is the tiles in view), the grid scrolling to keep it in view. Only whole lines show:
+  the room under the last is left empty. A name can still be cut and many names look alike (the
+  effects', the levels'), so while the pointer is on a tile the status bar's left gives its whole name,
+  its category and its detail (`bio_bullet_shrap (ALE effects (unused in the game))`), in the normal
+  blue and with the pointer's ground's room too.
+  * **A tile's name** (#1024, the product owner's request) has two lines: broken at a space, the most
+    words on the first, so a short name stays on one; only a longer one ends in "...". A number isn't
+    parted from its "m", and a word wider than a line is broken after a `_` or `-` (else where the line
+    is full). Each name is measured and broken once (`TileName`, kept by the name). Every tile is as
+    tall as two lines take (125 px), so the tiles in a row and the rows stay in line; where a heading
+    and such a tile don't fit the list (a 640 x 480 window with four rows of buttons) a name is one
+    line, cut, as before (108 px). A name's room is the tile's 92 px less 2 a side, so 40 of the
+    scenery table's 736 names are still cut (the status bar has them whole). Checked with `BF_CAPTURE`
+    in `--edit` (the Scenery, Objects and NPC grids, Page Up / Down, the wheel's hook and clicks on a
+    name's second line at 1280 x 720; 640 x 480 with three and four rows of buttons; 1920 x 1080) and by
+    `a_tile_s_name_on_two_lines` and `a_grid_in_a_short_window`.
 * **What it costs** (measured on this machine, an RTX 3080, at 1280 x 720, `BF_THUMB_LOG=1`): with an
   empty cache, the scenery's 2,412 rows take 12-14 s from when its list is in, if every one is asked
   for (the `BF_EDITOR_THUMBS` dump: 2,354 pictures rendered, 38 with nothing to draw (35 blank, 3
