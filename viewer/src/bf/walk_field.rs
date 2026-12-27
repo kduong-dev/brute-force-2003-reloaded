@@ -9,7 +9,7 @@
 //!    bridge and the way under it, each floor of a building), where a body can stand on it: nothing in
 //!    its way from a step over its feet to its head, within its radius all round (the walls the
 //!    movement meets, `Arena::move_body`), and no liquid to keep out of, nor the shore of one to keep a way
-//!    off (`dry`). A tile of columns at a time, each on a thread of its own.
+//!    off (`dry`). A tile of columns at a time, on up to eight threads (`nav::each`).
 //!  - **The joins** (`Field::step`): neighbouring columns' floors no more than a step apart are one
 //!    ground.
 //!  - **The pieces** (`cut_up`): in each block of 4 m the floors that are joined within the block make a
@@ -35,7 +35,7 @@ use std::time::Instant;
 
 use bevy::math::{Vec2, Vec3};
 
-use super::nav::each;
+use super::nav::{each, GRID_ALONE};
 use crate::arena::{Face, FLOOR_NORMAL};
 
 /// A column's side (m): a little over the body's radius (0.4 m, bf_play's play.rs BODY_RADIUS), so of
@@ -48,6 +48,10 @@ const TILE: i32 = 64;
 pub const TILE_SIDE: f32 = TILE as f32 * CELL;
 /// The columns of a tile.
 const COLS: usize = (TILE * TILE) as usize;
+/// The fewest tiles that are worked on by threads (`nav::each`); one alone is done by the caller's. A tile takes about 2 ms (a
+/// map 196 m a side, 49 tiles: 103 ms on one thread for the scan and the pieces, 24 on eight), and starting two threads and
+/// waiting for them 0.2 (measured on this machine's i5-13600KF). Reloaded's own.
+const TILES_LEAST: usize = 2;
 /// A block's side in columns: 4 m, the spacing of mp4's walk grid (bf_play's play_nav.rs
 /// GRID_SPACING, #851): the levels' own links are 3.5-7.3 m long at the median, and a character keeps
 /// its own point while within 5 m of it. A whole number of them make a tile. Reloaded's own.
@@ -565,7 +569,7 @@ fn rooms(field: &Field) -> (Vec<u8>, Vec<bool>) {
     const CORNERS: [(i32, i32); 4] = [(1, 1), (1, -1), (-1, 1), (-1, -1)];
     let tiles = field.at.len();
     let of = |t: usize| field.start[t * COLS]..field.start[(t + 1) * COLS];
-    let first: Vec<Vec<(u8, bool)>> = each(tiles, |t| of(t).map(|f| {
+    let first: Vec<Vec<(u8, bool)>> = each(tiles, TILES_LEAST, |t| of(t).map(|f| {
         let y = field.y[f as usize];
         let mut easy = true;
         let whole = ROUND.iter().map(|&d| (field.step(f, d), 1.0)).chain(CORNERS.iter().map(|&d| (field.step_across(f, d), std::f32::consts::SQRT_2))).all(|(g, far)| {
@@ -578,7 +582,7 @@ fn rooms(field: &Field) -> (Vec<u8>, Vec<bool>) {
     let mut room: Vec<u8> = first.iter().flatten().map(|f| f.0).collect();
     for ring in 1..ROOM_MOST {
         let was = &room;
-        let next: Vec<Vec<u8>> = each(tiles, |t| of(t).map(|f| {
+        let next: Vec<Vec<u8>> = each(tiles, TILES_LEAST, |t| of(t).map(|f| {
             let on = was[f as usize] == ring && ROUND.iter().map(|&d| field.step(f, d)).chain(CORNERS.iter().map(|&d| field.step_across(f, d)))
                 .all(|g| g.is_some_and(|g| was[g as usize] >= ring));
             was[f as usize] + on as u8
@@ -758,7 +762,7 @@ pub fn make(g: &Ground, tiles: &[(i32, i32)], seeds: &[Vec3]) -> Making {
         report.times.push((what, clock.elapsed().as_secs_f32()));
         clock = Instant::now();
     };
-    let mut scanned = each(tiles.len(), |t| scan(g, tiles[t]));
+    let mut scanned = each(tiles.len(), TILES_LEAST, |t| scan(g, tiles[t]));
     let off = scanned.iter_mut().flat_map(|s| std::mem::take(&mut s.off)).collect();
     let field = Field::of(tiles.to_vec(), scanned).dry(off);
     report.floors = field.len();
@@ -767,7 +771,7 @@ pub fn make(g: &Ground, tiles: &[(i32, i32)], seeds: &[Vec3]) -> Making {
     let (room, easy) = rooms(&field);
     // (each piece's floors one after another, its point first)
     let (mut floors, mut start, mut of) = (Vec::with_capacity(field.len()), vec![0u32], vec![NONE; field.len()]);
-    for piece in each(tiles.len(), |t| cut_up(&field, &room, t)).into_iter().flatten() {
+    for piece in each(tiles.len(), TILES_LEAST, |t| cut_up(&field, &room, t)).into_iter().flatten() {
         for &f in &piece {
             of[f as usize] = start.len() as u32 - 1;
         }
@@ -781,7 +785,7 @@ pub fn make(g: &Ground, tiles: &[(i32, i32)], seeds: &[Vec3]) -> Making {
     lap(&mut report, "pieces");
 
     // (the pieces that touch: two joined floors, each of its own)
-    let mut touching: Vec<(u32, u32)> = each(tiles.len(), |t| {
+    let mut touching: Vec<(u32, u32)> = each(tiles.len(), TILES_LEAST, |t| {
         let mut out: Vec<(u32, u32)> = (field.start[t * COLS]..field.start[(t + 1) * COLS]).flat_map(|f| {
             [(1, 0), (0, 1)].into_iter().map(move |d| (f, d))
         }).filter_map(|(f, d)| {
@@ -845,7 +849,7 @@ pub fn make(g: &Ground, tiles: &[(i32, i32)], seeds: &[Vec3]) -> Making {
     touching.retain(|&(a, _)| reached[a as usize]);
     let touches: HashSet<(u32, u32)> = touching.iter().copied().collect();
     let mut pairs = touching.clone();
-    pairs.extend(each(pieces, |a| {
+    pairs.extend(each(pieces, GRID_ALONE, |a| {
         let a = a as u32;
         let mut out = vec![];
         if reached[a as usize] {
@@ -878,7 +882,7 @@ pub fn make(g: &Ground, tiles: &[(i32, i32)], seeds: &[Vec3]) -> Making {
         let (p, q) = (field.place(a), field.place(b));
         Some((g.walks)(p, q).and_then(|()| (g.walks)(q, p)).map(|()| true))
     };
-    let ways = each(pairs.len(), |k| goes(point(pairs[k].0), point(pairs[k].1)));
+    let ways = each(pairs.len(), GRID_ALONE, |k| goes(point(pairs[k].0), point(pairs[k].1)));
     let mut links: Vec<(u32, u32)> = vec![];
     report.ways.0 = pairs.len();
     for (&(a, b), way) in pairs.iter().zip(ways) {
@@ -918,7 +922,7 @@ pub fn make(g: &Ground, tiles: &[(i32, i32)], seeds: &[Vec3]) -> Making {
         }
         false
     };
-    let over = each(touching.len(), |k| {
+    let over = each(touching.len(), GRID_ALONE, |k| {
         let (a, b) = touching[k];
         (!near(a, b)).then(|| {
             let mut border: Vec<(u32, u32)> = floors_of(a).iter().flat_map(|&f| {
@@ -1130,6 +1134,26 @@ pub(super) mod tests {
         let open = make_of(&ground(|_, _| 0.0), &[Vec3::ZERO]);
         let far = |m: &Making| m.points.iter().filter(|p| p.block.0 < -2).map(|p| (p.block, p.number, p.at)).collect::<Vec<_>>();
         assert_eq!(far(&m), far(&open), "the ground away from it as it was");
+    }
+
+    /// A map's tiles are looked through on threads, however few there are, and one alone by the caller's (TILES_LEAST): F5
+    /// waits for them on the game's own, which did all of them on a map of up to 63.
+    #[test]
+    fn the_tiles_are_looked_through_on_threads() {
+        let a = ground(|_, _| 0.0);
+        let here = std::thread::current().id();
+        let looked_here = |tiles: &[(i32, i32)]| {
+            let by = std::sync::Mutex::new(HashSet::new());
+            let faces = |lo: Vec3, hi: Vec3| {
+                by.lock().unwrap().insert(std::thread::current().id());
+                a.faces_near_except(lo, hi, Body::Character, &[])
+            };
+            make(&Ground { faces: &faces, floor: &|_| true, keep_out: &|_| None, walks: &|_, _| Ok(()) }, tiles, &[Vec3::ZERO]);
+            by.into_inner().unwrap().contains(&here)
+        };
+        assert!(looked_here(&[(0, 0)]), "one alone");
+        let one_core = std::thread::available_parallelism().is_ok_and(|n| n.get() == 1);
+        assert_eq!(looked_here(&[(-1, -1), (0, -1), (-1, 0), (0, 0)]), one_core, "four");
     }
 
     /// A hole cut in the ground (#692) has no floor: no point in it and no link over it.

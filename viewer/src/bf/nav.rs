@@ -1695,13 +1695,14 @@ pub struct WalkGrid {
     pub full: bool,
 }
 
-/// The most threads a walk grid's tests run on (#851, `walk_grid`): mp4's 8,000 tests take 1.7 s on
-/// one (bf_play's play_nav.rs `walkable` with the body's walk, a debug build with optimisations, on
-/// this machine's i5-13600KF), and the machine runs other work beside it. Reloaded's own.
+/// The most threads a walk grid's tests run on (#851, `walk_grid`), and the parts of a made map's graph
+/// (#720, walk_field.rs): mp4's 8,000 tests take 1.7 s on one (bf_play's play_nav.rs `walkable` with
+/// the body's walk, a debug build with optimisations, on this machine's i5-13600KF), and the machine
+/// runs other work beside it. Reloaded's own.
 const GRID_THREADS: usize = 8;
-/// A wave of fewer tests than this is tested on the caller's thread (#851, `each`): a thread costs
-/// more than a few tests do. Reloaded's own.
-const GRID_ALONE: usize = 64;
+/// A wave of fewer tests than this is tested on the caller's thread (#851, `each`), and so are fewer of
+/// a made map's links (#720): a thread costs more than a few tests do. Reloaded's own.
+pub(super) const GRID_ALONE: usize = 64;
 
 /// A walk graph made from the ground, where a level's data has none (#851: mp4, The Bush, whose 25
 /// points are start, cover and direction points with 6 links among them; Reloaded's own, the game
@@ -1780,7 +1781,7 @@ pub fn walk_grid(spacing: f32, (lo, hi): (Vec2, Vec2), seeds: &[(Vec2, f32)], sa
         // (each job's landing, and its test against the points made before the wave)
         let done = {
             let (points, on) = (&out.points, &on);
-            each(jobs.len(), |j| {
+            each(jobs.len(), GRID_ALONE, |j| {
                 let (k, n) = jobs[j];
                 let p = points[k as usize];
                 let fl = land((p.at, p.floor), place(n))?;
@@ -1837,13 +1838,15 @@ pub fn walk_grid(spacing: f32, (lo, hi): (Vec2, Vec2), seeds: &[(Vec2, f32)], sa
     out
 }
 
-/// `work` done for each of 0..n, its results in that order (#851, `walk_grid`'s waves): on up to
-/// GRID_THREADS threads, each taking the next, when there are GRID_ALONE or more, else here; the same
-/// either way, as `work` reads only what it's given (play_editor_volume.rs `each` does its chunks so).
-pub(super) fn each<T: Send>(n: usize, work: impl Fn(usize) -> T + Sync) -> Vec<T> {
+/// `work` done for each of 0..n, its results in that order (#851, `walk_grid`'s waves; #720, the parts
+/// of a made map's graph): on up to GRID_THREADS threads, each taking the next, when there are `least`
+/// or more, else here; the same either way, as `work` reads only what it's given (play_editor_volume.rs
+/// `each` does its chunks so). `least` is the caller's to say, by what one of them takes: a link's test
+/// is quick (GRID_ALONE), a made map's tile is worth a thread of its own (walk_field.rs TILES_LEAST).
+pub(super) fn each<T: Send>(n: usize, least: usize, work: impl Fn(usize) -> T + Sync) -> Vec<T> {
     use std::sync::atomic::{AtomicUsize, Ordering};
-    let threads = std::thread::available_parallelism().map_or(4, |t| t.get()).clamp(1, GRID_THREADS);
-    if n < GRID_ALONE || threads == 1 {
+    let threads = std::thread::available_parallelism().map_or(4, |t| t.get()).clamp(1, GRID_THREADS).min(n);
+    if n < least || threads <= 1 {
         return (0..n).map(work).collect();
     }
     let next = AtomicUsize::new(0);
@@ -3426,6 +3429,19 @@ mod tests {
         let grid = walk_grid(4.0, (Vec2::ZERO, Vec2::splat(20.0)), &[(Vec2::new(2.0, 2.0), 0.0)], 0.5, 10, flat, level);
         assert!(grid.full);
         assert_eq!(grid.points.len(), 10);
+    }
+
+    /// `each` goes to threads from the count its caller asks for on (#720's review: a made map's tiles from two on, a wave of
+    /// tests from GRID_ALONE), and gives the results in order either way.
+    #[test]
+    fn work_goes_to_threads_from_the_callers_count_on() {
+        let here = std::thread::current().id();
+        let one_core = std::thread::available_parallelism().is_ok_and(|n| n.get() == 1);
+        for (n, least) in [(0, 2), (1, 2), (2, 2), (49, 2), (49, GRID_ALONE), (GRID_ALONE, GRID_ALONE), (500, 2)] {
+            let out = each(n, least, |k| (k, std::thread::current().id()));
+            assert!(out.iter().map(|o| o.0).eq(0..n), "{n} in order");
+            assert!(out.iter().all(|o| (o.1 == here) == (n < least || one_core)), "{n} on threads from {least}");
+        }
     }
 
     /// #850: the prune leaves out the links the test refuses, one way at a time as the data stores

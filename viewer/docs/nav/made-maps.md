@@ -27,8 +27,9 @@ the ground beside it.
 
 ### The scan and the joins
 
-The ground in columns 0.5 m on a side (CELL), a tile of 32 m at a time, each on a thread of its own. A column keeps
-**every floor** over its middle, a bridge and the way under it, each floor of a building:
+The ground in columns 0.5 m on a side (CELL), a tile of 32 m at a time, on up to eight worker threads (nav.rs `each`; a map
+of one tile on the caller's own). A column keeps **every floor** over its middle, a bridge and the way under it, each floor of
+a building:
 
 * a floor is a face up to 45 degrees steep (WALKED) that is no blocker and takes nobody down it (`slides_down`). The
   movement itself climbs up to 65 degrees, but holds a dash up a slope that rises more than a step in a frame;
