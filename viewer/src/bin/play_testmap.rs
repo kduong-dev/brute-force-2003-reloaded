@@ -238,6 +238,8 @@ pub fn plugin(app: &mut App) {
     super::editor_effects::plugin(app);
     // (#700: its schedule goes after the staying effects')
     super::editor_walls::plugin(app);
+    // (#1042: its schedules go before the selection's and after the walls')
+    super::editor_piece_walls::plugin(app);
     // (#699: its schedule goes before the map files')
     super::editor_fog::plugin(app);
     // (#704: its schedule goes after the staying effects')

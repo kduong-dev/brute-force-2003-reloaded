@@ -236,7 +236,7 @@ fn show(mut commands: Commands, tools: Res<Tools>, player: Res<Player>, npcs: Re
         return;
     }
     let (origin, dir) = super::testtools::crosshair(&player, &tools);
-    let ground = if screen.over { None } else { super::testtools::ground_point(origin, dir) };
+    let ground = if screen.over { None } else { super::testtools::ground_point(origin, dir, world::Body::Character) };
     let Some(g) = ground else {
         for part in &ghost.parts {
             if let Ok((_, mut v)) = roots.get_mut(part.root) {

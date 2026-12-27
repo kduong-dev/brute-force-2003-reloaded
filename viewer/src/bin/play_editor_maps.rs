@@ -10,7 +10,8 @@
 //!    (and how deep a piece or an object is set into the ground, `sunk`: #769, play_editor_select.rs);
 //!    an NPC's number, type, team, behaviour, level placement and gun; a turret's team; an object's or
 //!    piece's light, `"light": "indoor"` or `"outdoor"`, left out for "as its level", #705,
-//!    play_editor_indoor.rs); the lights
+//!    play_editor_indoor.rs; and `"wall": false` where its own invisible wall is switched off, #1042,
+//!    play_editor_piece_walls.rs); the lights
 //!    (#189, play_editor_lights.rs: a section of their own, `lights`, each light's number, colour,
 //!    intensity and range, its place and turn and whether it hangs); the invisible walls (#700,
 //!    play_editor_walls.rs: a section of their own too, `walls`, each by its number, its two ends, its
@@ -281,11 +282,13 @@ pub(super) struct FilePlacement {
 /// level", so a file from before #705, which has none, reads every one as its level and saves again as
 /// it was. As its level is now as the level lights the type (`Piece::light_usage`), so on a game level
 /// such a file's pieces of an indoor type take the level's indoor pair where the demo before #705 lit
-/// them all by the outdoor pair: the product owner kept the new look (#705's review).
+/// them all by the outdoor pair: the product owner kept the new look (#705's review). And whether its own
+/// invisible wall is on (#1042: play_editor_piece_walls.rs), written only when it's off, so in a file from
+/// before #1042 every piece whose type has a wall in the levels has it.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum FileThing {
-    Object { what: ObjectKind, key: u32, team: Option<u8>, label: String, light: LightUse },
-    Scenery { zone: String, kind: u32, archetype: u32, light: LightUse },
+    Object { what: ObjectKind, key: u32, team: Option<u8>, label: String, light: LightUse, wall: bool },
+    Scenery { zone: String, kind: u32, archetype: u32, light: LightUse, wall: bool },
     Npc { number: u32, kind: u32, team: u8, fight: bool, follow: bool, frozen: bool, placement: Option<u32>, gun: Option<u32> },
     Light(Lamp),
     Wall(Wall),
@@ -990,7 +993,7 @@ fn pool_json(p: &Pool) -> Value {
 fn placement_json(p: &FilePlacement) -> Value {
     let mut m: Vec<(&str, Value)> = vec![("id", Value::uint(p.id as u64))];
     match &p.thing {
-        FileThing::Object { what, key, team, label, light } => {
+        FileThing::Object { what, key, team, label, light, wall } => {
             m.push(("kind", Value::text("object")));
             m.push(("object", Value::text(what.word())));
             m.push(("type", hash(*key)));
@@ -999,13 +1002,15 @@ fn placement_json(p: &FilePlacement) -> Value {
             }
             m.push(("label", Value::text(label.clone())));
             light_json(&mut m, *light);
+            wall_json(&mut m, *wall);
         }
-        FileThing::Scenery { zone, kind, archetype, light } => {
+        FileThing::Scenery { zone, kind, archetype, light, wall } => {
             m.push(("kind", Value::text("scenery")));
             m.push(("level", Value::text(zone.clone())));
             m.push(("type", hash(*kind)));
             m.push(("archetype", hash(*archetype)));
             light_json(&mut m, *light);
+            wall_json(&mut m, *wall);
         }
         FileThing::Npc { number, kind, team, fight, follow, frozen, placement, gun } => {
             m.push(("kind", Value::text("npc")));
@@ -1069,6 +1074,15 @@ fn light_at(v: &Value) -> Result<LightUse, String> {
     }
 }
 
+/// Whether an object's or piece's own invisible wall is on (#1042) as the file writes it: `"wall": false`
+/// where it's switched off, and nothing where it's on (the default, and what a file from before #1042 means).
+/// (The file's own `walls` are the hand-placed ones, #700.)
+fn wall_json(m: &mut Vec<(&str, Value)>, on: bool) {
+    if !on {
+        m.push(("wall", Value::Bool(false)));
+    }
+}
+
 /// A placed thing read (`placement_json`), or why it can't be: its number and an NPC's number from 1 to
 /// MAX_ID (`id_at`), its depth in the ground from 0 to MAX_REACH (`sunk_at`, #769).
 fn read_placement(v: &Value) -> Result<FilePlacement, String> {
@@ -1083,13 +1097,14 @@ fn read_placement(v: &Value) -> Result<FilePlacement, String> {
                 Some(t) => Some(t.as_u32().and_then(|t| u8::try_from(t).ok()).ok_or("its team isn't 0 to 255")?),
             };
             let label = v.get("label").and_then(Value::as_str).unwrap_or("").to_string();
-            FileThing::Object { what, key: hash_at(v, "type")?, team, label, light: light_at(v)? }
+            FileThing::Object { what, key: hash_at(v, "type")?, team, label, light: light_at(v)?, wall: flag_at(v, "wall", true)? }
         }
         "scenery" => FileThing::Scenery {
             zone: text_at(v, "level")?.to_ascii_lowercase(),
             kind: hash_at(v, "type")?,
             archetype: hash_at(v, "archetype")?,
             light: light_at(v)?,
+            wall: flag_at(v, "wall", true)?,
         },
         "npc" => FileThing::Npc {
             number: id_at(v, "number", "NPC number")?,
@@ -2031,8 +2046,8 @@ fn gather(name: &str, kept: &Kept, input: &Input, making: &Making, reading: &Rea
     let mut placed = vec![];
     for p in &making.placements.list {
         let thing = match &p.thing {
-            Thing::Object { label, kind, team, light } => match ObjectKind::of(*kind, kits) {
-                Some((what, key)) => FileThing::Object { what, key, team: *team, label: label.trim().to_string(), light: *light },
+            Thing::Object { label, kind, team, light, wall } => match ObjectKind::of(*kind, kits) {
+                Some((what, key)) => FileThing::Object { what, key, team: *team, label: label.trim().to_string(), light: *light, wall: *wall },
                 // (a grenade whose type the map's grenade list hasn't: every other kind has its word, an
                 // effect since #691)
                 None => {
@@ -2040,8 +2055,8 @@ fn gather(name: &str, kept: &Kept, input: &Input, making: &Making, reading: &Rea
                     continue;
                 }
             },
-            Thing::Scenery { zone, kind, archetype, light } => {
-                FileThing::Scenery { zone: zone.clone(), kind: *kind, archetype: *archetype, light: *light }
+            Thing::Scenery { zone, kind, archetype, light, wall } => {
+                FileThing::Scenery { zone: zone.clone(), kind: *kind, archetype: *archetype, light: *light, wall: *wall }
             }
             &Thing::Npc { id, kind, team, fight, follow, frozen, placement, weapon } => {
                 FileThing::Npc { number: id, kind, team, fight, follow, frozen, placement, gun: weapon }
@@ -2359,18 +2374,18 @@ fn load_things(p: &mut Pending, kits: &super::grenade::GrenadeKits, input: &Inpu
     let mut remakes = vec![];
     for e in &p.file.placed {
         let made = match &e.thing {
-            FileThing::Object { what, key, team, light, .. } => match what.kind(*key, kits) {
+            FileThing::Object { what, key, team, light, wall, .. } => match what.kind(*key, kits) {
                 Some(kind) => match object_label(&reading.catalogue, kind) {
-                    Some(label) => Ok((Thing::Object { label: label.clone(), kind, team: *team, light: *light }, label, None)),
+                    Some(label) => Ok((Thing::Object { label: label.clone(), kind, team: *team, light: *light, wall: *wall }, label, None)),
                     None => Err(format!("no {} h_{key:08x} in the object tool's list", what.word())),
                 },
                 None => Err(format!("no grenade type h_{key:08x} in the loaded data")),
             },
-            FileThing::Scenery { zone, kind, archetype, light } => {
+            FileThing::Scenery { zone, kind, archetype, light, wall } => {
                 if reading.pieces.scanned() && !reading.pieces.has(zone, *kind) {
                     Err(format!("no piece {zone}:h_{kind:08x} in the scenery list"))
                 } else {
-                    let thing = Thing::Scenery { zone: zone.clone(), kind: *kind, archetype: *archetype, light: *light };
+                    let thing = Thing::Scenery { zone: zone.clone(), kind: *kind, archetype: *archetype, light: *light, wall: *wall };
                     Ok((thing, format!("{zone}:h_{kind:08x}"), Some((zone.clone(), *kind))))
                 }
             }
@@ -2582,11 +2597,13 @@ mod tests {
                                     weapons: [vec![0x0c3d_b625, 0x1545_a4e4], vec![], vec![], vec![]] }),
             placed: vec![
                 FilePlacement { id: 1, thing: FileThing::Object { what: ObjectKind::Turret, key: 0x13e0_90b2, team: Some(1), label: "Human turret (e05)".into(),
-                                                                light: LightUse::Outdoor },
+                                                                light: LightUse::Outdoor, wall: true },
                                 at: Vec3::new(3.0, -1.05, 4.5), yaw: 1.0 / 3.0, air: false, sunk: 0.0 },
-                FilePlacement { id: 2, thing: FileThing::Object { what: ObjectKind::Grenade, key: 0x0000_0001, team: None, label: String::new(), light: LightUse::Level },
+                FilePlacement { id: 2, thing: FileThing::Object { what: ObjectKind::Grenade, key: 0x0000_0001, team: None, label: String::new(), light: LightUse::Level,
+                                                                wall: false },
                                 at: Vec3::new(1e-7, 2.5, -3.25), yaw: 0.0, air: true, sunk: 0.0 },
-                FilePlacement { id: 4, thing: FileThing::Scenery { zone: "sdm_e34".into(), kind: 0xdead_beef, archetype: 0x0bad_f00d, light: LightUse::Indoor },
+                FilePlacement { id: 4, thing: FileThing::Scenery { zone: "sdm_e34".into(), kind: 0xdead_beef, archetype: 0x0bad_f00d, light: LightUse::Indoor,
+                                                                 wall: false },
                                 at: Vec3::new(-10.0, -1.05, 10.0), yaw: std::f32::consts::PI, air: false, sunk: 0.0 },
                 FilePlacement { id: 5, thing: FileThing::Npc { number: 3, kind: 0x5555_aaaa, team: 1, fight: false, follow: true, frozen: true,
                                                                placement: Some(0x0102_0304), gun: Some(0x0a0b_0c0d) },
@@ -2671,7 +2688,7 @@ mod tests {
         let kinds = [Kind::Effect(molotov), Kind::Body(super::super::effects::PSHIELD_TYPE), Kind::Ale(0x0f8e_2c11)];
         let placed: Vec<FilePlacement> = kinds.iter().enumerate().map(|(i, &kind)| {
             let (what, key) = ObjectKind::of(kind, Some(&kits)).expect("an effect has its word");
-            FilePlacement { id: i as u32 + 1, thing: FileThing::Object { what, key, team: None, label: format!("effect {i}"), light: LightUse::Level },
+            FilePlacement { id: i as u32 + 1, thing: FileThing::Object { what, key, team: None, label: format!("effect {i}"), light: LightUse::Level, wall: true },
                             at: Vec3::new(i as f32, 2.25, -1.0 / 3.0), yaw: 0.5 * i as f32, air: i == 1, sunk: 0.0 }
         }).collect();
         let map = MapFile { placed, ..sample() };
@@ -2693,7 +2710,7 @@ mod tests {
     fn a_hummer_round_trips_as_a_vehicle() {
         let hummer = super::super::vehicles::HUMMER;
         let placed = |id, air| FilePlacement { id, thing: FileThing::Object { what: ObjectKind::Vehicle, key: hummer, team: None, label: "Hummer".into(),
-                                                                                    light: LightUse::Level },
+                                                                                    light: LightUse::Level, wall: true },
                                                at: Vec3::new(0.0, -1.05 + if air { 6.0 } else { 0.0 }, -8.0), yaw: 0.25, air, sunk: 0.0 };
         let map = MapFile { version: VERSION, level: "flat".into(), placed: vec![placed(1, false), placed(2, true)], ..default() };
         let text = map.to_json();
@@ -2716,7 +2733,7 @@ mod tests {
     #[test]
     fn a_sunk_piece_round_trips() {
         let piece = |id, sunk: f32| FilePlacement { id, thing: FileThing::Scenery { zone: "sdm_e34".into(), kind: 0xdead_beef, archetype: 0x0bad_f00d,
-                                                                                    light: LightUse::Level },
+                                                                                    light: LightUse::Level, wall: true },
                                                     at: Vec3::new(1.0, -1.05 - sunk, 2.0), yaw: 0.5, air: false, sunk };
         let map = MapFile { version: VERSION, level: "flat".into(), placed: vec![piece(1, 0.4), piece(2, 1.0 / 3.0), piece(3, 0.0)], ..default() };
         let text = map.to_json();
@@ -2737,6 +2754,39 @@ mod tests {
             assert_eq!(m.kept.placed.len(), 1);
         }
         assert_eq!(VERSION, 1);
+    }
+
+    /// #1042: a piece whose own invisible wall is switched off is written `"wall": false`, and read back
+    /// off; one whose wall is on has no such member, so a file from before #1042 is written as it was, and
+    /// its pieces read with their walls on. A `wall` that isn't true or false skips its entry, saying why,
+    /// and keeps it. The version stays 1: an older build passes the member over, and gives no piece a wall.
+    #[test]
+    fn a_piece_whose_wall_is_off_round_trips() {
+        let piece = |id, wall| FilePlacement { id, thing: FileThing::Scenery { zone: "m05_b".into(), kind: 0x0f75_8609, archetype: 0x0bad_f00d,
+                                                                               light: LightUse::Level, wall },
+                                               at: Vec3::new(1.0, -1.05, 2.0), yaw: 0.5, air: false, sunk: 0.0 };
+        let map = MapFile { version: VERSION, level: "flat".into(), placed: vec![piece(1, true), piece(2, false)], ..default() };
+        let text = map.to_json();
+        assert_eq!((text.matches("\"wall\"").count(), text.matches("\"wall\": false").count()), (1, 1), "{text}");
+        let (back, problems) = MapFile::from_json(&text).expect("read back");
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(back, map);
+        assert_eq!(back.to_json(), text);
+        let entry = |extra: &str| {
+            format!(r#"{{ "format": "bf_play map", "level": "flat", "placed": [
+                {{ "id": 1, "kind": "scenery", "level": "m05_b", "type": "h_0f758609", "archetype": "h_0badf00d", "at": [0, 0, 0]{extra} }},
+                {{ "id": 2, "kind": "object", "object": "breakable", "type": "h_fbdcd828", "at": [0, 0, 5]{extra} }} ] }}"#)
+        };
+        for (extra, on) in [("", true), (r#", "wall": true"#, true), (r#", "wall": false"#, false)] {
+            let (m, problems) = MapFile::from_json(&entry(extra)).expect("read");
+            assert!(problems.is_empty() && m.placed.len() == 2, "{extra}: {problems:?}");
+            for p in &m.placed {
+                assert!(matches!(p.thing, FileThing::Scenery { wall, .. } | FileThing::Object { wall, .. } if wall == on), "{extra}: {p:?}");
+            }
+        }
+        let (m, problems) = MapFile::from_json(&entry(r#", "wall": "off""#)).expect("read");
+        assert!(m.placed.is_empty() && problems.len() == 2 && problems.iter().all(|p| p.contains("its wall isn't true or false")), "{problems:?}");
+        assert_eq!((m.kept.placed.len(), VERSION), (2, 1));
     }
 
     /// What a reader doesn't know is passed over without a problem, and kept: a member, a section (a
@@ -2923,7 +2973,8 @@ mod tests {
         assert!(problems.is_empty() && map.placed.len() == 4, "{problems:?}");
         // the map before the load: a medkit (thing 2) and an NPC (thing 3, NPC 1) placed by hooks
         let (mut placements, mut tools) = (Placements::default(), Tools::default());
-        placements.add_as(2, Thing::Object { label: "Medkit".into(), kind: Kind::Pickup(0xf512_3ace), team: None, light: LightUse::Level }, Vec3::ZERO, 0.0, false, None);
+        let medkit = Thing::Object { label: "Medkit".into(), kind: Kind::Pickup(0xf512_3ace), team: None, light: LightUse::Level, wall: true };
+        placements.add_as(2, medkit, Vec3::ZERO, 0.0, false, None);
         tools.reserve_npcs_up_to(1);
         let npc = Thing::Npc { id: 1, kind: 1, team: 1, fight: false, follow: false, frozen: false, placement: None, weapon: None };
         placements.add_as(3, npc, Vec3::ONE, 0.0, false, None);
@@ -2955,7 +3006,8 @@ mod tests {
         // the map before the load: a medkit (1) and an NPC (2, NPC 1) placed by hooks
         let mut placements = Placements::default();
         let mut tools = Tools::default();
-        placements.add_as(1, Thing::Object { label: "Medkit".into(), kind: Kind::Pickup(0xf512_3ace), team: None, light: LightUse::Level }, Vec3::ZERO, 0.0, false, None);
+        let medkit = Thing::Object { label: "Medkit".into(), kind: Kind::Pickup(0xf512_3ace), team: None, light: LightUse::Level, wall: true };
+        placements.add_as(1, medkit, Vec3::ZERO, 0.0, false, None);
         tools.reserve_npcs_up_to(1);
         let npc = Thing::Npc { id: 1, kind: 1, team: 1, fight: false, follow: false, frozen: false, placement: None, weapon: None };
         placements.add_as(2, npc, Vec3::ONE, 0.0, false, None);

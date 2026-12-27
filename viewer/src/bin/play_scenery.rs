@@ -227,6 +227,10 @@ struct Breakable {
     /// put down by the test map's object tool (`LateBreakable`). None: the arena's, at the same
     /// index (`Arena::ray_breakable`, `Arena::set_broken`).
     bounds: Option<(Vec3, Vec3)>,
+    /// the box (its own frame) of the invisible wall it was put down with (#1042, `walled`: the missile
+    /// rack's), while that is on: what runs into it meets that first (`rammable`). None for a level's own,
+    /// whose blocker is in the arena's box of it already (`Arena::breakable_boxes`)
+    wall: Option<(Vec3, Vec3)>,
     /// it breaks the game's way (a turret's, #475): dead, it waits on the world's dead-object
     /// queue (`State::Queued`, FUN_000dff10) until FUN_000d9a20 lets it go (`release_dead`), the
     /// frame after its death; then its countdown spawns every entry due in one call and ends the
@@ -249,7 +253,9 @@ struct Breakable {
 /// A breakable object put down after the map started (the test map's object tool,
 /// play_testtools.rs), its type (a `Game::breakable` key): `late_scenery` adds it to the list
 /// with its placed Transform. It has no collision (the flat test floor has no arena): shots
-/// meet its model's box instead, characters walk through it and what it leaves behind.
+/// meet its model's box instead, characters walk through it and what it leaves behind. One whose type has
+/// a blocker in the levels, the missile rack, brings that (#1042, play_editor_piece_walls.rs): it holds
+/// the characters until the rack breaks.
 #[derive(Component)]
 pub struct LateBreakable(pub u32);
 
@@ -351,10 +357,20 @@ impl Scenery {
     /// ones whose type has a debris list (what the game breaks, `Breakable::breaks`; one that only dies and stays, a
     /// door say, isn't set off by a bump), but not a turret (`Breakable::at_once`: its own take-over, AI and wreck are
     /// another ticket's). What each stands for: its number, its type, where it stands and the box of its model if it
-    /// has no collision in the arena (`LateBreakable`: then the box is all there is of it).
+    /// has no collision in the arena (`LateBreakable`: then the box is all there is of it), with its own invisible wall's
+    /// (#1042: a hummer is held by that, 0.45 m from a missile rack, as by a level's, whose box has its blocker in it too).
     pub(super) fn rammable(&self) -> impl Iterator<Item = Rammable> + '_ {
+        let both = |a: (Vec3, Vec3), b: (Vec3, Vec3)| (a.0.min(b.0), a.1.max(b.1));
         self.list.iter().enumerate().filter(|(_, b)| matches!(b.state, State::Intact) && b.breaks && !b.at_once)
-            .map(|(index, b)| Rammable { index, kind: b.kind, place: b.place, bounds: b.bounds })
+            .map(move |(index, b)| Rammable { index, kind: b.kind, place: b.place, bounds: b.bounds.map(|m| b.wall.map_or(m, |w| both(m, w))) })
+    }
+
+    /// Breakable `b`'s own invisible wall (#1042, play_editor_piece_walls.rs): its box in the breakable's frame while it's
+    /// on, None once it's switched off.
+    pub(super) fn walled(&mut self, b: usize, wall: Option<(Vec3, Vec3)>) {
+        if let Some(x) = self.list.get_mut(b) {
+            x.wall = wall;
+        }
     }
 
     /// Damage `amount` of `damage_type` to breakable `b` from something that ran into it (#557): as a shot's, a blast's or
@@ -401,7 +417,7 @@ impl Scenery {
 
 /// A breakable object as something that runs into it sees it (`Scenery::rammable`): its number in the list (the arena's
 /// breakable number), its type (`Breakable::kind`), its placement and, for one put down without collision
-/// (`LateBreakable`), the box of its model in its own frame.
+/// (`LateBreakable`), the box of its model in its own frame, with its own invisible wall's while that is on (#1042).
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Rammable {
     pub index: usize,
@@ -537,7 +553,7 @@ fn find_scenery(mut commands: Commands, mut scenery: ResMut<Scenery>, mut game: 
         // four h_0247aefb props, play_triggers.rs)
         let state = if arena.is_broken(b) { State::Gone } else { State::Intact };
         list.push(Breakable { name: o.name, kind: o.kind, place, centre, entity, hp, state, breaks: !t.debris.is_empty(),
-                              push: Push { at: centre, dir: Vec3::ZERO }, explosive, bounds: None, at_once: t.object_type == OBJECT_TURRET,
+                              push: Push { at: centre, dir: Vec3::ZERO }, explosive, bounds: None, wall: None, at_once: t.object_type == OBJECT_TURRET,
                               killer: None, killer_slot: false });
         let mut assets = ModelAssets { meshes: &mut meshes, materials: &mut materials, images: &mut images, bindposes: &mut bindposes };
         prepare_debris(&mut commands, &mut scenery, &mut game.0, &mut assets, ale.as_deref_mut(), &t.debris);
@@ -574,7 +590,7 @@ fn prepare_debris(commands: &mut Commands, scenery: &mut Scenery, game: &mut Gam
 
 /// Breakable objects put down since the map started (`LateBreakable`), once the map's are in:
 /// each joins the list as a level's would (its hitpoints, centre, debris made ready), with its
-/// model's box for shots.
+/// model's box for shots, and its own invisible wall on its root if its type has one (#1042).
 #[allow(clippy::too_many_arguments)]
 fn late_scenery(mut commands: Commands, mut scenery: ResMut<Scenery>, mut game: ResMut<GameData>,
                 placed: Query<(Entity, &LateBreakable, &Transform)>, mut meshes: ResMut<Assets<Mesh>>,
@@ -603,8 +619,11 @@ fn late_scenery(mut commands: Commands, mut scenery: ResMut<Scenery>, mut game: 
         if let Some(bx) = bounds {
             PLACED_BOXES.lock().unwrap().push((scenery.list.len(), place, bx));
         }
+        if let Some(wall) = arch.and_then(|a| super::editor_piece_walls::OwnWall::of(&game.0, a, false)) {
+            commands.entity(e).insert(wall);
+        }
         scenery.list.push(Breakable { name: kind, kind, place, centre, entity: Some(e), hp: t.hitpoints, state: State::Intact, breaks: true,
-                                      push: Push { at: centre, dir: Vec3::ZERO }, explosive, bounds, at_once: false, killer: None, killer_slot: false });
+                                      push: Push { at: centre, dir: Vec3::ZERO }, explosive, bounds, wall: None, at_once: false, killer: None, killer_slot: false });
         let mut assets = ModelAssets { meshes: &mut meshes, materials: &mut materials, images: &mut images, bindposes: &mut bindposes };
         prepare_debris(&mut commands, &mut scenery, &mut game.0, &mut assets, ale.as_deref_mut(), &t.debris);
     }
@@ -629,7 +648,7 @@ impl Scenery {
             && game.effect_type_defs.get(&d.kind).is_some_and(|e| !e.damage.is_empty()));
         let i = self.list.len();
         self.list.push(Breakable { name, kind, place, centre, entity: Some(entity), hp: t.hitpoints, state: State::Intact, breaks: !t.debris.is_empty(),
-                                   push: Push { at: centre, dir: Vec3::ZERO }, explosive, bounds: None, at_once: t.object_type == OBJECT_TURRET, killer: None, killer_slot: false });
+                                   push: Push { at: centre, dir: Vec3::ZERO }, explosive, bounds: None, wall: None, at_once: t.object_type == OBJECT_TURRET, killer: None, killer_slot: false });
         prepare_debris(commands, self, game, assets, ale, &t.debris);
         Some(i)
     }
@@ -974,7 +993,8 @@ fn damage(s: &mut Scenery, game: &Game, i: usize, amount: f32, damage_type: i64,
     if log {
         println!("t {now:.2}: breakable {i} (h_{:08x}) killed by {}", b.name, by_name(by, game));
     }
-    if let Some(a) = world::arena().filter(|_| b.bounds.is_none()) {
+    // (one put down by the map editor's tools has a flag there only if it brought an invisible wall, #1042)
+    if let Some(a) = world::arena() {
         a.set_dead(i);
     }
     // without a debris list it stays, drawn and solid (#263)
@@ -995,8 +1015,9 @@ fn damage(s: &mut Scenery, game: &Game, i: usize, amount: f32, damage_type: i64,
         s.dead.push(i);
     }
     let b = &s.list[i];
-    // (one put down by the test map's tools has no collision to drop)
-    if let (Some(a), None) = (world::arena(), b.bounds) {
+    // (its collision and its blocker stop blocking: of one put down by the map editor's tools, its own
+    // invisible wall, #1042, if it has one)
+    if let Some(a) = world::arena() {
         a.set_broken(i, true);
     }
     PLACED_BOXES.lock().unwrap().retain(|p| p.0 != i);
@@ -1221,7 +1242,7 @@ mod tests {
     #[test]
     fn a_damage_area_reaches_the_objects_in_range_but_its_source() {
         let at = |x: f32, state| Breakable { name: 0, kind: 0, place: Transform::from_xyz(x, 0.0, 0.0), centre: Vec3::new(x, 0.0, 0.0), entity: None, hp: 100.0,
-                                             state, breaks: true, push: Push { at: Vec3::ZERO, dir: Vec3::ZERO }, explosive: false, bounds: None,
+                                             state, breaks: true, push: Push { at: Vec3::ZERO, dir: Vec3::ZERO }, explosive: false, bounds: None, wall: None,
                                              at_once: false, killer: None, killer_slot: false };
         let mut s = Scenery {
             list: vec![at(1.0, State::Intact), at(3.5, State::Intact), at(9.0, State::Intact), at(0.5, State::Intact), at(2.0, State::Gone)],
@@ -1250,7 +1271,7 @@ mod tests {
     fn an_areas_hits_are_its_owners_and_a_dead_object_keeps_its_killer() {
         let at = |x: f32, killer: Option<Who>| Breakable { name: 0, kind: 0, place: Transform::from_xyz(x, 0.0, 0.0), centre: Vec3::new(x, 0.0, 0.0),
                                                            entity: None, hp: 1.0, state: State::Intact, breaks: true, push: Push { at: Vec3::ZERO, dir: Vec3::ZERO },
-                                                           explosive: true, bounds: None, at_once: false, killer, killer_slot: killer.is_some() };
+                                                           explosive: true, bounds: None, wall: None, at_once: false, killer, killer_slot: killer.is_some() };
         let mut s = Scenery { list: vec![at(0.0, Some(Who::Squad(3))), at(4.4, None)], ..default() };
         s.list[0].state = State::Breaking { countdown: 0.2, queue: vec![] };
         // the rack's explosion: 200 EXPLOSION a second for 0.5 s within 7 m, falloff 3 (in full)
@@ -1273,7 +1294,7 @@ mod tests {
         let game = Game::empty(bf_viewer::bf::bxml::SchemaSet::default());
         let push = Push { at: Vec3::ZERO, dir: Vec3::X };
         let object = |breaks, at_once| Breakable { name: 0, kind: 0, place: Transform::IDENTITY, centre: Vec3::ZERO, entity: None, hp: 10.0,
-                                                   state: State::Intact, breaks, push, explosive: false, bounds: None, at_once, killer: None, killer_slot: false };
+                                                   state: State::Intact, breaks, push, explosive: false, bounds: None, wall: None, at_once, killer: None, killer_slot: false };
         let mut s = Scenery { list: vec![object(true, false), object(false, false), object(true, true)], ..default() };
         for i in 0..3 {
             // (no type for kind 0: the factor is 1 for every damage type)
@@ -1300,7 +1321,7 @@ mod tests {
     fn a_breaking_object_holds_its_decals_until_it_goes() {
         let model = Entity::from_raw(7);
         let breakable = |state, entity| Breakable { name: 0, kind: 0, place: Transform::IDENTITY, centre: Vec3::ZERO, entity, hp: 0.0, state,
-                                                    breaks: true, push: Push { at: Vec3::ZERO, dir: Vec3::ZERO }, explosive: false, bounds: None,
+                                                    breaks: true, push: Push { at: Vec3::ZERO, dir: Vec3::ZERO }, explosive: false, bounds: None, wall: None,
                                                     at_once: false, killer: None, killer_slot: false };
         let s = Scenery {
             list: vec![breakable(State::Intact, Some(model)), breakable(State::Dead, Some(model)),
@@ -1329,7 +1350,7 @@ mod tests {
     fn the_dead_object_queue_lets_a_quarter_go_a_frame() {
         let queued = || Breakable { name: 0, kind: 0, place: Transform::IDENTITY, centre: Vec3::ZERO, entity: None, hp: 0.0,
                                     state: State::Queued { countdown: 0.0, queue: vec![] }, breaks: true, push: Push { at: Vec3::ZERO, dir: Vec3::ZERO },
-                                    explosive: true, bounds: None, at_once: true, killer: None, killer_slot: false };
+                                    explosive: true, bounds: None, wall: None, at_once: true, killer: None, killer_slot: false };
         let mut s = Scenery { list: (0..5).map(|_| queued()).collect(), dead: vec![3, 0, 1, 2, 4], ..default() };
         let breaking = |s: &Scenery| s.list.iter().enumerate().filter(|(_, b)| matches!(b.state, State::Breaking { .. })).map(|(i, _)| i).collect::<Vec<_>>();
         release_dead(&mut s, false, 0.0);

@@ -9,6 +9,7 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 ### Added
 
 - The map editor has invisible walls: pick "Invisible wall" under Barriers in the object tool to keep players from walking off a platform or out of your map. A wall is 1 to 50 m long and 1 to 20 m high, and stands on the ground or on any piece you placed. It stops characters, the hummer and choppers, and lets shots, grenades and dropped items through. You see it only while you edit. Version 0.2.1 leaves the walls out of such a map and keeps them in its file.
+- Rails, decks, ramps, bridges and other pieces you place in the map editor bring the invisible wall they have in the original's levels, so they hold players, bots and vehicles. The maps you already made get these walls too. Where one blocks a way through, select the piece and press `]` (or the "Own wall" button) to switch its wall off. Version 0.2.1 has none of these walls, and forgets which ones you switched off when it saves the map.
 
 ### Fixed
 

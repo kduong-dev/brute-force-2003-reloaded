@@ -170,3 +170,18 @@
         on 12, now on the 5 where it is drawn under the crosshair. e05's dish h_e677aa7b from (68, -56.5, height
         50), its 2 from the hook too: on 24, now on the 7 on its own collision. The racks' three turns above, the
         shore's and e05's again: the same tint, lock and distance on every line.
+    * **A wall belongs to its object's type (#1042).** 2573 of the 2952 blockers of the 54 levels name an object,
+      all of them PID_BLOCKER and one to an object. Each stands at its object's own transform, to the last digit, and is
+      the surface its object's archetype names: `<h_01fcdabb h_051ac63e=...>`, which FUN_0023f960 reads into the
+      archetype's record at +0x28 ([code-map/levels-and-triggers.md](../code-map/levels-and-triggers.md);
+      `Game::archetype_blocker`). 160 types of object have one, always the same, and every placement of those types has
+      it. So it is the type's, and the level only repeats it.
+      * 128 of the types are static scenery (2046 placements): rails, decks, ramps, bridges, machines, ships, tanks,
+        chimneys. 29 break (444 placements), and the blocker goes with them (`Tri::piece`).
+      * 3 have sliding doors (83 placements), and none of their blockers closes a doorway: the gate h_0792d16a's stands
+        round its three posts and leaves both openings free, h_e7fb17bb's and h_09f42ad8's are sills 0.2 m high, which
+        are stepped over.
+      * 63 have a top that a character can stand on.
+      * So a piece the map editor puts down brings its type's wall ([editor.md](../editor.md), "The pieces' own walls";
+        `Arena::place_piece_walls`), and it does there what a level's does: e06's own plank ramp (h_0e17700b at
+        (51.51, 157.71)) and one placed on a made map (h_f635c165) hold the same walks and let the same ones through.

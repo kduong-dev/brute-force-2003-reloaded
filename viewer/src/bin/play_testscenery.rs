@@ -27,6 +27,9 @@
 //!    with none is walked and shot through, as in its level. Its triangles carry an object number of
 //!    their own (#622), kept on its root with where it was put (`editor::InArena`): the map editor's
 //!    selection (play_editor_select.rs) moves, turns and deletes a piece with its collision by it.
+//!  - Its own invisible wall (#1042): a piece whose type has one in the levels, a rope rail or a plank
+//!    ramp say, has it on its root (`editor_piece_walls::OwnWall`), and play_editor_piece_walls.rs puts it
+//!    into the arena.
 //!  - Memory: one archive's data is held at a time (the last one a piece was built from), and
 //!    the pieces built (their meshes, materials and collision): every placed one, and at most
 //!    KEEP_UNPLACED others, the least recently picked dropped first.
@@ -46,6 +49,7 @@ use super::testtools::{crosshair, spot_at, Hook, Panel, Script, Spot, Tools};
 use bf_viewer::bf::pieces::Piece;
 use bf_viewer::level_scene::{indoor_lit, indoor_material, Lamps, LevelMaterial, ObjectPart};
 use super::editor_indoor::LightUse;
+use super::editor_piece_walls::OwnWall;
 
 /// How many pieces built but not placed are kept (their meshes, materials and collision), the
 /// least recently picked dropped first: what browsing holds beyond the one archive (the demo's).
@@ -104,11 +108,13 @@ struct Held {
 }
 
 /// A piece built: its menu entry, its drawn parts, its collision triangles (its own frame, with
-/// their materials), how many are placed and when it was last wanted (`Menu::clock`).
+/// their materials), its own invisible wall if its type has one (#1042), how many are placed and when it
+/// was last wanted (`Menu::clock`).
 struct Built {
     entry: usize,
     parts: Vec<ObjectPart>,
     collision: Arc<Vec<([Vec3; 3], u8)>>,
+    wall: Option<OwnWall>,
     placed: u32,
     used: u64,
 }
@@ -123,14 +129,15 @@ enum Where {
 
 /// A placement waiting for its piece to be built: the entry, where, its turn (rad), the number the map
 /// editor's selection gave it (#187: one it makes again keeps its own, a paste takes the one it
-/// reserved; None: the next), and its light (#705, play_editor_indoor.rs: what it was made with, as
-/// its level for a new one).
+/// reserved; None: the next), its light (#705, play_editor_indoor.rs: what it was made with, as
+/// its level for a new one) and whether its own invisible wall is on (#1042: it is for a new one).
 struct Pending {
     entry: usize,
     at: Where,
     yaw: f32,
     id: Option<u32>,
     light: LightUse,
+    wall: bool,
 }
 
 /// The menu on this map (`start_map` makes it anew): the entry picked and its turn, the
@@ -142,7 +149,7 @@ struct Pending {
 /// (#705: a part its level lights by its indoor pair, `level_scene::indoor_material`), a clock for the
 /// pieces' use, and how many pieces have been placed (the log's).
 #[derive(Resource, Default)]
-struct Menu {
+pub(super) struct Menu {
     pick: usize,
     yaw: f32,
     ghost: Option<(Entity, usize)>,
@@ -158,6 +165,15 @@ struct Menu {
     indoor: HashMap<AssetId<LevelMaterial>, Handle<LevelMaterial>>,
     clock: u64,
     placed: u32,
+}
+
+impl Menu {
+    /// Whether pieces asked for are still to be put down (a map file's, an undo's, a click's whose piece isn't
+    /// built yet): what goes into the arena in one go for them all waits for the last
+    /// (play_editor_piece_walls.rs `put_in`, #1042).
+    pub(super) fn owes_pieces(&self) -> bool {
+        !self.remakes.is_empty() || !self.pending.is_empty()
+    }
 }
 
 /// The menu's text, shown by play_testtools.rs's panel.
@@ -395,19 +411,19 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
                 None => continue,
             };
             match (at, spot) {
-                (Some((xz, yaw, up)), _) => menu.pending.push(Pending { entry, at: Where::At(xz, up), yaw, id: None, light: LightUse::Level }),
+                (Some((xz, yaw, up)), _) => menu.pending.push(Pending { entry, at: Where::At(xz, up), yaw, id: None, light: LightUse::Level, wall: true }),
                 (None, Some(s)) => {
                     if p.is_some() {
                         menu.pick = entry;
                     }
-                    menu.pending.push(Pending { entry, at: Where::Spot(s), yaw: menu.yaw, id: None, light: LightUse::Level });
+                    menu.pending.push(Pending { entry, at: Where::Spot(s), yaw: menu.yaw, id: None, light: LightUse::Level, wall: true });
                 }
                 (None, None) => status.message = Some(("Nothing under the crosshair".into(), super::testtools::MESSAGE_TIME)),
             }
         }
         // (the selection's: each piece by its level and type, put where its listing has it)
         for r in std::mem::take(&mut menu.remakes) {
-            let super::editor::Thing::Scenery { zone, kind, light, .. } = &r.thing else { continue };
+            let super::editor::Thing::Scenery { zone, kind, light, wall, .. } = &r.thing else { continue };
             // (one given up on is told back, `Asks::unmade`: a map file's load counts it done, #188's
             // review)
             let Some(entry) = find_piece(&lists, &format!("{zone}:h_{kind:08x}")) else {
@@ -422,9 +438,9 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
                 asks.unmade.push((r.id, format!("its archive {archive} couldn't be loaded")));
                 continue;
             }
-            let below = Vec3::new(r.at.x, floor_y(r.at.x, r.at.z, r.at.y + super::testtools::AIR_MIN_HEIGHT, world::Body::Character), r.at.z);
+            let below = Vec3::new(r.at.x, floor_y(r.at.x, r.at.z, r.at.y + super::testtools::AIR_MIN_HEIGHT, world::Body::Thing), r.at.z);
             let at = if r.air && r.at.y - below.y >= super::testtools::AIR_MIN_HEIGHT { Spot::Air { at: r.at, below } } else { Spot::Ground(r.at) };
-            menu.pending.push(Pending { entry, at: Where::Spot(at), yaw: r.yaw, id: Some(r.id), light: *light });
+            menu.pending.push(Pending { entry, at: Where::Spot(at), yaw: r.yaw, id: Some(r.id), light: *light, wall: *wall });
         }
     }
     // the open menu's keys
@@ -452,7 +468,7 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
         }
         if keys.just_pressed(KeyCode::Enter) || tools.click {
             match spot {
-                Some(s) => menu.pending.push(Pending { entry: menu.pick, at: Where::Spot(s), yaw: menu.yaw, id: None, light: LightUse::Level }),
+                Some(s) => menu.pending.push(Pending { entry: menu.pick, at: Where::Spot(s), yaw: menu.yaw, id: None, light: LightUse::Level, wall: true }),
                 None => status.message = Some(("Nothing under the crosshair".into(), super::testtools::MESSAGE_TIME)),
             }
         }
@@ -508,19 +524,21 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
             let parts = bf_viewer::level_scene::object_parts(&mut held.game, piece.archetype, &mut assets.meshes, &mut assets.materials,
                                                              &mut assets.images, &lamps, &mut held.cache);
             let collision: Vec<([Vec3; 3], u8)> = bf_viewer::arena::physics_tris(&held.game, piece.archetype).into_iter().map(|(t, _, m)| (t, m)).collect();
+            let wall = OwnWall::of(&held.game, piece.archetype, !collision.is_empty());
             if log {
                 let image_mb = assets.images.iter().map(|(_, i)| i.data.as_ref().map_or(0, |d| d.len())).sum::<usize>() as f32 / 1048576.0;
                 let mb = super::testworld::process_mb().map_or(String::new(), |(ws, _)| format!("; process {ws:.0} MB"));
                 let (lo, hi) = collision.iter().flat_map(|(t, _)| t).fold((Vec3::MAX, Vec3::MIN), |(l, u), v| (l.min(*v), u.max(*v)));
-                println!("scenery: built {archive} h_{:08x} in {:.0} ms: {} meshes, {} collision triangles (its frame {lo:.1} .. {hi:.1}); held {archive} ({:.1} MB), {} built ({} placed); meshes {}, images {} ({image_mb:.0} MB), level materials {}{mb}",
-                         piece.kind, t.elapsed().as_secs_f32() * 1000.0, parts.len(), collision.len(), held.bytes as f32 / 1048576.0,
+                println!("scenery: built {archive} h_{:08x} in {:.0} ms: {} meshes, {} collision triangles (its frame {lo:.1} .. {hi:.1}){}; held {archive} ({:.1} MB), {} built ({} placed); meshes {}, images {} ({image_mb:.0} MB), level materials {}{mb}",
+                         piece.kind, t.elapsed().as_secs_f32() * 1000.0, parts.len(), collision.len(),
+                         wall.as_ref().map_or(String::new(), |w| format!(", a wall of its own of {} triangles", w.triangles())), held.bytes as f32 / 1048576.0,
                          menu.built.len() + 1, menu.built.iter().filter(|b| b.placed > 0).count(), assets.meshes.len(), assets.images.len(),
                          assets.materials.len());
             }
             if parts.is_empty() {
                 println!("test tools: {archive} h_{:08x} has nothing to draw", piece.archetype);
             }
-            menu.built.push(Built { entry: e, parts, collision: Arc::new(collision), placed: 0, used: menu.clock });
+            menu.built.push(Built { entry: e, parts, collision: Arc::new(collision), wall, placed: 0, used: menu.clock });
             break;
         }
         if menu.loading.is_none() {
@@ -568,7 +586,7 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
         let at = match p.at {
             Where::Spot(s) => s,
             Where::At(xz, up) => {
-                let below = Vec3::new(xz.x, floor_y(xz.x, xz.y, player.position.y + GROUND + FLOOR_FROM, world::Body::Character), xz.y);
+                let below = Vec3::new(xz.x, floor_y(xz.x, xz.y, player.position.y + GROUND + FLOOR_FROM, world::Body::Thing), xz.y);
                 if up > super::testtools::AIR_MIN_HEIGHT { Spot::Air { at: below + Vec3::Y * up, below } } else { Spot::Ground(below) }
             }
         };
@@ -584,7 +602,7 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
         let place = Transform::from_translation(at.at()).with_rotation(Quat::from_rotation_y(p.yaw));
         let root = commands.spawn((place, Visibility::default(), PlacedScenery { zone: zone.clone(), kind: piece.kind },
                                    Name::new(format!("scenery {zone} h_{:08x}", piece.kind)))).id();
-        let thing = super::editor::Thing::Scenery { zone: zone.clone(), kind: piece.kind, archetype: piece.archetype, light: p.light };
+        let thing = super::editor::Thing::Scenery { zone: zone.clone(), kind: piece.kind, archetype: piece.archetype, light: p.light, wall: p.wall };
         placements.add_as(id, thing, at.at(), p.yaw, matches!(at, Spot::Air { .. }), Some(root));
         commands.entity(root).insert(super::editor::PlacedId(id));
         let built = &mut menu.built[b];
@@ -604,6 +622,10 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
             commands.entity(root).insert(super::editor::InArena { object, rest: place.compute_matrix() });
             Some(a)
         };
+        // (its own invisible wall, #1042: put in with the frame's others by play_editor_piece_walls.rs)
+        if let Some(wall) = &built.wall {
+            commands.entity(root).insert(wall.clone());
+        }
         let arena_ms = t.elapsed().as_secs_f32() * 1000.0;
         built.placed += 1;
         built.used = menu.clock;

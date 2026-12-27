@@ -42,6 +42,9 @@
     on it and is pushed out of its walls; shots,
     grenades, missiles, the crosshair and the AI's sight meet it. One with no collision surface
     is walked and shot through, as in its level.
+  * Its invisible wall: a piece whose type has a blocker in the levels (a rope rail, a deck's rail, a plank ramp, a
+    bridge: 128 of the static types) brings it, and it holds characters and vehicles and nothing else (#1042,
+    [editor.md](../editor.md), "The pieces' own walls").
   * The flat floor has no arena: the first piece with collision put on it gives it one
     (`Arena::flat`) of its ground, a plane at the floor's height under every point (terrain,
     material 0). Its pillars

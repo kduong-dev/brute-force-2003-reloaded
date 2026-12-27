@@ -43,7 +43,8 @@
 //!    taken, broken, or removed in play). A map's: a level switch starts the next one empty.
 //!  - **Play from here** (F5): the squad is put where the pointer meets the ground (else under
 //!    the camera), facing the camera's way, the leader the character who last led, the others in
-//!    formation round them (`squad_around`), out of the walls; Shift+F5 at the map's start
+//!    formation round them (`squad_around`), out of the walls and of a placed piece's that goes all
+//!    round it (#1042, play_editor_piece_walls.rs `let_out`); Shift+F5 at the map's start
 //!    instead. A fresh squad each time: full health, a full clip, the start's grenades, the
 //!    reserve stocked again. The camera flies down from the edit camera to the follow camera
 //!    behind the leader (FLIGHT_TIME), the HUD showing once it's there. **Back to edit** (F5 in
@@ -282,12 +283,15 @@ pub(super) struct EditText(pub(super) String);
 pub(super) enum Thing {
     /// an object menu entry (play_testtools.rs): its label (the menu's, with its hash where two
     /// read the same), what it places, for a turret (#538) the team it was put on (`Turret::team`:
-    /// 1 hostile to the squad, 0 its own side), and its light (#705, play_editor_indoor.rs `LightUse`:
-    /// as its level, indoor or outdoor)
-    Object { label: String, kind: super::testtools::Kind, team: Option<u8>, light: LightUse },
+    /// 1 hostile to the squad, 0 its own side), its light (#705, play_editor_indoor.rs `LightUse`:
+    /// as its level, indoor or outdoor), and whether its own invisible wall is on (#1042,
+    /// play_editor_piece_walls.rs: it is unless the selection switched it off; of the tool's objects only
+    /// the missile rack has one)
+    Object { label: String, kind: super::testtools::Kind, team: Option<u8>, light: LightUse, wall: bool },
     /// a level's static scenery (play_testscenery.rs): the level it's listed under, its object
-    /// type, the archetype it's built from and its light (#705)
-    Scenery { zone: String, kind: u32, archetype: u32, light: LightUse },
+    /// type, the archetype it's built from, its light (#705) and whether its own invisible wall is on
+    /// (#1042: a piece whose type has none keeps it on, which says nothing)
+    Scenery { zone: String, kind: u32, archetype: u32, light: LightUse, wall: bool },
     /// an NPC (play_testtools.rs): its number (`Npc::id`), character type, team and behaviour
     /// (fight, else a dummy; `frozen`: a dummy with its brain off; `follow`: it follows the
     /// controlled character, #364), the level placement it was spawned from (its weapons and
@@ -307,6 +311,16 @@ impl Thing {
     pub(super) fn light(&self) -> Option<LightUse> {
         match self {
             Thing::Object { light, .. } | Thing::Scenery { light, .. } => Some(*light),
+            _ => None,
+        }
+    }
+
+    /// Whether its own invisible wall is on (#1042), if it has one: an object's or a piece's switch, which
+    /// says nothing of whether its type has a wall (play_editor_piece_walls.rs `OwnWall`, on its root); None
+    /// for an NPC, a light or an invisible wall of its own.
+    pub(super) fn own_wall(&self) -> Option<bool> {
+        match self {
+            Thing::Object { wall, .. } | Thing::Scenery { wall, .. } => Some(*wall),
             _ => None,
         }
     }
@@ -497,6 +511,19 @@ impl Placements {
         }
     }
 
+    /// A placed piece's own invisible wall switched on or off (#1042, the selection's): its listing keeps
+    /// it; the arena is the caller's to tell (play_editor_piece_walls.rs `switch`). Whether it's a thing that
+    /// can have one (an object or a piece of scenery).
+    pub(super) fn set_own_wall(&mut self, id: u32, on: bool) -> bool {
+        match self.list.iter_mut().find(|p| p.id == id).map(|p| &mut p.thing) {
+            Some(Thing::Object { wall, .. } | Thing::Scenery { wall, .. }) => {
+                *wall = on;
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// A placed invisible wall made another size (#700, the selection's: play_editor_walls.rs `Resize`): its
     /// listing keeps it. Whether it's a wall.
     pub(super) fn set_wall(&mut self, id: u32, to: super::editor_walls::Wall) -> bool {
@@ -553,12 +580,21 @@ fn light_words(light: LightUse) -> String {
     if light == LightUse::Level { String::new() } else { format!(", {}", light.words()) }
 }
 
+/// A piece's own invisible wall in a placed thing's words (#1042): nothing where it's on, as it is on every
+/// piece until it's switched off, else ", its wall off".
+fn wall_words(on: bool) -> &'static str {
+    if on { "" } else { ", its wall off" }
+}
+
 /// A placed thing in words, for the logs (and the selection's, #187).
 pub(super) fn describe(thing: &Thing) -> String {
     match thing {
-        Thing::Object { label, kind, team, light } => format!("object {label} ({kind:?}{}{})", team.map_or(String::new(), |t| format!(", team {t}")),
-                                                             light_words(*light)),
-        Thing::Scenery { zone, kind, archetype, light } => format!("scenery {zone} h_{kind:08x} (archetype h_{archetype:08x}{})", light_words(*light)),
+        Thing::Object { label, kind, team, light, wall } => {
+            format!("object {label} ({kind:?}{}{}{})", team.map_or(String::new(), |t| format!(", team {t}")), light_words(*light), wall_words(*wall))
+        }
+        Thing::Scenery { zone, kind, archetype, light, wall } => {
+            format!("scenery {zone} h_{kind:08x} (archetype h_{archetype:08x}{}{})", light_words(*light), wall_words(*wall))
+        }
         Thing::Npc { id, kind, team, fight, follow, frozen, placement, weapon } => {
             let how = if *fight { "fight" } else if *frozen { "frozen" } else { "dummy" };
             let follows = if *follow { ", follow" } else { "" };
@@ -598,8 +634,10 @@ pub(super) struct PlacedId(pub(super) u32);
 /// (play_editor_select.rs) moves the collision with the root by them (`Arena::movable` at `rest`,
 /// `Arena::move_object`) and takes it out of the arena when it deletes the thing (`Arena::take_out`).
 /// On a scenery tool's piece (play_testscenery.rs), a placed turret's root and a stand's
-/// (play_placed_turrets.rs, #623) and an invisible wall's (play_editor_walls.rs, #700); a piece without
-/// collision has none.
+/// (play_placed_turrets.rs, #623) and an invisible wall's (play_editor_walls.rs, #700). A piece's own wall
+/// (#1042) is under its piece's number, so it goes wherever its piece does; a piece without collision that
+/// has one, a rope rail or a missile rack, has this for its wall alone (play_editor_piece_walls.rs), and one
+/// with neither has none.
 #[derive(Component, Clone, Copy, Debug)]
 pub(super) struct InArena {
     pub(super) object: u32,
@@ -676,12 +714,13 @@ fn start_camera(player: &Player) -> FreeCam {
 }
 
 /// Where F5 puts the squad's leader in edit mode, and the way they face: where the pointer's ray
-/// meets the ground (`ground_point`; on a roof or a ledge if that's what it meets), else the
-/// ground under the edit camera; facing the camera's way.
+/// meets the ground (`ground_point`, a character's; on a roof or a ledge if that's what it meets), else
+/// the ground under the edit camera; facing the camera's way.
 fn play_spot(player: &Player, tools: &Tools) -> Option<(Vec3, f32)> {
     let c = tools.freecam?;
     let (origin, dir) = crosshair(player, tools);
-    let at = ground_point(origin, dir).unwrap_or_else(|| Vec3::new(c.pos.x, floor_y(c.pos.x, c.pos.z, c.pos.y, world::Body::Character), c.pos.z));
+    let at = ground_point(origin, dir, world::Body::Character)
+        .unwrap_or_else(|| Vec3::new(c.pos.x, floor_y(c.pos.x, c.pos.z, c.pos.y, world::Body::Character), c.pos.z));
     Some((at, c.yaw))
 }
 
@@ -911,6 +950,8 @@ pub(super) fn fresh_squad(leader: usize, spot: Option<(Vec3, f32)>, deathmatch: 
         None => (super::player_at_start(leader, spawns), super::squad_at_start(leader, deathmatch, spawns)),
     };
     p.sim_time = old.sim_time;
+    // (#1042: none of them shut in the wall a placed piece has round it)
+    super::editor_piece_walls::let_out(std::iter::once(&mut p).chain(&mut members.0));
     // (its slots as the roster has them: who's in them and their types, the leader's too)
     if let Some(r) = roster {
         super::testsquad::apply(r, &mut p, &mut members, deathmatch);
@@ -1205,8 +1246,9 @@ pub(super) fn placed_of(scenery: u32, objects: u32, npcs: u32, lights: u32) -> P
             p.add_as(id, thing(k), Vec3::ZERO, 0.0, false, None);
         }
     };
-    add(scenery, &|_| Thing::Scenery { zone: "sdm_e34".into(), kind: 1, archetype: 2, light: LightUse::Level });
-    add(objects, &|_| Thing::Object { label: "Supply crate".into(), kind: super::testtools::Kind::Breakable(0x09a6_856d), team: None, light: LightUse::Level });
+    add(scenery, &|_| Thing::Scenery { zone: "sdm_e34".into(), kind: 1, archetype: 2, light: LightUse::Level, wall: true });
+    add(objects, &|_| Thing::Object { label: "Supply crate".into(), kind: super::testtools::Kind::Breakable(0x09a6_856d), team: None, light: LightUse::Level,
+                                      wall: true });
     add(npcs, &|k| Thing::Npc { id: k + 1, kind: 3, team: 1, fight: false, follow: false, frozen: false, placement: None, weapon: None });
     add(lights, &|_| Thing::Light(lamp));
     p
@@ -1281,7 +1323,7 @@ mod tests {
     /// before; a move sets it, and takes it off.
     #[test]
     fn a_remake_keeps_its_depth_in_the_ground() {
-        let rock = || Thing::Scenery { zone: "sdm_e34".into(), kind: 1, archetype: 2, light: LightUse::Level };
+        let rock = || Thing::Scenery { zone: "sdm_e34".into(), kind: 1, archetype: 2, light: LightUse::Level, wall: true };
         let mut p = Placements::default();
         p.sink_next(3, 0.4);
         p.add_as(3, rock(), Vec3::new(1.0, -0.4, 2.0), 0.0, false, None);
@@ -1297,5 +1339,20 @@ mod tests {
         assert_eq!(p.get(4).map(|q| (q.at.y, q.sunk)), Some((-0.25, 0.25)));
         p.moved(4, Vec3::ZERO, 0.0, false, 0.0);
         assert_eq!(p.get(4).map(|q| q.sunk), Some(0.0));
+    }
+
+    /// #1042: a piece's own invisible wall is on until it's switched off, and its words say so only then; an
+    /// NPC, a light and a hand-placed wall have no such switch.
+    #[test]
+    fn a_piece_has_its_own_wall_switched_on_and_off() {
+        let mut p = placed_of(1, 1, 1, 1);
+        assert_eq!((1..=4).map(|id| p.get(id).unwrap().thing.own_wall()).collect::<Vec<_>>(), [Some(true), Some(true), None, None]);
+        assert_eq!(Thing::Wall(super::super::editor_walls::Wall { length: 4.0, height: 5.0 }).own_wall(), None);
+        let words = |p: &Placements| describe(&p.get(1).unwrap().thing);
+        assert!(!words(&p).contains("wall"), "{}", words(&p));
+        assert!(p.set_own_wall(1, false) && p.set_own_wall(2, false) && !p.set_own_wall(3, false) && !p.set_own_wall(9, false));
+        assert_eq!((1..=3).map(|id| p.get(id).unwrap().thing.own_wall()).collect::<Vec<_>>(), [Some(false), Some(false), None]);
+        assert!(words(&p).ends_with(", its wall off)"), "{}", words(&p));
+        assert!(p.set_own_wall(1, true) && !words(&p).contains("wall"));
     }
 }

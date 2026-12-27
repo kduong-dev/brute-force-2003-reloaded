@@ -171,7 +171,7 @@ mod tests {
         let posts: Vec<([Vec3; 3], u8)> = [post(-1.0), post(1.0)].concat();
         let round: Vec<([Vec3; 3], u8)> = sides().map(|t| (t.map(|v| v * Vec3::new(4.0, 1.0, 2.0)), 0)).to_vec();
         let at = placed(Vec3::new(1.0, 0.0, -8.0), Vec3::new(1.0, 3.0, 1.0));
-        let mut a = a.with_turret(&posts, &[], at, 9, 0).with_blocker(&round, at, 9, 0)
+        let mut a = a.with_turret(&posts, &[], at, 9, 0).with_blocker(&round, at, 9, Some(0))
             .with_turret(&post(0.0), &[], placed(Vec3::new(1.0, 0.0, -14.0), Vec3::new(1.0, 3.0, 1.0)), 10, 1);
         let on = |a: &Arena, x: f32, past: &[u32]| a.ray_object_past(Vec3::new(x, 1.0, 3.0), Vec3::NEG_Z, 30.0, past).map(|(t, o)| ((t * 100.0).round() / 100.0, o));
         let shot = |a: &Arena, x: f32| a.ray_shot(Vec3::new(x, 1.0, 3.0), Vec3::NEG_Z, 30.0, None).map(|h| ((h.t * 100.0).round() / 100.0, h.breakable));

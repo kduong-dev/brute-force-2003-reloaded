@@ -334,7 +334,7 @@ const BUTTON_H: f32 = 20.0;
 const GAP: f32 = 4.0;
 /// The most option buttons a tool has (the selection's sixteen with an invisible wall selected: its
 /// twelve, #187, and the four of a wall's size, #700; with anything else its twelve, the gun list's
-/// "Give a weapon...", #629, and the piece's light, #705).
+/// "Give a weapon...", #629, the piece's light, #705, and its own invisible wall, #1042).
 pub(super) const MAX_BUTTONS: usize = 16;
 /// The scroll bar's width (px; the demo's: the game's listboxes have only arrows).
 const BAR_W: f32 = 6.0;
@@ -2397,7 +2397,7 @@ fn screen_view(mut commands: Commands, time: Res<Time>, tools: Res<Tools>, edito
         Some(_) => String::new(),
         None => {
             let (o, d) = super::testtools::crosshair(&player, &tools);
-            match super::testtools::ground_point(o, d) {
+            match super::testtools::ground_point(o, d, world::Body::Thing) {
                 Some(g) => format!("pointer {:.1}, {:.1}, {:.1}", g.x, g.y, g.z),
                 None => "pointer: no ground".to_string(),
             }

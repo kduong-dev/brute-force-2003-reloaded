@@ -608,7 +608,7 @@ fn light_tool(mut lighter: ResMut<Lighter>, mut tools: ResMut<Tools>, mut seam: 
     }
     // where the next light goes: `height` m over where the pointer (with none, the crosshair) meets the ground
     let (origin, dir) = crosshair(&input.player, &tools);
-    let ground = ground_point(origin, dir);
+    let ground = ground_point(origin, dir, world::Body::Thing);
     let mut make: Vec<Make> = vec![];
     for op in ops {
         if say.log {
@@ -747,7 +747,7 @@ fn apply(op: Op, l: &mut Lighter, sel: &mut Selection, ground: Option<Vec3>, (pl
     let next = |l: &Lighter| format!("Next light: {}, {:.2} m up", l.next.words_noting_held(), l.height);
     // (in the air: its middle over the floor under it by more than AIR_MIN_HEIGHT; the floor under its
     // middle, FLOOR_SLACK, not one just over it)
-    let air = |at: Vec3| at.y - floor_y(at.x, at.z, at.y + FLOOR_SLACK, world::Body::Character) > AIR_MIN_HEIGHT;
+    let air = |at: Vec3| at.y - floor_y(at.x, at.z, at.y + FLOOR_SLACK, world::Body::Thing) > AIR_MIN_HEIGHT;
     match op {
         Op::Row(i) => match l.rows.get(i) {
             Some(r) => {
@@ -782,7 +782,7 @@ fn apply(op: Op, l: &mut Lighter, sel: &mut Selection, ground: Option<Vec3>, (pl
             None => say.say("Nothing under the pointer to put a light over".into()),
         },
         Op::Place(Some((xz, up))) => {
-            let below = floor_y(xz.x, xz.y, player.position.y + GROUND + 50.0, world::Body::Character);
+            let below = floor_y(xz.x, xz.y, player.position.y + GROUND + 50.0, world::Body::Thing);
             let at = Vec3::new(xz.x, below + up.unwrap_or(l.height).clamp(HEIGHTS.0, HEIGHTS.1), xz.y);
             make.push(Make { lamp: l.next, at, yaw: 0.0, air: air(at), id: None });
         }

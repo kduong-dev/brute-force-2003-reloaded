@@ -84,9 +84,10 @@ const ROUNDING: f32 = 0.002;
 const FOOT_STEP: f32 = 0.5;
 const FOOT_PARTS: usize = 40;
 /// The panel's colour, a violet: the editor's other marks are yellow, white, light blue and orange. And how
-/// see-through the panel is; its edges are drawn solid. Reloaded's own.
-const COLOUR: [f32; 3] = [0.72, 0.36, 1.0];
-const PANEL_ALPHA: f32 = 0.22;
+/// see-through the panel is; its edges are drawn solid. The walls the pieces bring are shown in the same
+/// (#1042, play_editor_piece_walls.rs). Reloaded's own.
+pub(super) const COLOUR: [f32; 3] = [0.72, 0.36, 1.0];
+pub(super) const PANEL_ALPHA: f32 = 0.22;
 /// The keys that take a wall's length a step down and up, and its height: free in edit mode and in play.
 const SHORTER: [KeyCode; 2] = [KeyCode::Minus, KeyCode::NumpadSubtract];
 const LONGER: [KeyCode; 2] = [KeyCode::Equal, KeyCode::NumpadAdd];

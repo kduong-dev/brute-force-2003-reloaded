@@ -1482,6 +1482,7 @@ fn key_named(s: &str) -> Option<KeyCode> {
             "semicolon" => Some(Semicolon),
             "quote" | "'" => Some(Quote),
             "bracketleft" | "[" => Some(BracketLeft),
+            "bracketright" | "]" => Some(BracketRight),
             "minus" | "-" => Some(Minus),
             "equal" | "=" => Some(Equal),
             "comma" => Some(Comma),
@@ -1613,11 +1614,13 @@ pub(super) fn aim_word(tools: &Tools) -> &'static str {
 /// The ground point under the crosshair (where its ray meets the world, dropped to the floor
 /// there; on the map editor's ground never under its terrain, so a steep face's own point, #194:
 /// play.rs `stand_y`), if the ray meets anything within PICK_RANGE. The ray passes the blockers, the
-/// editor's invisible walls among them (play.rs `shot_ray`, #700): a click behind one lands there.
-pub(super) fn ground_point(origin: Vec3, dir: Vec3) -> Option<Vec3> {
+/// editor's invisible walls among them (play.rs `shot_ray`, #700): a click behind one lands there. `body`:
+/// what is to stand there, a character or a thing: an invisible wall's top is a character's floor alone, and
+/// with every rail and door sill that has one (#1042) a crate put beside it stood on air.
+pub(super) fn ground_point(origin: Vec3, dir: Vec3, body: world::Body) -> Option<Vec3> {
     let t = shot_ray(origin, dir, PICK_RANGE, &[])?;
     let p = origin + dir * t;
-    Some(Vec3::new(p.x, super::stand_y(p.x, p.z, p.y + 0.5, world::Body::Character), p.z))
+    Some(Vec3::new(p.x, super::stand_y(p.x, p.z, p.y + 0.5, body), p.z))
 }
 
 /// Puts the controlled character on the ground at `to`, facing `yaw` with the camera behind
@@ -1706,7 +1709,7 @@ pub(super) fn camera_tool(keys: Res<ButtonInput<KeyCode>>, mouse: Res<ButtonInpu
         let to = if camera {
             Some(Vec3::new(c.pos.x, floor_y(c.pos.x, c.pos.z, c.pos.y, world::Body::Character), c.pos.z))
         } else {
-            ground_point(c.pos, c.ray())
+            ground_point(c.pos, c.ray(), world::Body::Character)
         };
         match to {
             Some(to) => {
@@ -2223,7 +2226,7 @@ pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
             Some((p, from, _)) => Some(super::editor_edge::onto_ground(p, world::Body::Character).unwrap_or_else(|| {
                 Vec3::new(p.x, floor_y(p.x, p.y, from.unwrap_or(player.position.y + GROUND + 50.0), world::Body::Character), p.y)
             })),
-            None => ground_point(origin, dir),
+            None => ground_point(origin, dir, world::Body::Character),
         };
         let Some(ground) = ground else {
             status.message = Some(("Nothing under the crosshair".into(), MESSAGE_TIME));
@@ -2716,12 +2719,12 @@ fn drops(k: Kind) -> bool {
 /// AIR_CLEAR), unless that's on (or under) the ground there.
 pub(super) fn spot_at(origin: Vec3, dir: Vec3, freecam: bool, air: f32) -> Option<Spot> {
     if !freecam {
-        return ground_point(origin, dir).map(Spot::Ground);
+        return ground_point(origin, dir, world::Body::Thing).map(Spot::Ground);
     }
     let wall = shot_ray(origin, dir, PICK_RANGE, &[]).unwrap_or(PICK_RANGE);
     let t = air.min(wall - AIR_CLEAR).max(0.0);
     let at = origin + dir * t;
-    let below = Vec3::new(at.x, floor_y(at.x, at.z, at.y + AIR_MIN_HEIGHT, world::Body::Character), at.z);
+    let below = Vec3::new(at.x, floor_y(at.x, at.z, at.y + AIR_MIN_HEIGHT, world::Body::Thing), at.z);
     Some(if at.y - below.y < AIR_MIN_HEIGHT { Spot::Ground(below) } else { Spot::Air { at, below } })
 }
 
@@ -2741,8 +2744,8 @@ fn place(commands: &mut Commands, game: &mut Game, assets: &mut ModelAssets, pla
     let (pose, name) = (placed_at(e, spot.at(), yaw), format!("placed {}", e.label));
     let root = commands.spawn((pose, Visibility::default(), Name::new(name.clone()))).id();
     let team = e.kind.is_turret().then_some(turret_team);
-    placements.add_as(id, super::editor::Thing::Object { label: e.label.clone(), kind: e.kind, team, light: super::editor_indoor::LightUse::Level }, spot.at(),
-                      yaw, matches!(spot, Spot::Air { .. }), Some(root));
+    let thing = super::editor::Thing::Object { label: e.label.clone(), kind: e.kind, team, light: super::editor_indoor::LightUse::Level, wall: true };
+    placements.add_as(id, thing, spot.at(), yaw, matches!(spot, Spot::Air { .. }), Some(root));
     commands.entity(root).insert(super::editor::PlacedId(id));
     let air = matches!(spot, Spot::Air { .. });
     let fall = || super::pickups::Thrown { velocity: Vec3::ZERO, spin: Vec3::ZERO };
@@ -2894,19 +2897,20 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
     // (what to put: the entry, where, turned how, the team a turret takes, and the number the selection
     // gave it, #187)
     let mut direct: Vec<(usize, Spot, f32, u8, Option<u32>)> = vec![];
-    // (#705: the light each one made again had, its listing's once it's placed)
-    let mut relit: Vec<(u32, super::editor_indoor::LightUse)> = vec![];
+    // (the light each one made again had, #705, and whether its own invisible wall was on, #1042: its
+    // listing's once it's placed)
+    let mut relit: Vec<(u32, super::editor_indoor::LightUse, bool)> = vec![];
     // the selection's asks (#187, play_editor_select.rs): objects to make again (an undo, a redo) or
     // anew (a paste), each the entry of its kind put as it was listed (a staying effect's are
     // play_editor_effects.rs's, #691)
     for r in asks.take(|t| matches!(t, super::editor::Thing::Object { kind, .. } if !kind.is_effect())) {
-        let super::editor::Thing::Object { kind, team, label, light } = &r.thing else { continue };
+        let super::editor::Thing::Object { kind, team, label, light, wall } = &r.thing else { continue };
         match list.0.iter().position(|e| e.kind == *kind) {
             Some(i) => {
-                let below = Vec3::new(r.at.x, floor_y(r.at.x, r.at.z, r.at.y + AIR_MIN_HEIGHT, world::Body::Character), r.at.z);
+                let below = Vec3::new(r.at.x, floor_y(r.at.x, r.at.z, r.at.y + AIR_MIN_HEIGHT, world::Body::Thing), r.at.z);
                 let spot = if r.air && r.at.y - below.y >= AIR_MIN_HEIGHT { Spot::Air { at: r.at, below } } else { Spot::Ground(r.at) };
                 direct.push((i, spot, r.yaw, team.unwrap_or(ENEMY_TEAM), Some(r.id)));
-                relit.push((r.id, *light));
+                relit.push((r.id, *light, *wall));
             }
             None => println!("test tools: no object {label} to make again"),
         }
@@ -2931,7 +2935,7 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
                 tools.turret_team = team.unwrap_or(tools.turret_team);
                 match (find_entry(&list.0, o), at) {
                     (Some(i), Some((p, yaw, up))) => {
-                        let below = Vec3::new(p.x, floor_y(p.x, p.y, player.position.y + GROUND + 50.0, world::Body::Character), p.y);
+                        let below = Vec3::new(p.x, floor_y(p.x, p.y, player.position.y + GROUND + 50.0, world::Body::Thing), p.y);
                         let spot = if *up > AIR_MIN_HEIGHT { Spot::Air { at: below + Vec3::Y * *up, below } } else { Spot::Ground(below) };
                         direct.push((i, spot, *yaw, tools.turret_team, None));
                     }
@@ -3048,8 +3052,9 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
             continue;
         };
         place(&mut commands, &mut game.0, &mut assets, &mut placements, &mut shelf, &list.0, i, at, yaw, team, number);
-        if let Some(&(_, light)) = relit.iter().find(|r| Some(r.0) == id) {
+        if let Some(&(_, light, wall)) = relit.iter().find(|r| Some(r.0) == id) {
             placements.set_light(number, light);
+            placements.set_own_wall(number, wall);
         }
         // (the selection says what its undo or paste did: play_editor_select.rs)
         if id.is_none() {
@@ -3558,6 +3563,7 @@ mod tests {
         assert_eq!(key_named("Down"), Some(KeyCode::ArrowDown));
         // (the gallery's key and the page keys, #397)
         assert_eq!(key_named("["), Some(KeyCode::BracketLeft));
+        assert_eq!((key_named("]"), key_named("bracketright")), (Some(KeyCode::BracketRight), Some(KeyCode::BracketRight)));
         assert_eq!(key_named("BracketLeft"), Some(crate::testgallery::KEY));
         assert_eq!(key_named("PageDown"), Some(KeyCode::PageDown));
         assert_eq!(key_named("pageup"), Some(KeyCode::PageUp));

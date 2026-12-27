@@ -2060,6 +2060,8 @@ mod editor_lights;
 mod editor_effects;
 #[path = "play_editor_walls.rs"]
 mod editor_walls;
+#[path = "play_editor_piece_walls.rs"]
+mod editor_piece_walls;
 #[path = "play_editor_fog.rs"]
 mod editor_fog;
 #[path = "play_editor_lighting.rs"]

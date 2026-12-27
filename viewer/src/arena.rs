@@ -48,7 +48,8 @@
 //! editor moves it by and takes it out by when it's deleted (`movable`, `take_out`). The flat test
 //! floor has no arena until then; placing a solid one gives it an arena of its flat ground
 //! (`Arena::flat`, a plane at the floor's height everywhere, counted as terrain) with the pieces
-//! on it.
+//! on it. One whose type has a blocker in the levels brings that too, as a body of its own under the
+//! same number (#1042, arena/piece_walls.rs).
 //!
 //! A placed object can move as the game runs (#553, `Arena::movable`, `Arena::move_object`; the
 //! vehicles' machinery, #552): its bodies (its parts', its level blocker's, a breakable one's
@@ -83,6 +84,10 @@ use crate::level_scene::{visible, CUTOUT_TYPES};
 /// The map editor's invisible walls (#700): blockers that are nothing but an upright box.
 mod walls;
 pub use walls::{wall_size, WALL_THICKNESS};
+/// The walls that come with the pieces the map editor puts down (#1042): the levels' own blockers of
+/// their types.
+mod piece_walls;
+pub use piece_walls::PieceWall;
 
 const CELL: f32 = 2.0;
 /// Surfaces at least this level (normal y) are floors; steeper ones are walls. The game counts
@@ -240,6 +245,13 @@ pub struct Arena {
     /// `movable`) or is gone for good (`take_out`, #622): its triangles there are left out
     /// (`solid`), its copies in `moving`, if any, stand in
     detached: Vec<AtomicBool>,
+    /// per body (`Tri::body`): a placed piece's own wall that is switched off (#1042, `switch_wall`):
+    /// its triangles stop nothing, where it was put in or where its piece has been moved to (`live`).
+    /// None of a level's bodies ever is
+    wall_off: Vec<AtomicBool>,
+    /// the bodies (`Tri::body`) that are placed pieces' own walls (#1042, `with_piece_walls`), in the order
+    /// they were put in
+    piece_walls: Vec<u32>,
     /// whether any object moves (`moving` has one) or has been taken out (`take_out`): only then
     /// does a query look at `detached` and through `moving`, so a map where nothing moves pays this
     /// flag's load, for each static triangle a query tests (`solid`) and once for its moving pass
@@ -1478,6 +1490,7 @@ impl Arena {
         let moving = self.tris[first..].iter().any(|t| t.door.is_some() || t.liquid.is_some());
         self.spans.push((first as u32, self.tris.len() as u32));
         self.detached.push(AtomicBool::new(false));
+        self.wall_off.push(AtomicBool::new(false));
         let solid = closed && !moving && self.tris.len() > first;
         self.solid_shell.push(solid);
         if solid {
@@ -1546,8 +1559,8 @@ impl Arena {
     pub fn flat(ground: f32) -> Arena {
         Arena { cells: HashMap::new(), tris: vec![], starts: vec![], start_names: vec![], doors: vec![], liquids: vec![], broken: vec![], dead: vec![], gone: vec![],
                 breakable_of: HashMap::new(), flat: Some(ground), bodies: 0, spans: vec![], solid_shell: vec![], has_objects: false, next_object: 0,
-                detached: vec![], moves: AtomicBool::new(false), moving: RwLock::new(vec![]), ground: None, ground_holes: vec![], holes: 0, ground_taken: vec![],
-                taken: 0, volume: HashMap::new(), ends_at_ground: false, pools: None }
+                detached: vec![], wall_off: vec![], piece_walls: vec![], moves: AtomicBool::new(false), moving: RwLock::new(vec![]), ground: None, ground_holes: vec![], holes: 0,
+                ground_taken: vec![], taken: 0, volume: HashMap::new(), ends_at_ground: false, pools: None }
     }
 
     /// Whether this is the flat test floor's arena (`Arena::flat`): what the flat floor has of its
@@ -1564,7 +1577,7 @@ impl Arena {
         Arena { cells: self.cells.clone(), tris: self.tris.clone(), starts: self.starts.clone(), start_names: self.start_names.clone(), doors: flags(&self.doors), liquids: self.liquids.clone(),
                 broken: flags(&self.broken), dead: flags(&self.dead), gone: flags(&self.gone), breakable_of: self.breakable_of.clone(), flat: self.flat, bodies: self.bodies,
                 spans: self.spans.clone(), solid_shell: self.solid_shell.clone(), has_objects: self.has_objects, next_object: self.next_object,
-                detached: flags(&self.detached),
+                detached: flags(&self.detached), wall_off: flags(&self.wall_off), piece_walls: self.piece_walls.clone(),
                 moves: AtomicBool::new(self.moves.load(Ordering::Relaxed)), moving: RwLock::new(moving), ground: self.ground,
                 ground_holes: self.ground_holes.clone(), holes: self.holes, ground_taken: self.ground_taken.clone(), taken: self.taken,
                 volume: self.volume.clone(), ends_at_ground: self.ends_at_ground, pools: self.pools.clone() }
@@ -1995,6 +2008,7 @@ impl Arena {
                 let at = self.tris.len() as u32;
                 self.spans.push((at, at));
                 self.detached.push(AtomicBool::new(false));
+                self.wall_off.push(AtomicBool::new(false));
                 self.solid_shell.push(false);
                 Slots { body, first: at, cap: 0 }
             }
@@ -2344,11 +2358,7 @@ impl Arena {
     /// (the next ones are past it).
     fn with_turret(mut self, tris: &[([Vec3; 3], u8)], remains: &[Vec<([Vec3; 3], u8)>], at: Mat4, object: u32, number: usize) -> Arena {
         self.next_object = self.next_object.max(object + 1);
-        while self.broken.len() <= number {
-            self.broken.push(AtomicBool::new(false));
-            self.dead.push(AtomicBool::new(false));
-            self.gone.push(AtomicBool::new(false));
-        }
+        self.number_breakables(number);
         self.breakable_of.insert(object as usize, number as u32);
         let first = self.tris.len();
         for (t, m) in tris {
@@ -2374,6 +2384,16 @@ impl Arena {
         self
     }
 
+    /// The breakables' flags (broken, dead, gone) made up to breakable `number` (a place in the scenery's
+    /// list), which a triangle's `Tri::piece` reads them by.
+    fn number_breakables(&mut self, number: usize) {
+        while self.broken.len() <= number {
+            self.broken.push(AtomicBool::new(false));
+            self.dead.push(AtomicBool::new(false));
+            self.gone.push(AtomicBool::new(false));
+        }
+    }
+
     /// Puts a hummer the map editor placed (#662) into the current map's arena as a level has its own
     /// (`Arena::new`): its collision `tris` placed by `at` as `place_turret` puts a turret's (no wreck: the
     /// hummer's type has no debris list), and its blocker `blocker` (the archetype's blocker surface,
@@ -2388,16 +2408,16 @@ impl Arena {
         let mut slot = ARENA.write().unwrap_or_else(|e| e.into_inner());
         let a = slot.as_deref().map_or_else(|| Arena::flat(ground), Arena::duplicate);
         let object = a.next_object;
-        let a = Arc::new(a.with_turret(tris, &[], at, object, number).with_blocker(blocker, at, object, number));
+        let a = Arc::new(a.with_turret(tris, &[], at, object, number).with_blocker(blocker, at, object, Some(number)));
         *slot = Some(a.clone());
         (a, object)
     }
 
-    /// This arena with a placed object's blocker added (`place_vehicle`): one body, `tris` placed by
-    /// `at`, each a blocker (`Tri::blocker`, not a hinter) of object `object` and breakable `number`,
-    /// as `Arena::new` takes a level's blocker that names its owner. None (an archetype without one):
-    /// nothing added.
-    fn with_blocker(mut self, tris: &[([Vec3; 3], u8)], at: Mat4, object: u32, number: usize) -> Arena {
+    /// This arena with a placed object's blocker added (`place_vehicle`, a piece's own wall's
+    /// `place_piece_walls`): one body, `tris` placed by `at`, each a blocker (`Tri::blocker`, not a
+    /// hinter) of object `object` and of breakable `number`, if it is one, as `Arena::new` takes a
+    /// level's blocker that names its owner. None (an archetype without one): nothing added.
+    fn with_blocker(mut self, tris: &[([Vec3; 3], u8)], at: Mat4, object: u32, number: Option<usize>) -> Arena {
         if tris.is_empty() {
             return self;
         }
@@ -2406,7 +2426,7 @@ impl Arena {
             self.add(t.map(|v| at.transform_point3(v)), false, None, *m);
         }
         for t in &mut self.tris[first..] {
-            t.piece = Some((number as u32, false));
+            t.piece = number.map(|n| (n as u32, false));
             t.object = Some(object);
             t.blocker = true;
         }
@@ -2473,10 +2493,12 @@ impl Arena {
     }
 
     /// A triangle that blocks now (not an open door's leaf, nor a broken object's, nor the
-    /// remains of one not broken yet), wherever it is: a moving object's copies are asked this.
+    /// remains of one not broken yet, nor a placed piece's wall that is switched off, #1042),
+    /// wherever it is: a moving object's copies are asked this.
     fn live(&self, t: &Tri) -> bool {
         t.liquid.is_none() && t.door.is_none_or(|d| !self.doors[d as usize].load(Ordering::Relaxed))
             && t.piece.is_none_or(|(b, after)| self.broken[b as usize].load(Ordering::Relaxed) == after)
+            && !(t.blocker && self.wall_off.get(t.body as usize).is_some_and(|w| w.load(Ordering::Relaxed)))
     }
 
     /// The moving objects (#553, `Moving`) as they are now, while any is: a read of them for one
@@ -4565,7 +4587,7 @@ mod tests {
         let solid = boxed(Vec3::new(-1.0, 0.0, -1.0), Vec3::new(1.0, 2.0, 1.0));
         let blocker = boxed(Vec3::new(-1.5, 0.0, -1.5), Vec3::new(1.5, 3.0, 1.5));
         let at = Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0));
-        let a = Arena::flat(0.0).with_turret(&solid, &[], at, 7, 2).with_blocker(&blocker, at, 7, 2);
+        let a = Arena::flat(0.0).with_turret(&solid, &[], at, 7, 2).with_blocker(&blocker, at, 7, Some(2));
         assert_eq!((a.breakable(7), a.next_object), (Some(2), 8));
         assert!(a.tris.iter().filter(|t| t.blocker).all(|t| t.object == Some(7) && t.piece == Some((2, false)) && !t.hinter));
         assert_eq!(a.tris.iter().filter(|t| t.blocker).count(), blocker.len());
@@ -4583,7 +4605,7 @@ mod tests {
         assert!(go(&a, Vec2::new(15.0, 0.1), Vec2::new(20.0, 0.1)).distance(Vec2::new(20.0, 0.1)) < 1e-4);
         // (no blocker: no body more than the collision's)
         let plain = Arena::flat(0.0).with_turret(&solid, &[], at, 7, 2);
-        assert_eq!(plain.with_blocker(&[], at, 7, 2).spans.len(), 1);
+        assert_eq!(plain.with_blocker(&[], at, 7, Some(2)).spans.len(), 1);
     }
 
     /// #538's review: a placed turret's use check (`Usable::sees`) casts `ray_past_object` from its
