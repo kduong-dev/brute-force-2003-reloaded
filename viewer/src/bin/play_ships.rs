@@ -23,6 +23,8 @@
 //!  - **The AI** goes round a ship's ramp on the ground (`round_the_ramp`), which holds whoever walks under it.
 //!  - **The characters' light** (play.rs `lamp_characters`): the ships' lamps join the level's for them. On the
 //!    flat test floor, which has no level to join, they are lit by the floor's lights alone.
+//!  - **The engines** (`Ready::jets`): the flames, the glow and the dust of a ship's jets for what it is doing, none while it is parked
+//!    (play_ship_jets.rs, with a test hook that sets it: `BF_TEST_SHIP_STATE`).
 //!
 //! Test hook: `BF_TEST_SHIP_WALK` starts the player at a place in the parked ship and walks him through its rooms (`Walk`).
 
@@ -41,6 +43,7 @@ use bf_viewer::level_scene::{indoor_lit, indoor_pair_into, lamp_buffer, lamps_of
                              LevelLamps, LevelMaterial, LiquidMaterial, ObjectPart};
 use bf_viewer::ship_rooms::clip::{fan, Vertex};
 use bf_viewer::ship_rooms::furniture::Furniture;
+use bf_viewer::ship_rooms::jets::Jets;
 use bf_viewer::ship_rooms::ramp::Ramp;
 use bf_viewer::ship_rooms::walls::Face;
 use bf_viewer::ship_rooms::{bounced, ceiling, over_a_floor, short_of, Lamp, Sheet, MOST_LEAN};
@@ -321,6 +324,7 @@ pub fn plugin(app: &mut App) {
     if !parked.contains(&true) {
         return;
     }
+    ship_jets::plugin(app);
     // (after the map's lighting has set the suns: out of `Update`, whose order it leaves as it is)
     app.add_systems(LightingUpdate, follow_the_suns.after(MapLit).run_if(in_state(AppState::Playing)));
     if let Some(route) = Walk::from_env() {
@@ -495,6 +499,7 @@ pub(super) struct Yard<'w, 's> {
     pub(super) liquids: ResMut<'w, Assets<LiquidMaterial>>,
     pub(super) images: ResMut<'w, Assets<Image>>,
     buffers: ResMut<'w, Assets<ShaderStorageBuffer>>,
+    stage: Option<Res<'w, ship_jets::Stage>>,
     walk: Option<ResMut<'w, Walk>>,
     player: ResMut<'w, Player>,
 }
@@ -519,6 +524,8 @@ pub(super) struct Ready<'a, R> {
     pub(super) parts: Vec<ObjectPart>,
     pub(super) screens: Vec<Screen>,
     pub(super) pieces: Vec<Piece>,
+    /// its jets; None for one whose engines show nothing yet
+    pub(super) jets: Option<&'static Jets>,
     /// the light buffers of its rooms (`Yard::lights`), and those of its materials that give off light of their own
     pub(super) rooms: Vec<Handle<ShaderStorageBuffer>>,
     pub(super) lifted: Option<(Shade, Vec<Handle<LevelMaterial>>)>,
@@ -535,6 +542,11 @@ pub(super) struct Ready<'a, R> {
 }
 
 impl Yard<'_, '_> {
+    /// Where the ship is that would stand at `at`: there, or as high over that as the test hook for the engines says (`ship_jets::Stage`).
+    pub(super) fn raised(&self, at: Transform) -> Transform {
+        at.with_translation(at.translation + Vec3::Y * self.stage.as_ref().map_or(0.0, |s| s.height()))
+    }
+
     /// The lights of a ship that stands at `at`: the map's for what is outside, and for each of `rooms` its own of the ship's `lamps` with the
     /// rest of its light inside.
     pub(super) fn lights<R: Copy + Eq + Hash>(&mut self, rooms: &[R], lamps: &[Lamp<R>], indoor: Indoor, at: &Transform) -> (Lamps, HashMap<R, Lamps>) {
@@ -573,6 +585,9 @@ impl Yard<'_, '_> {
         }
         let (arena, object) = world::Arena::place_with_blocker(ship.solid, ship.blocker, at.compute_matrix(), GROUND);
         park_as(name, Some(Parked { name, object, ramp: ship.ramp }));
+        if let Some(jets) = ship.jets {
+            self.commands.entity(root).insert(ship_jets::Engines::new(jets, object));
+        }
         // the characters' light (a map played again has the last ship's lamps)
         if let Some(level) = &mut self.map.0 {
             let name = bf_viewer::bf::hash::h(name);

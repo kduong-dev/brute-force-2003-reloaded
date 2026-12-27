@@ -79,7 +79,7 @@ pub(super) fn park(mut yard: Yard, berth: Res<TroopShip>) {
         Err(e) => return eprintln!("{NAME}: not parked: {e}"),
     };
     let (feet, lamps) = (files.feet(), lamps());
-    let at = stand(berth.at, berth.yaw, &feet, bf_viewer::troop_ship::GROUND, ground);
+    let at = yard.raised(stand(berth.at, berth.yaw, &feet, bf_viewer::troop_ship::GROUND, ground));
     let down = ramp_turn(|turn| at.transform_point(files.ramp_foot(turn)), |p| ground(p.xz()));
     // what is drawn
     let lights = yard.lights(&[Room::Hold, Room::Main, Room::Upper], &lamps, INDOOR, &at);
@@ -117,7 +117,7 @@ pub(super) fn park(mut yard: Yard, berth: Res<TroopShip>) {
     let solid = [&ship.solid[..], &ramp, &furniture.solid].concat();
     let blocker = [&ship.blocker[..], &ramp_walls(&ramp), &furniture.blocker].concat();
     let all = parts.len() + screens.len();
-    let arena = yard.place(Ready { name: NAME, at, yaw: berth.yaw, parts, screens, pieces: vec![], rooms: inside, lifted: None, solid: &solid, blocker: &blocker, ramp: ship.ramp(&ramp, at), down,
+    let arena = yard.place(Ready { name: NAME, at, yaw: berth.yaw, parts, screens, pieces: vec![], jets: None, rooms: inside, lifted: None, solid: &solid, blocker: &blocker, ramp: ship.ramp(&ramp, at), down,
                                    lamps: &lamps, indoor: INDOOR, feet: &feet });
     let of_furniture = furniture.shapes.parts.iter().map(|p| p.indices.len() / 3).sum::<usize>();
     println!("{NAME}: {all} parts ({outside_and_hold} the hull, the ramp and the hold, {} the furniture), triangles: hull {}, ramp {}, hold {}, lining {}, rooms {}, glass {}, \

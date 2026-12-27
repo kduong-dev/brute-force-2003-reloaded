@@ -126,7 +126,7 @@ fn park(mut yard: Yard, berth: Res<Phoenix>) {
     }
     let (lamps, furniture) = (lamps(), furnish(&stock, &ship));
     println!("{NAME}: {} of {} props put down; read {}", furniture.count, props().len(), stock.props.summary());
-    let at = stand(berth.at, berth.yaw, &ship.feet, SOLE, ground);
+    let at = yard.raised(stand(berth.at, berth.yaw, &ship.feet, SOLE, ground));
     let down = turn(|turn| at.transform_point(ramp::foot(turn)), |p| ground(p.xz()), ramp::MOST);
     // what is drawn: the outside, the rooms with the ramp's own faces, the glass, the furniture
     let lights = yard.lights(&[Room::Inside], &lamps, INDOOR, &at);
@@ -159,7 +159,7 @@ fn park(mut yard: Yard, berth: Res<Phoenix>) {
     let way_round = ramp::way_round(down, at, ship.faces.iter().flat_map(|f| &f.points).copied());
     let of_guns = guns.iter().map(|p| p.parts.len()).sum::<usize>();
     let all = parts.len() + screens.len() + of_guns;
-    let arena = yard.place(Ready { name: NAME, at, yaw: berth.yaw, parts, screens, pieces: guns, rooms: inside, lifted: Some((SHADE, lifted)), solid: &solid, blocker: &blocker, ramp: way_round, down,
+    let arena = yard.place(Ready { name: NAME, at, yaw: berth.yaw, parts, screens, pieces: guns, jets: None, rooms: inside, lifted: Some((SHADE, lifted)), solid: &solid, blocker: &blocker, ramp: way_round, down,
                                    lamps: &lamps, indoor: INDOOR, feet: &ship.feet });
     let of_furniture = furniture.shapes.parts.iter().map(|p| p.indices.len() / 3).sum::<usize>();
     println!("{NAME}: {all} parts ({outside} the hull, {of_guns} the guns, {} the furniture), triangles: hull {}, guns {}, rooms and ramp {}, glass {}, furniture {of_furniture}; \

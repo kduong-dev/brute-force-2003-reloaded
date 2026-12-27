@@ -18,6 +18,7 @@
 //!     their side of its walls (`bounced`, `short_of`): on the levels nothing sweeps those.
 //!  6. **Its ramp** (`ramp`), let down to the ground: what keeps people out of its sides and what leads them up it into the ship, both
 //!     for that blocker, and for the AI the way round it, as it holds whoever walks under it.
+//!  7. **Its engines** (`jets`): the flames, the glow and the dust of its jets for what it is doing, none while it is parked.
 //!
 //! What walks in the rooms is `body`: bf_play moves every character as one of that size.
 //!
@@ -41,6 +42,7 @@ pub mod body;
 pub mod checks;
 pub mod clip;
 pub mod furniture;
+pub mod jets;
 pub mod kinds;
 pub mod ramp;
 pub mod skin;
