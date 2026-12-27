@@ -147,6 +147,14 @@ pub fn plate(dress: Dress, lay: Lay, corners: &[Vec3], toward: Vec3) -> Vec<Plat
     }).collect()
 }
 
+/// The same in bright steel: the picture of the bright lip (`Dress::Reveal`) where it is plain, along its lower edge.
+pub fn plain(corners: &[Vec3], toward: Vec3) -> Vec<Plate> {
+    /// How far along the picture the first corner is and how much of that a plate is long, and how far down it the plain edge is.
+    const EDGE: ((f32, f32), f32) = ((0.3, 0.4), 0.965);
+    let ((from, long), v) = EDGE;
+    plate(Dress::Reveal, Lay::At(std::array::from_fn(|i| Vec2::new(from + long * i as f32 / corners.len() as f32, v))), corners, toward)
+}
+
 /// A skin over rings of corners that all run round the same way, facing away from their middles. `style` says how each strip of it is
 /// dressed, by its span (from which ring to the next), its side (from which corner to the next) and its corners, two on the first ring and
 /// two on the next; one without a dress is left out.

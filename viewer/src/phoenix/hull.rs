@@ -1,6 +1,6 @@
 //! The outside of the Phoenix (#982, `super`): the wreck of e40 and e06 set level and made whole again, with the front hull and the
 //! cockpit it lacks (`super::front`, `super::cockpit`), the troop ship's landing legs and row of ports on it, the housing of its guns
-//! (`super::turret`) and its rocket pods (`super::pods`). Every shape of the game's is taken from the player's own files when the ship is built; what is here is what is done
+//! (`super::turret`), its rocket pods (`super::pods`) and the nozzles of its lift jets (`super::jets`). Every shape of the game's is taken from the player's own files when the ship is built; what is here is what is done
 //! with it, to the design's numbers (#982's model, accepted by the product owner): how the wreck is turned, where it is cut, what is
 //! mirrored, where a piece goes, and between which places our own plates close what the wreck has open.
 //!
@@ -18,7 +18,7 @@ use bevy::math::{Mat3, Vec2, Vec3};
 
 use super::dress::{plated, wound, Dress, Plate};
 use super::front::{self, BACK};
-use super::{arm, braces, cockpit, pods, turret};
+use super::{arm, braces, cockpit, jets, pods, turret};
 use crate::bf::character::Geoset;
 use crate::ship_rooms::clip::{area, fan, less_all, split, Cell, Half, Vertex};
 use crate::ship_rooms::{pieces, sheets, triangles, Sheet, Triangle};
@@ -248,6 +248,7 @@ impl Hull {
         out.cockpit(&materials, rooms);
         out.add(&materials, turret::housing(), rooms);
         out.add(&materials, pods::pod(), rooms);
+        out.add(&materials, jets::nozzles(), rooms);
         for (geoset, shape) in pods::rockets(rack) {
             out.put(wreck.len() + troop_ship.len() + geoset, &shape, rooms, true);
         }

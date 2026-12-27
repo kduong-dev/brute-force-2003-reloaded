@@ -12,6 +12,7 @@
 //!    the code.
 //!  - **What it is armed with**: the human bases' sentry gun, upside down under the nose (`turret`), and a pod of four rockets under each
 //!    side pod's arm (`pods`).
+//!  - **Its engines** (`jets`): eight lift jets in its underside, and the flames in the ports at its tail.
 //!  - **Inside** (`rooms`): a cabin over the ramp, a cockpit, and a hold behind them that goes back into the wreck's own body, all of it
 //!    open from end to end, with the game's own props in it (`props`).
 //!  - **Its ramp** (`ramp`) hangs in an opening in the cabin's floor and goes down toward the tail.
@@ -35,6 +36,7 @@ pub mod cockpit;
 mod dress;
 pub mod front;
 pub mod hull;
+pub mod jets;
 mod pods;
 pub mod props;
 pub mod ramp;

@@ -15,12 +15,12 @@ use super::*;
 use crate::arena::{Arena, Mover};
 use crate::bf::character::Game;
 use crate::ship_rooms::body::{HEIGHT, RADIUS, STEP_UP};
-use crate::ship_rooms::checks::{by_square, geoset, grenades_stay_in, leaning, leap, meet, plate, searched, side_by_side, step, stride, walk, ways, windows_are_glass, Jumps, Search, Site, EVERY, SOME,
+use crate::ship_rooms::checks::{by_square, eight_ways, geoset, grenades_stay_in, leaning, leap, meet, plate, searched, side_by_side, step, stride, walk, ways, windows_are_glass, Jumps, Search, Site, EVERY, SOME,
                                 SOME_ON_A_SLOPE, STRIDE};
 use crate::ship_rooms::clip::{area, fan};
 use crate::ship_rooms::furniture::{kinds, Furniture, Stock};
 use crate::ship_rooms::walls::{Look, Walls, OVERHANG};
-use crate::ship_rooms::MOST_LEAN;
+use crate::ship_rooms::{ceiling, MOST_LEAN};
 
 /// A ship to check: built, how far its ramp is let down on level ground (rad), and its furniture; and what it's called.
 struct Parked {
@@ -822,6 +822,48 @@ fn the_rocket_pods_hang_from_the_arms() {
             for tube in pods::tubes() {
                 let nose = met(there(tube.extend(-8.0)), Vec3::Z) - 8.0;
                 assert!((-5.6..pods::LONG[0]).contains(&nose), "{name}: a look into the tube at {tube:.2} meets something at z {nose:.2}, before the pod's mouth at {}", pods::LONG[0]);
+            }
+        }
+    }
+}
+
+/// Every lift jet's collar goes up into the hull all round, so that nobody looks in over it, and nothing of the ship is under its mouth: it blows
+/// past the legs and the pods.
+#[test]
+fn the_nozzles_go_into_the_hull() {
+    let Some((_, ship)) = read() else { return };
+    let hull: Vec<[Vec3; 3]> = ship.hull.iter().flat_map(|s| &s.tris).map(|t| t.map(|c| c.at)).collect();
+    let met = |from: Vec3, way: Vec3| hull.iter().filter_map(|t| meet(t, from, way)).map(|m| m.0).fold(f32::MAX, f32::min);
+    for n in jets::JETS.nozzles() {
+        for way in eight_ways() {
+            // (2 cm beside the collar, whose wall is 10 cm thick)
+            let beside = n.at + (way * (n.radius + 0.12)).extend(-0.5).xzy();
+            let under = beside.y + met(beside, Vec3::Y);
+            assert!(under < n.top, "{n:?}: at {beside:.2} the hull is {under:.2} high, no lower than the collar's top");
+            let rim = n.at + (way * n.radius).extend(-0.02).xzy();
+            assert_eq!(met(rim, Vec3::NEG_Y), f32::MAX, "{n:?}: under {rim:.2} it blows on the ship");
+        }
+    }
+}
+
+/// People walk under the ship and round it as over open ground, straight on and with nothing lower over them than the tallest is high (the Seer
+/// Priest, 2.74 m): under its guns, its side pods with their rockets and jets, its engines, and on both sides of its legs.
+#[test]
+fn people_walk_under_and_round_the_ship() {
+    let ways = [("under the guns", (-14.0, -11.2), (14.0, -11.2)), ("behind the nose leg", (-14.0, -8.0), (14.0, -8.0)), ("under a side pod", (8.45, -14.0), (8.45, 5.0)),
+                ("under its rockets", (5.4, -14.0), (5.4, 5.0)), ("under the engines", (-14.0, 17.0), (14.0, 17.0)), ("before the nose", (-14.0, -14.0), (14.0, -14.0)),
+                ("beside it", (13.6, -14.0), (13.6, 25.0)), ("behind the ramp", (0.0, 25.0), (0.0, 3.0))];
+    for parked in ships() {
+        let (a, ship) = parked.on(None, parked.down, Quat::IDENTITY);
+        for (side, (what, from, to)) in [1.0, -1.0].into_iter().flat_map(|side| ways.map(|w| (side, w))) {
+            let [from, to] = [from, to].map(|(x, z)| Vec2::new(side * x, z));
+            let (mut at, along) = (from.extend(GROUND).xzy(), (to - from).normalize());
+            while at.xz().distance(to) > STRIDE {
+                let was = at;
+                at = step(&a, at, to).unwrap_or_else(|e| panic!("{}: {what}: at {was:.2}: {e}", parked.name));
+                assert!((at.xz() - was.xz()).dot(along) > 0.9 * STRIDE && (at.xz() - from).perp_dot(along).abs() < 0.01, "{}: {what}: he is held at {was:.2}", parked.name);
+                let low = ceiling(&a, ship, at.xz(), at.xz(), RADIUS, GROUND + 1.0, 1.74);
+                assert_eq!(low, None, "{}: {what}: at {at:.2} the ship is that low over him", parked.name);
             }
         }
     }

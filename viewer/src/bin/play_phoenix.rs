@@ -18,6 +18,7 @@
 use std::time::Instant;
 
 use bf_viewer::phoenix::hull::GROUND as SOLE;
+use bf_viewer::phoenix::jets::JETS;
 use bf_viewer::phoenix::props::{furnish, lamps, props};
 use bf_viewer::phoenix::rooms::{Finish, Room};
 use bf_viewer::phoenix::{ramp, turret, wants, Ship};
@@ -159,7 +160,7 @@ fn park(mut yard: Yard, berth: Res<Phoenix>) {
     let way_round = ramp::way_round(down, at, ship.faces.iter().flat_map(|f| &f.points).copied());
     let of_guns = guns.iter().map(|p| p.parts.len()).sum::<usize>();
     let all = parts.len() + screens.len() + of_guns;
-    let arena = yard.place(Ready { name: NAME, at, yaw: berth.yaw, parts, screens, pieces: guns, jets: None, rooms: inside, lifted: Some((SHADE, lifted)), solid: &solid, blocker: &blocker, ramp: way_round, down,
+    let arena = yard.place(Ready { name: NAME, at, yaw: berth.yaw, parts, screens, pieces: guns, jets: Some(&JETS), rooms: inside, lifted: Some((SHADE, lifted)), solid: &solid, blocker: &blocker, ramp: way_round, down,
                                    lamps: &lamps, indoor: INDOOR, feet: &ship.feet });
     let of_furniture = furniture.shapes.parts.iter().map(|p| p.indices.len() / 3).sum::<usize>();
     println!("{NAME}: {all} parts ({outside} the hull, {of_guns} the guns, {} the furniture), triangles: hull {}, guns {}, rooms and ramp {}, glass {}, furniture {of_furniture}; \

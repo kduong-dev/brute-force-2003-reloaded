@@ -7,7 +7,7 @@
 
 use bevy::math::{Quat, Vec2, Vec3, Vec3Swizzles};
 
-use super::dress::{octagon, plate, Dress, Lay, Plate};
+use super::dress::{octagon, plain, plate, Dress, Lay, Plate};
 use crate::bf::character::Geoset;
 use crate::bf::props::{Thing, Want};
 use crate::ship_rooms::clip::{within, Half, Vertex};
@@ -44,8 +44,6 @@ fn section((half, cut): (f32, f32), z: f32) -> [Vec3; 8] {
 
 /// The pod, its pylon and its empty tubes.
 pub(super) fn pod() -> Vec<Plate> {
-    /// The picture of the bright frame where it is plain: along its lower edge (v), and how much of it is along a plate.
-    const PLAIN: (f32, f32) = (0.965, 0.4);
     /// How long a stretch of stripes one picture is (m).
     const STRIPES: f32 = 0.3;
     /// The pylon: half as thick as this, from where to where (z) it stands on the pod, and at its head, which is let 4 cm into the arm.
@@ -74,21 +72,17 @@ pub(super) fn pod() -> Vec<Plate> {
     // its rear end, and the plate round the tubes' mouths: the bars between them, and from their square out to its edges
     let end = section(WIDE[1], rear);
     all.extend(plate(Dress::Pipes, Lay::Flat(1.2), &end, Vec3::Z));
-    let plain = |all: &mut Vec<Plate>, corners: &[Vec3]| {
-        let places = std::array::from_fn(|i| Vec2::new(0.3 + PLAIN.1 * i as f32 / corners.len() as f32, PLAIN.0));
-        all.extend(plate(Dress::Reveal, Lay::At(places), corners, Vec3::NEG_Z));
-    };
     let (step, half, deep) = TUBE;
     let (inner, outer) = (step - half, step + half);
     let on = |x: f32, y: f32| (MIDDLE + Vec2::new(x, y)).extend(mouth);
     let bar = |x: [f32; 2], y: [f32; 2]| [on(x[0], y[0]), on(x[1], y[0]), on(x[1], y[1]), on(x[0], y[1])];
-    plain(&mut all, &bar([-inner, inner], [-outer, outer]));
-    plain(&mut all, &bar([-outer, -inner], [-inner, inner]));
-    plain(&mut all, &bar([inner, outer], [-inner, inner]));
+    for (x, y) in [([-inner, inner], [-outer, outer]), ([-outer, -inner], [-inner, inner]), ([inner, outer], [-inner, inner])] {
+        all.extend(plain(&bar(x, y), Vec3::NEG_Z));
+    }
     let edge = at(mouth);
     let near = |p: Vec3| on(outer.copysign(p.x - MIDDLE.x), outer.copysign(p.y - MIDDLE.y));
     for (p, q) in (0..8).map(|i| (edge[i], edge[(i + 1) % 8])) {
-        plain(&mut all, &[p, q, near(q), near(p)]);
+        all.extend(plain(&[p, q, near(q), near(p)], Vec3::NEG_Z));
     }
     // the tubes: four walls, seen from within, and a bottom
     for tube in tubes() {
