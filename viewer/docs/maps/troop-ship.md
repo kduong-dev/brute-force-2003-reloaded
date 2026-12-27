@@ -64,9 +64,9 @@ is read from sdm_e10's archive (the smaller of the two levels that have it) and 
   away there. The boom is open underneath at its rear end, and what stood in the way of a look in there is among
   what is cut: a wall across it behind the engine, with the skin's own picture, closes it (`tail_wall`).
 * **The pictures** on our walls, floors and doors: the hold's own wall plates (h_f2f22203) and the hull's
-  trim (h_ff111bc0), which is on the boards round the panels too. The ribs and the cockpit's dash are a plain dark grey; the
-  edges of the stairs and the steps, their rails and the door frames are a plain yellow.
-* **The furniture** is 102 of the game's props (`troop_ship/props.rs`). No level has them all: they are read from four other
+  trim (h_ff111bc0), which is on the boards round the panels and behind the bunks and the lockers too. The ribs and the
+  cockpit's dash are a plain dark grey; the edges of the stairs and the steps, their rails and the door frames are a plain yellow.
+* **The furniture** is 101 of the game's props (`troop_ship/props.rs`). No level has them all: they are read from four other
   levels' archives (m08_a, m08_b, mp8 and e34) by the loader made for the hummer's cab (#984, `viewer/src/bf/props.rs`), on
   a thread of their own while the ship is built. Each row names one or two other levels that have the prop, for a player
   whose first one can't be read; one that none of them gives is said in the log and the ship goes without it. Each is
@@ -106,23 +106,27 @@ height and at 10.8 under the boom.
 
 What stands in them:
 
-* **The back room**: a panel beside the door on each side of the wall. The rest of it is free, 7.9 m from the door's wall to the
-  engine room's rear wall.
+* **The back room**: a panel beside the door, which is to become the ramp's switch (#1043). The rest of it is free, 7.9 m from the
+  door's wall to the engine room's rear wall.
 * **The engine room**: in one row against its rear wall the power plant, on its left the tall console and on its right two power
   cells, 4.9 m from the foot of the door's steps, with nothing in between. Along each side wall, where the hull bulges out and nobody
   gets to, a console in front of the rib and a cabinet behind it. Over the rear wall, in the tail boom, the main engine: a block of
   machinery (h_1adfd40a) with two ribbed ducts through it that end in mounts at the hull, behind a railing.
 * **The balcony**: a railing, 1 m high, and a console on each side of the opening, its screen let into the wall. Its desk stands
   11 cm out.
-* **The galleries**, each: three lockers, between them, against the hull, a cabinet with a lit strip and slats up to 2.75 m, a crate and
-  over it a panel on the wall, closed on the left and open with a red screen on the right. On the left a barrel stands before the walkway's
-  steps, on the right a fuel can and a gas cylinder. Beside a crate 1.08 m are free. The left one is the walkway, 1.4 m wide for people
+* **The galleries**, each, all of it at the hull: three lockers, between them a cabinet with a lit strip and slats up to 2.75 m, a crate and
+  over it a panel on the wall, closed on the left and open with a red screen on the right. The hull leans in over the two lockers in front.
+  Their tops are at it, and boards close off what is open behind them lower down, up to 0.38 m. On the left a barrel stands before the walkway's
+  steps, on the right a fuel can and a gas cylinder. Beside a crate 1.43 m are free. The left one is the walkway, 1.4 m wide for people
   over the well. The right one ends at two barrels. Behind them the floor over the right leg's well goes on under the stairs as a ledge
   that only a jump reaches, closed off at z -0.4, where the stairs come down to a man's head.
 * **The gunner's room**: the long desk across the nose with a console on each side of it, turned to the gunner's seat, two cabinets on the
   wall behind it, two seats a side.
 * **The crew room**: two bunks, one in its higher front part, three consoles with a seat, a panel on the rear wall beside them, the map
-  table, lockers beside the opening to the balcony, railings round the stairs' opening, a cabinet on the right of the cockpit's doorway.
+  table, lockers in the corner beside the opening to the balcony, railings round the stairs' opening, a cabinet on the right of the cockpit's
+  doorway. The bunks stand straight, as the steps across the room and its walls do, and the panel at their back has its top at the hull. That
+  leans in over them, and in front it runs at a slant, so what is behind the panel, 0.5 to 1.2 m at its foot, is closed off with boards
+  (`rooms::BUNKS_BACK`), and so is the 0.14 m behind the lockers.
 * **The cockpit**: five consoles under the windscreen, the pilot's seat, two rows of two behind it, two consoles along each side wall
   beside those, three quarters as big as in the game, and a cabinet on each side of the doorway.
 * **Lamps**: 26, hung from the ceilings where nobody's head gets to them: in the crew room's rear part over the bunks, the stairs and
@@ -188,10 +192,11 @@ meet it as they meet a level's objects:
   * across every gap that is less than 0.95 m wide between two things, side by side or corner to corner, and between a thing's side
     and the wall of the ship's it faces (`furniture::fences`, `to_the_walls`): a jump pressed a body into gaps a little narrower than
     it is, 0.69 to 0.84 m, and it didn't get out again. 0.95 is what one takes that stands upright in a ship leaning 6 degrees. A gap
-    to a wall is closed only as deep as it is where the wall is nearest. So some stay open: where the wall slants away from there
-    (behind the crew room's front bunks, up to 0.33 m), where it touches the thing's side at one end (a gallery's front
-    lockers, 0.18 at the other) and past a corner (0.17 to 0.81 m, the widest beside the cockpit's second row of seats). No jump of
-    the searches ended in one ("Verified");
+    to a wall is closed only as deep as it is where the wall is nearest, and not at all for a wall that comes less than 3 cm round the
+    thing's corner. So some stay open: where the wall slants away from there (up to 0.57 m, beside the gunner's room's seats), where it
+    touches the thing's side at one end (0.44 m between the crew room's front bunks and the cockpit's wall, as the hull is at the bunks'
+    corner) and past a corner (0.17 to 0.81 m, the widest beside the cockpit's second row of seats). No jump of the searches ended in
+    one ("Verified");
   * beside the walkway's steps on the hull's side, across the ledge under the stairs, and in front of the main engine's bed, from the
     machines' floor to the ceiling;
   * over the left well no farther out than the walkway's steps, 3.5 m from the middle: at both ends of the raised floor the hull is 1.3 m
@@ -361,6 +366,10 @@ What differs from the approved design, and why:
   the stairs' head (0.8 m farther back) and for the opening to the balcony: the table to the left, the lockers beside the opening,
   the consoles and the chair back, the front bunks forward onto the higher floor. The way between chair and table was 0.92 m, too
   narrow in a ship that leans, and is 1.3.
+* **What has the hull behind it stands at it.** In the design a gap showed behind the crew room's bunks, up to 1.35 m wide, behind its lockers
+  and behind the galleries' lockers and crates. The front bunks stand 0.15 m farther out than there, the rear ones 0.85, the crates
+  0.35, the galleries' third lockers 0.36 and the crew room's in the corner, and boards close off what the leaning hull leaves.
+* Of the design's two panels beside the hold's door the one on the ramp's side is gone.
 * The lamps of the crew room and over the walkway hang farther out, over the bunks, the stairs, the consoles and at the hull: over the way
   they would come down into the tallest heads.
 * One of the design's 23 lights is left out: the fit gave it nothing. So is the glow of the consoles' keys.
@@ -443,13 +452,15 @@ gets out by the ramp and where one may step down farther (`Site`), and give it t
 `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, 15 fps captures, the baseline 0e16e09d (release 0.2.1). The ship stands on the flat
 test floor (`BF_MAP=flat BF_TROOP_SHIP=60,0`) where no other place is given.
 
-The last thing to change were the walls' fittings: the panels, consoles and cabinets in the place of the guns and the ammunition, with two
-more walls for people, under the ledge's edge and behind the cockpit's consoles. After that these were made again and hold for the ship as
-it is now: all the unit tests, those made by hand too, the walk by all seven and Tex's in first person, and the shots from the fourteen
-places that have one of the new walls round them and close to those. (The wall behind the cockpit's consoles came last of all: the unit
-tests and Tex's two walks were made once more with it.) The rest is of the ship with the racks: its decks, stairs, doors, ceilings and ramp
-are the same, and in the game's ship nobody lost a place to stand (12,906 of them against 13,076 now, each within a
-quarter of a metre of one there; the new ones are where the racks were and beside the gunner's desk). The grenades, the deaths, the shots
+The last thing to change was what has the hull behind it: the bunks, the lockers and the crates stand at it now, closed off with boards, and
+the panel on the ramp's side of the hold's door is gone. After that these were made again and hold for the ship as it is now: all the unit
+tests, those made by hand too, the walk by Tex, and shots at the boards. There is more room to stand than before, 4,546 to 4,564 places where
+there were 4,349 to 4,369. The change before it were the walls' fittings: the panels, consoles and cabinets in the place of the guns and the
+ammunition, with two more walls for people, under the ledge's edge and behind the cockpit's consoles. After that these were made: the walk by
+all seven and Tex's in first person, and the shots from the fourteen places that have one of its walls round them and close to those. (The
+wall behind the cockpit's consoles came last of that: Tex's two walks were made once more with it.) The rest is of the ship with the racks:
+its decks, stairs, doors, ceilings and ramp are the same, and nobody lost a place to stand by the fittings (12,906 of them against 13,076, each
+within a quarter of a metre of one there; the new ones are where the racks were and beside the gunner's desk). The grenades, the deaths, the shots
 at the other walls close by, and the level ship's jumps in the back room, the engine room and on the balcony came before two changes more,
 the walls for people at the walkway's ends and the tall console's turn to the room; what those two touch was made again then.
 
@@ -463,19 +474,19 @@ the walls for people at the walkway's ends and the tall console's turn to the ro
     each, and from 45 close behind and under its tail, 165 each, nothing of the rooms is seen but through those two.
   * What stops a ray is what is drawn there: 1,500 looks from each of the 24 places (the rooms bare: a prop's own collision is
     coarser than its picture).
-  * A body walks the whole way in and back. Wherever else it can get to on foot (a search, 4,349 to 4,369 places, made three
+  * A body walks the whole way in and back. Wherever else it can get to on foot (a search, 4,546 to 4,564 places, made three
     times) it falls no farther than off the open side of the steps beside the door (1.8 m), stands in no solid, gets under no
     steps and can go back.
   * The same with jumps at 7.8 m/s, as fast as a player runs ([ground-speed.md](../play/ground-speed.md)), from every ninth place, 15
-    and 60 steps a second: 4,455 places. Wherever a jump takes it, it must get back from on foot. (That one found the power plant:
+    and 60 steps a second: 4,659 places. Wherever a jump takes it, it must get back from on foot. (That one found the power plant:
     whoever came down on it from the balcony was held up there by walls he doesn't see. So it stands flat at the rear wall now, with
     walls up to the ceiling round it, and nobody comes down on it.) A body that comes down outside the ship is wrong unless it jumped
     out of the hold, over the ramp, and so is one that hasn't come to rest after 10 s. Out of the hold means from its doorway too,
     but from no farther back: on level ground a dash gets over the ramp from there (z 3.07), and a run where the ship leans 6 degrees
     with its nose down.
   * The same in a ship that leans 6 degrees with its nose, its tail, its left or its right side down, 30 and 60 steps a second
-    (`a_body_is_right_on_a_slope`): 4,300 to 4,534 places. From every place, at 2, 4 and 6 degrees, it is made by hand
-    (`a_body_is_right_after_every_jump_on_a_slope`): 4,376 to 4,551 places, none wrong. These two found the gaps now
+    (`a_body_is_right_on_a_slope`): 4,491 to 4,724 places. From every place, at 2, 4 and 6 degrees, it is made by hand
+    (`a_body_is_right_after_every_jump_on_a_slope`): 4,576 to 4,776 places, none wrong. These two found the gaps now
     closed off ("What it stops"): a run's jump pressed a body in behind the lockers, the front bunks or the last
     console, led it off the front edge of the ledge under the stairs again and again, where it never came to rest
     (`nobody_hangs_at_the_ledges_corner` has that one), or pressed it into a corner at the ends of the walkway's raised floor
@@ -483,7 +494,7 @@ the walls for people at the walkway's ends and the tall console's turn to the ro
     jumps up to that ledge some came in over its edge with the feet just under its floor and fell through it, out of the ship
     (`nobody_falls_under_the_ledge` makes 2,610 of them, level and leaning).
   * The same with jumps from every place, standing and at 2.4, 4.8 and 7.8 m/s, 15, 30 and 60 steps a second, and at a dash's 8.7,
-    30 and 60: 4,514 places in the game's ship, 6,873 in the made-up one, none wrong. These two and the one from
+    30 and 60: 4,716 places in the game's ship, 6,755 in the made-up one, none wrong. These two and the one from
     every place on a slope use all processors, 7 minutes one alone and 31 all three with builds beside them, so they are made by hand
     (`cargo test --lib -- --ignored --nocapture after_every_jump`), when the rooms or the way a body moves have changed.
   * Whoever comes at the ramp from the side, every 10 cm along it, gets on it (22 ways), is held beside it (54) or walks under it (18),
@@ -503,7 +514,7 @@ the walls for people at the walkway's ends and the tall console's turn to the ro
   * The lowest places over whoever walks there: 2.78 m in the crew room and on the balcony (z -3.9, over the higher deck beside its
     rib), 2.29 in the cockpit (z -10.4) and 2.85 over the walkway.
   * 2,880 Frags thrown from the 24 places at 33.4 m/s, the most there is (25.6 after a full hold and a runner's 7.8), go through
-    no wall, and wherever on its way one went off, its blast would be on a floor of the rooms under it (1,956 of them come close under
+    no wall, and wherever on its way one went off, its blast would be on a floor of the rooms under it (1,952 of them come close under
     a ceiling, 488 over a leaning wall; 103 fly out over the ramp).
   * Every level a prop's row names has it, its mesh and its collision; the first choices are four.
 * **The walk**, up the ramp, through the door and down its steps, by the left walkway to the gunner's room, into the right gallery and
@@ -556,7 +567,8 @@ the walls for people at the walkway's ends and the tall console's turn to the ro
   balcony's ceiling 11 cm behind the face of a rib. Those aren't gaps, but the arena's walk along a ray (arena.rs `ray_tri_where`),
   which leaves out a cell of its grid that the ray only clips. It is so on every map (#997). Made again with the new walls from the
   fourteen places that see one (the galleries, the gunner's room, the engine room, the balcony, the crew room's two ends and doorway and the
-  cockpit): of 1,008 shots 966 hit, and the only two past a face are the same.
+  cockpit): of 1,008 shots 966 hit, and the only two past a face are the same. And at the boards behind the bunks and the lockers, from eleven
+  places beside them, level and 0.25 up: of 528 shots 506 hit, none of them past a board.
 * **Grenades** (`BF_TEST_INV=Frag:9 BF_TEST_GRENADE_TYPE=Frag BF_TEST_THROW=1.0,0.4,3.5,0.4,6.0,0.4,8.5,0.4
   BF_TEST_SWEEP=1,10,45 BF_GRENADE_LOG=1`): from the same places 112 of 112 go off in the ship, or on the ground by the ramp,
   with their blast on the floor they are over. Every kind (`-- --test` for all of them: Frag, Molotov, Gas, Energy, Sonic, Light, Sentry)
@@ -611,8 +623,8 @@ the walls for people at the walkway's ends and the tall console's turn to the ro
   schedule more, `ShipsUpdate`: [editor.md](../editor.md), "Verified", "Ships".
 * **Times**, of the ship with the racks. Parking it takes 0.37 s, once, as the map starts (the middle one of eight runs on the flat floor,
   0.35 to 0.40; the first rooms' ship 0.20 beside them). Its own archive is read in 60 to 80 ms of that, its props' four beside it without
-  a wait. It was 31,279 triangles then and is 24,603 now (hull 3,826, ramp 116, hold 66, lining 62, rooms 5,628, glass 5, furniture 14,900),
-  its collision 18,574 and 4,656 for people alone, out of the same four archives. Frame times (sdm_e40, `BF_START=6 BF_TROOP_SHIP=-8,148,180 BF_TEST_SETTINGS=vsync=false
+  a wait. It was 31,279 triangles then and is 24,811 now (hull 3,826, ramp 116, hold 66, lining 62, rooms 5,970, glass 5, furniture 14,766),
+  its collision 19,214 and 4,560 for people alone, out of the same four archives. Frame times (sdm_e40, `BF_START=6 BF_TROOP_SHIP=-8,148,180 BF_TEST_SETTINGS=vsync=false
   BF_FRAME_TIME_LOG=1`, no capture, the middle frame of 22 s, twice each and in turn with the first rooms' build): 3.9 to 5.4 ms
   without the ship, 3.7 to 5.3 with it in front of him, 3.8 to 5.1 in the crew room, the left gallery, the back room, the engine room
   and on the balcony, 3.8 to 5.6 in the first rooms. Another program ran beside some of them, and two runs of the same differ by as

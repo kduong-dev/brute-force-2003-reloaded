@@ -14,7 +14,7 @@
 use bevy::math::{Vec2, Vec3};
 
 use super::engine_room;
-use super::rooms::{floor_at, over_jump, upper_ceiling, Room, Section, BOARD, BULKHEAD, COCKPIT_CONSOLES, COCKPIT_DECK, DOORWAY_CABINETS, GALLERY_CABINET, GUNNER_CABINETS, MAIN_DECK, NOSE, RAILINGS, UPPER_DECK};
+use super::rooms::{floor_at, over_jump, upper_ceiling, Room, Section, BOARD, BULKHEAD, BUNKS_BACK, COCKPIT_CONSOLES, COCKPIT_DECK, DOORWAY_CABINETS, GALLERY_CABINET, GUNNER_CABINETS, MAIN_DECK, NOSE, RAILINGS, UPPER_DECK};
 use super::Ship;
 use crate::ship_rooms::furniture::{Furniture, Kind, Prop, Stock};
 use crate::ship_rooms::kinds::{
@@ -81,6 +81,9 @@ fn fence(skin: &Stretches, room: Room, at: Vec2) -> (f32, f32) {
 /// Where the crew room's table stands (x, z).
 const TABLE_AT: Vec2 = Vec2::new(-1.0, 4.1);
 
+/// How far (m) the middle of the bunks' foot is in front of what closes them off behind (`BUNKS_BACK`), at their size here.
+const BUNKS_OUT: f32 = 0.435;
+
 /// How far (m) a flat piece is in front of the board it is on.
 const HAIR: f32 = 0.004;
 
@@ -119,12 +122,13 @@ pub fn props() -> Vec<Prop<Room>> {
     let mut r = Rows(vec![]);
     let (deck, up) = (MAIN_DECK, UPPER_DECK);
     // the galleries: lockers with a cabinet of the console wall between them, a crate with a panel on the wall over it, stores before the well
+    // (what has a wall behind it stands at that: the two in front as far as their tops let them, `LOCKERS_BACK`)
     for s in [-1.0, 1.0] {
-        for z in [-12.55, -11.35, -8.6] {
-            r.put(LOCKERS, Room::Main, (s * 3.95, deck, z), 0.0, 1.0);
+        for (x, z) in [(3.95, -12.55), (3.95, -11.35), (4.31, -8.6)] {
+            r.put(LOCKERS, Room::Main, (s * x, deck, z), 0.0, 1.0);
         }
         r.along(cabinet(s, WITH_SLATS), Room::Main, s, &GALLERY_CABINET, (CABINETS_END - DESKS_END, WITH_SLATS));
-        r.put(CRATE, Room::Main, (s * 3.75, deck, -6.35), 0.0, 0.95);
+        r.put(CRATE, Room::Main, (s * 4.1, deck, -6.35), 0.0, 0.95);
         r.put(if s < 0.0 { WALL_PANEL } else { OPEN_PANEL }.held(), Room::Main, (s * 4.84, deck + 1.95, -6.35), -90.0 * s, 1.0);
         r.put(if s < 0.0 { BARREL } else { FUEL_CAN }, Room::Main, (s * 4.1, deck, -4.9), 90.0, 1.0);
     }
@@ -143,9 +147,8 @@ pub fn props() -> Vec<Prop<Room>> {
         r.put(CONSOLE, Room::Main, (s * 2.45, deck, -17.8), 90.0 - 75.0 * s, 0.8);
         r.against(Room::Main, s, GUNNER_CABINETS, (NOSE, 1.0), deck);
     }
-    // the wall with the door: a panel each side of it
+    // the wall with the door: a panel on its inner side (#1043 is to make it the ramp's switch)
     r.put(WALL_PANEL, Room::Main, (1.36, deck + 1.2, 2.98), 0.0, 0.8);
-    r.put(WALL_PANEL, Room::Hold, (-1.3, deck + 1.2, 2.71), 180.0, 0.8);
     // the engine room: the power plant against its rear wall, half as wide as in the game and flatter, on its left the tall console with
     // its screen to the room (a little smaller, to be no deeper than the others) and on its right two power cells, all of them in a row.
     // Farther out nothing may stand there: 0.8 to 0.9 m are left between their fronts and the balcony's edge for whoever jumps over its
@@ -188,18 +191,20 @@ pub fn props() -> Vec<Prop<Room>> {
         r.along(consoles(-DESKS_END, DESKS_END), Room::Upper, s, &COCKPIT_CONSOLES, (2.0 * DESKS_END, CABINET));
         r.against(Room::Upper, s, DOORWAY_CABINETS, (BULKHEAD, -1.0), front);
     }
-    // the crew room: bunks to port, one in its higher front part, on the right of the doorway a cabinet, stations to starboard with a panel on
-    // the wall behind them, the map table, lockers beside the opening to the balcony, the railings round the stairs' opening
+    // the crew room: bunks to port at the hull (`BUNKS_BACK`), one in its higher front part, on the right of the doorway a cabinet, stations to
+    // starboard with a panel on the wall behind them, the map table, lockers in the corner beside the opening to the balcony
+    // (`CREW_LOCKERS_BACK`), the railings round the stairs' opening
     r.against(Room::Upper, 1.0, DOORWAY_CABINETS, (BULKHEAD, 1.0), front);
     r.put(WALL_PANEL.held(), Room::Upper, (2.95, up + 1.6, engine_room::FRONT - 0.04), 180.0, 0.8);
-    r.put(BUNKS, Room::Upper, (-2.12, front, -5.2), 180.0, 0.93);
-    r.put(BUNKS, Room::Upper, (-2.12, up, 0.6), 180.0, 0.93);
+    for at in BUNKS_BACK {
+        r.put(BUNKS, Room::Upper, (BUNKS_OUT - at.front, at.foot, (at.z.0 + at.z.1) / 2.0), 180.0, 0.93);
+    }
     for z in [3.3, 4.5, 5.7] {
         r.put(CONSOLE, Room::Upper, (2.35, up, z), 0.0, 0.92);
     }
     r.put(CHAIR, Room::Upper, (1.15, up, 4.5), 0.0, 1.0);
     r.put(TABLE, Room::Upper, (TABLE_AT.x, up, TABLE_AT.y), 90.0, 0.72);
-    r.put(LOCKERS, Room::Upper, (-2.85, up, 6.2), 0.0, 0.74);
+    r.put(LOCKERS, Room::Upper, (-3.34, up, 6.455), 0.0, 0.74);
     // (their stretch along the ship, or across it: what they are in the game, 4.38 m)
     let mut railing = |room: Room, at: (f32, f32, f32), turn: f32, long: f32| {
         r.put(RAILING, room, at, turn, 1.0);
@@ -223,15 +228,16 @@ pub fn props() -> Vec<Prop<Room>> {
 
 /// Where the lamps hang: the top of each (x, y, z), its size, its room. They come down 34 cm in the lower rooms and 25 in the upper ones,
 /// into the head of the tallest (2.74 m), so none hangs over a way but where the ceiling is high enough: those of the crew
-/// room's rear part hang over the bunks and the stairs, those over the walkway out at the hull, and those of its front part are let
-/// into the ceiling, over which the roof has room for them.
+/// room's rear part hang over the bunks, which stand farther out than the stairs' opening on the other side, and over that, those over the
+/// walkway out at the hull, and those of its front part are let into the ceiling, over which the roof has room for them.
 fn fixtures() -> Vec<(f32, f32, f32, f32, Room)> {
     let mut out = vec![];
     for s in [-1.0, 1.0] {
         out.extend([-11.6, -8.2, -6.2].map(|z| (s * 2.6, 8.68, z, 0.8, Room::Main)));
         out.push((s * 0.9, 6.75, -16.2, 0.8, Room::Main));
         out.push((s * 0.55, 11.38, -8.3, 0.6, Room::Upper));
-        out.extend([(0.9, -5.2, 11.84), (1.9, -1.0, 11.08), (1.9, 1.2, 11.26), (2.3, 4.6, 11.57)].map(|(x, z, y)| (s * x, y, z, 0.6, Room::Upper)));
+        let beside = if s < 0.0 { 2.65 } else { 1.9 };
+        out.extend([(0.9, -5.2, 11.84), (beside, -1.0, 11.08), (beside, 1.2, 11.26), (2.3, 4.6, 11.57)].map(|(x, z, y)| (s * x, y, z, 0.6, Room::Upper)));
         out.push((s * 2.2, 8.18, 7.4, 0.8, Room::Main));
         out.push((s * 2.0, 11.83, 7.8, 0.8, Room::Main));
     }

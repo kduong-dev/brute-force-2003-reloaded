@@ -10,7 +10,7 @@
 
 use bevy::math::{Vec2, Vec3};
 
-use super::rooms::{look, over_jump, walls_of, Finish, Paint, Room, Rooms, Section, BETWEEN, LOWER_DECK, REAR_OPENING, REAR_WALL, RIB, UPPER_DECK};
+use super::rooms::{look, over_jump, walls_of, Finish, Paint, Room, Rooms, Section, BETWEEN, LOWER_DECK, REAR_OPENING, REAR_WALL, RIB, UPPER_DECK, UPRIGHT};
 use crate::ship_rooms::clip::Cell;
 use crate::ship_rooms::skin::{Skin, Stretches};
 use crate::ship_rooms::walls::{Loft, Look, Station, CELL_SLACK};
@@ -69,9 +69,9 @@ const PAINT: f32 = 0.08;
 /// the floor, by 1.5 m at the height of a chest, and nobody gets out there (`hold_in`): they stand in that space, the desk's front where
 /// people are held and the cabinet's in line with the rib's foot, so that the way past them is as wide as without them. (`super::props` has
 /// the pieces.)
-pub(super) const SIDE_CONSOLE: Section = Section { z: (6.98, 7.93), front: 3.28, desk: 0.18, foot: DECK, high: 1.91 };
+pub(super) const SIDE_CONSOLE: Section = Section { z: (6.98, 7.93), front: 3.28, desk: 0.18, foot: DECK, high: 1.91, ..UPRIGHT };
 /// See `SIDE_CONSOLE`.
-pub(super) const SIDE_CABINET: Section = Section { z: (8.28, 9.33), front: 2.93, desk: 0.0, foot: DECK, high: 1.91 };
+pub(super) const SIDE_CABINET: Section = Section { z: (8.28, 9.33), front: 2.93, foot: DECK, high: 1.91, ..UPRIGHT };
 /// The consoles on the balcony, one on each side of the opening from the crew room: from where to where (x) each reaches. They are let into
 /// the wall there.
 pub(super) const BALCONY_CONSOLES: (f32, f32) = (2.11, 3.29);
