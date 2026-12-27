@@ -4175,7 +4175,7 @@ called from:
   bolt's sweeps through `Shot::past_ride`).
 * play.rs `read_input`: the gunner's controls (`read`) while its seat holds the rest (play_script.rs `blocks_input`); `scope_levels`: no
   scope in the cab's seat (`scopes`); `follow_camera`: the follow camera is the gunner's picture (`chase_view`, the ride's chase, is the
-  driver's alone).
+  driver's alone; in the third person the gunner's too while a banner or the score board holds its orders, `own_view`).
 * play_camera.rs `wanted_pivot`: the cab passenger's view pivots over the roof (`pivot`).
 * play_vehicle_camera.rs `place_view`: under a gunner's view the ride's chase goes on unseen, isn't the listener and is kept for no
   hand-back.
@@ -4190,7 +4190,7 @@ called from:
   shot's `past_ride`).
 * play_hud.rs: a gunner's crosshair is shown (`chase_view`: hidden only under the ride's chase); play_dof.rs and play_stealth.rs: the
   depth of field and the stealth fade are its follow camera's (`chase_view`); play_reticle.rs: the reticle's ray passes the hummer
-  (`gunner`, `ride_past`). The item box stays off aboard, as #561 left it (play_itembox.rs).
+  (`own_view`, `ride_past`). The item box stays off aboard, as #561 left it (play_itembox.rs).
 
 #### Test hooks
 
@@ -5810,8 +5810,10 @@ Nothing of it: it has no first-person camera ([first-person.md](first-person.md)
   on, and under the window's upper rail (`RAIL`). Out there it sees on round to 170 degrees behind it on that side, as far as it can fire. It
   leans out as in the third person: when it raises its gun.
 * **The bed's riders** have their eyes on their necks too, as their upper bodies turn all the way round with the aim, and hold their guns up
-  in the view all the time, as on foot (`armed`). They have no limits but the aim's own. Seen so, the upper body is where they look at once
-  (play_vehicle_seated.rs `ease_aim`), as the arms on foot are; in the third person it still turns there over a few frames.
+  all the time (`armed`). How much of a gun is then in the picture is its clip's doing, as no arms are moved into it in a seat: Hawk's all the
+  way round; of Flint's rifle and of Brutus's gun, held lower, the end of the barrel, and looking down over the cab next to nothing or nothing.
+  They have no limits but the aim's own. Seen so, the upper body is where they look at once (play_vehicle_seated.rs `ease_aim`), as the arms on
+  foot are; in the third person it still turns there over a few frames.
 * **The body** is drawn as the seat has it, its head and neck cut out as on foot (`headless`): looking down one sees one's lap, and one's hands
   on the wheel or the sticks. No arms are moved into the picture. Its shadow keeps its head.
 * **The windows** are clear to whoever looks out of them so (play_interior.rs `look_out`): an unlit glass that hides a twelfth of what is behind
@@ -5837,6 +5839,11 @@ Nothing of it: it has no first-person camera ([first-person.md](first-person.md)
   from round it. A new body in its place faces as its start point has it: in squad deathmatch's next round, after a restarted mission, on
   another map. The ride is gone by then, or, in a new round on a map with choppers and no hummer, ends in the round's first frame because the
   body is another.
+* **While the player's orders are blocked** (play_script.rs `blocks_orders`: under a squad deathmatch's round-end banner and the score board) the
+  view stays where it was, as on foot, from every seat, and nothing turns it or fires. The driver's and the pilot's look isn't read and doesn't
+  go back to the front meanwhile; the riders who shoot keep the view of their aim, turning with the hummer, and its crosshair
+  (play_vehicle_gunners.rs `own_view`, `Player::fp_seat`). A front passenger who was leaning out sits back in, as whenever it lets go of its aim,
+  and its view with it, within the seat's limits. In the third person those riders have the ride's chase view then, as #679 left it.
 * **Suspended**, as on foot, while a cutscene's camera is the view, the test tools' free camera is on, or he is dead: a death in the seat goes to
   the follow camera on the body, as in the third person. The view is there again after them. A wreck, and a chopper shot down in the air, put
   him out on foot, and the view with him. The map editor's edit mode ends the ride, as it takes the squad out of the world: the vehicle has its
@@ -5851,6 +5858,8 @@ Nothing of it: it has no first-person camera ([first-person.md](first-person.md)
   round, after the frame's drive, in the chase's place; play.rs `follow_camera` that of one who shoots, before the drive, and `place_view`
   carries it on with the vehicle, so that both see the interior where it is drawn.
 * `play_first_person.rs`: `begin_seat` (whether the view is a seat's), `step_out`, `hides_body` and `headless::apply` (the head).
+  `play_vehicle_gunners.rs`: `gunners_seat` (one who shoots from where it sits, whatever holds its orders), which the view asks, `gunner` (one who
+  may now), which its controls and its trigger ask, and `own_view` (whether the picture is its own).
   `play_vehicle_seated.rs`: `eyes` and `neck` (the body's own).
 * One system is new, `play_interior.rs` `look_out` (the windows), last in `CockpitUpdate`, which nothing else runs in: no other's order moves.
 
@@ -5884,8 +5893,21 @@ At 15 frames a second in captures (`BF_CAPTURE`), on sdm_e10 but where another m
 * **A hill** (a hard landing and a slope of 12.7 degrees, `BF_CAMERA_LOG`): a nod of the hummer's by 5.2 degrees moves the view by 1.5, a lean of
   9.5 by 3.6, and the slope is the view's within half a second. The two other horizons on the same drive are in `todo/pilot-hud/in-game/`.
 * **Shots** (`--test`, three Shrike soldiers put down with `BF_TEST_NPC`, `BF_TEST_AIM_HOSTILE`): Hawk and Flint in the bed, Brutus out of the front
-  window: the lock and the hits are where the crosshair is, through the scope too. The gun is in the picture all the way round (a sweep of 360
-  degrees), and no part of the body or of its pack before the eyes.
+  window: the lock and the hits are where the crosshair is, through the scope too.
+* **The guns in the bed**, the aim taken all the way round (`BF_TEST_SWEEP=3.0,6.0,120`), level and 30 degrees up and down
+  (`BF_TEST_PAUSE=look:-130@2.8`, `look:130@2.8`), by Hawk and Flint in the test squad (`--test`) and Brutus in a match's (`BF_MATCH=5,3,0,0,1`; the
+  test squad has him in front): Hawk's is in the picture throughout. Flint's rifle and Brutus's gun have the end of the barrel at its lower edge,
+  Flint's at the least a twentieth of the height; 30 degrees down over the cab a few pixels are left of hers, and nothing of his from 6 to 38
+  degrees left of the front. Nothing of the body is before the eyes but the hand and the arm on the gun, and nothing of its pack.
+* **Orders blocked**, from every seat, looking to the side: `BF_START=10 BF_TEST_MOVE_OBJECT=fv_hummer_0,0,20.2,-23,99.6 BF_MATCH=5,3,0,0,1
+  BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_0` with `BF_TEST_COMMAND=2.0:brutus:0.1` (the bed's left seat), `hawk` (its right one) or `tex` and
+  `BF_TEST_SWEEP=2.8,3.3,-70` (the front one). Under the round-end banner (`BF_MATCH_ROUND=4`) and the score board (`BF_TEST_SCORE=4.0,1.5`) the three
+  look on where they aimed, 90 degrees to the left or the right and 35 to the right, from the same place but for their breath, with the
+  crosshair, and go on from there after the board. Before the fix the view went to the hummer's front, the crosshair went, and Brutus had himself
+  across two thirds of the picture. The driver's and the pilot's look (`BF_TEST_RSTICK=3.2,1,0,0.5`) stays 61 degrees to the right under both, and
+  goes back to the front after the board. A mouse pushed under the board isn't read, as on foot (`BF_TEST_PAUSE="look:60@3.4;look:200@4.5"`: the
+  hook gives its push in the first frame after it). A campaign's scene begun from the bed (`BF_MAP=e10
+  BF_TEST_MOVE_OBJECT=fv_hummer_0,0,104,92,0 BF_SCRIPT=e10_start_short,6 BF_TEST_COMMAND=4.0:hawk:0.1`) is the same to the pixel as before it.
 * **Out again** (`BF_TEST_VEHICLE_LEAVE`): from the wheel, the sticks and the bed, and out of a wreck (`BF_TEST_VEHICLE_DAMAGE=3.0,500,10`): on foot in the
   next frame, looking the same way to the hundredth of a degree, the gun in its place from the first frame the body is drawn in. Shot down in
   the air: falling, on foot, in the next frame. Dead in the seat or of the fall: the follow camera on the body. Thrown out of the front
@@ -5916,7 +5938,8 @@ At 15 frames a second in captures (`BF_CAPTURE`), on sdm_e10 but where another m
   frames 601 to 2,000: hovering in sdm_e10's chopper 6.5 ms in the third person against 7.3, and 6.9 from the pilot's seat; at the wheel on mp8
   7.7 against 7.4, and 7.7 from the driver's seat; single runs were between 4.2 and 15 ms.
 * **Unit tests**: the eyes' place in their seat's room, the look's limits and its way back, the horizon's share of a slope and a lean, a bump felt
-  and a turn followed at once, a gunner's aim going round with the vehicle, a look that goes on with the body that had it and no other's.
+  and a turn followed at once, a gunner's aim going round with the vehicle and its view staying on it while its orders are blocked, a look that
+  goes on with the body that had it and no other's.
 
 #### Guessed, not done, found
 

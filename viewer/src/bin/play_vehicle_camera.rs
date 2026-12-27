@@ -642,7 +642,7 @@ fn blended(from: (Vec3, Quat), to: (Vec3, Quat), t: f32) -> (Vec3, Quat) {
 
 /// The ride's view, after the take-over and the drive: the chase (see the module notes), the guard, the blend in; written to the
 /// camera unless a cutscene's camera, the test tools' free camera or the editor's flight is the picture, or the player aims from a
-/// passenger's seat with its own view (#679, play_vehicle_gunners.rs `gunner`: then the sound is heard from its body, and no view of
+/// passenger's seat with its own view (#679, play_vehicle_gunners.rs `own_view`: then the sound is heard from its body, and no view of
 /// the ride's is kept for a hand-back). On the frame the ride is
 /// left (`Session::ending`) nothing is written (the camera is what the frame has made of it, or the last frame's), and a ride left
 /// with the body set down beside the hummer starts the hand-back (`BACK`).
@@ -661,10 +661,10 @@ pub(super) fn place_view(mut ctl: ResMut<VehicleControl>, time: Res<Time>, playe
     let Some(s) = ctl.session.as_mut() else { return };
     let now = player.sim_time;
     // (nor while the player aims and fires from a passenger's seat, #679: its own follow camera is the picture, play.rs `follow_camera`,
-    // and it hears from its body; the chase is kept going under it for a hand-back to the wheel: play_vehicle_gunners.rs `gunner`)
+    // and it hears from its body; the chase is kept going under it for a hand-back to the wheel: play_vehicle_gunners.rs `own_view`)
     // (nor in the frame it is put out of a seat it was seen from, thrown out of an overturned hummer: that is seen from there still, #1002)
     let put_out = view.in_seat().is_some() && !super::vehicle_riders::aboard(&player);
-    let gunner = super::vehicle_gunners::gunner(&player) || put_out;
+    let gunner = super::vehicle_gunners::own_view(&player) || put_out;
     let other = cutscenes.camera_shown(now) || tools.freecam.is_some() || editor.flying();
     let shown = !(other || gunner);
     let log = std::env::var("BF_CAMERA_LOG").is_ok();

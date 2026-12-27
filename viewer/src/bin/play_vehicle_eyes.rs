@@ -13,9 +13,12 @@
 //!  - **Two kinds of seat.** The driver and the pilot (and a rider who rides hidden) only look round: `Eyes`, placed by
 //!    play_vehicle_camera.rs `place_view` after the drive, where the chase's view would be, on the same controls: the right stick and the
 //!    mouse swing it within `Limits`, and it comes back to the front once they are let go, as the chase does. The riders who shoot
-//!    (play_vehicle_gunners.rs `gunner`) aim with it: it is the follow camera at their eyes (play.rs `follow_camera`), as on foot, so the
+//!    (play_vehicle_gunners.rs `gunners_seat`) aim with it: it is the follow camera at their eyes (play.rs `follow_camera`), as on foot, so the
 //!    crosshair, the lock, the scope and the shots see it where it is, and their aim turns with the hummer (`seated`).
-//!  - **In the bed** the gun is held up in the view, as on foot (`armed`), and the upper body turns to where one looks (play_vehicle_seated.rs
+//!  - **While the player's orders are blocked** (play_script.rs `blocks_orders`: a squad deathmatch's round-end banner, the score board) every
+//!    seat's view stays where it was, as on foot: the look round isn't read and doesn't come back to the front (play_vehicle_camera.rs
+//!    `place_view`), and the riders who shoot keep the view of their aim, and its crosshair (play_vehicle_gunners.rs `own_view`).
+//!  - **In the bed** the gun is held up all the time (`armed`), and the upper body turns to where one looks (play_vehicle_seated.rs
 //!    `turn_hips`). The eyes are on its neck (play_vehicle_seated.rs `neck`), so they go round the hips with it.
 //!  - **The front passenger leaning out of its window** (play_vehicle_seated.rs `leant`) takes the eyes along on its neck too, out through the
 //!    window (`RAIL`), and back in. Only out there does it see far behind it (`limits`).
@@ -105,9 +108,10 @@ fn limits(seat: Seat, leant: f32) -> Option<Limits> {
     }
 }
 
-/// Whether the controlled character, seen from its eyes in `seat`, holds its gun up all the time (`Player::fp_ready`), as the view on foot has
-/// it in the picture: in the bed, where nothing is in its way. In the front seat a gun raised is a lean out of the window (#679), which is the
-/// player's to ask for, and the driver and the pilot have their hands full.
+/// Whether the controlled character, seen from its eyes in `seat`, holds its gun up all the time (`Player::fp_ready`): in the bed, where nothing
+/// is in its way. (No arms are moved into the picture there, as they are on foot, so a gun is in it as its own clip holds it: Hawk's all the way
+/// round, of Flint's rifle and Brutus's gun the end of the barrel or nothing.) In the front seat a gun raised is a lean out of the window
+/// (#679), which is the player's to ask for, and the driver and the pilot have their hands full.
 pub(super) fn armed(seat: Seat) -> bool {
     matches!(seat, Seat::BackLeft | Seat::BackRight)
 }
@@ -194,12 +198,13 @@ fn aimed(yaw: f32, heading: f32, was: f32, l: Option<Limits>) -> f32 {
 
 /// The view of `p`, the controlled character in a seat of ride `s`, as the frame's `follow_camera` finds the vehicle (where the last frame's
 /// drive left it): its eyes in the world, and the vehicle's heading. The aim of one that shoots from its seat has turned with the vehicle
-/// since `was`, that heading last frame (None on the view's first), and is held within the seat's limits. None for one in no seat.
+/// since `was`, that heading last frame (None on the view's first), and is held within the seat's limits, whether or not its orders are
+/// blocked (the module notes). None for one in no seat.
 pub(super) fn seated(s: &Session, p: &mut Player, was: Option<f32>) -> Option<(Vec3, f32)> {
     let seat = vehicle_riders::in_seat(p)?;
     let place = s.vehicle.place();
     let heading = heading_of(place).or(was).unwrap_or(p.cam_yaw);
-    let turn = if vehicle_gunners::gunner(p) {
+    let turn = if vehicle_gunners::gunners_seat(p) {
         p.cam_yaw = aimed(p.cam_yaw, heading, was.unwrap_or(heading), limits(seat, vehicle_seated::leant(p)));
         p.cam_yaw - heading
     } else {
@@ -211,7 +216,7 @@ pub(super) fn seated(s: &Session, p: &mut Player, was: Option<f32>) -> Option<(V
 /// Which way the controlled character `p` looks from its seat in ride `s`, whose vehicle's heading is `heading`: yaw (the player's, + to the
 /// left) and pitch (+ up), radians. It looks on that way when it gets out (play_first_person.rs `step_out`).
 pub(super) fn looking(s: &Session, p: &Player, heading: f32) -> Vec2 {
-    if vehicle_gunners::gunner(p) { Vec2::new(p.cam_yaw, p.cam_pitch) } else { Vec2::new(heading, 0.0) + s.chase.eyes.look }
+    if vehicle_gunners::gunners_seat(p) { Vec2::new(p.cam_yaw, p.cam_pitch) } else { Vec2::new(heading, 0.0) + s.chase.eyes.look }
 }
 
 /// Whether the player looks out of the windows of ride `s`'s vehicle with the eyes of his body in it (play_interior.rs `look_out`): from one of

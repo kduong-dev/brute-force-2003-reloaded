@@ -856,6 +856,12 @@ pub(super) fn shown(p: &Player) -> bool {
     drawn(p).is_some()
 }
 
+/// One sat in `seat`, its model drawn with its root at `root` (`shown`), for the unit tests of what a rider sees.
+#[cfg(test)]
+pub(super) fn drawn_at(seat: Seat, root: Mat4) -> Seated {
+    Seated { seat, kneels: false, root: Some(root), standing: None, lean: 0.0, busy: 0.0, hold: 0.0, round: 0.0, aim_yaw: None }
+}
+
 /// The points the AI sees rider `m` at (play_vehicle_ai.rs `watch`): where it is drawn seated, its posed pelvis bone (the hips) and its
 /// head bone (the head; the seat's own where the model has none), and its feet (a kneeler's floor, under its root; a sitter's the
 /// seat's, `fallback`); `fallback`, the seat's own points (`seat_points`), for one not drawn seated. The seat's head is 0.65 m over its
