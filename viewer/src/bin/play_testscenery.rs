@@ -174,6 +174,19 @@ impl Menu {
     pub(super) fn owes_pieces(&self) -> bool {
         !self.remakes.is_empty() || !self.pending.is_empty()
     }
+
+    /// Puts placement `p` in the queue, unless its piece's archive couldn't be loaded on this map (`failed`): it
+    /// would wait there for good, and with it the walls of all the pieces put down after it (`owes_pieces`,
+    /// #1042's review). The log and the screen say so then, the screen as when the load failed.
+    fn queue(&mut self, lists: &Lists, status: &mut UsePanel, p: Pending) {
+        let (archive, piece) = source(lists, p.entry);
+        if self.failed.contains(archive) {
+            println!("test tools: scenery h_{:08x} not put down: its archive {archive} couldn't be loaded", piece.kind);
+            status.message = Some((format!("No scenery from {archive}"), super::testtools::MESSAGE_TIME));
+        } else {
+            self.pending.push(p);
+        }
+    }
 }
 
 /// The menu's text, shown by play_testtools.rs's panel.
@@ -411,12 +424,14 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
                 None => continue,
             };
             match (at, spot) {
-                (Some((xz, yaw, up)), _) => menu.pending.push(Pending { entry, at: Where::At(xz, up), yaw, id: None, light: LightUse::Level, wall: true }),
+                (Some((xz, yaw, up)), _) =>
+                    menu.queue(&lists, &mut status, Pending { entry, at: Where::At(xz, up), yaw, id: None, light: LightUse::Level, wall: true }),
                 (None, Some(s)) => {
                     if p.is_some() {
                         menu.pick = entry;
                     }
-                    menu.pending.push(Pending { entry, at: Where::Spot(s), yaw: menu.yaw, id: None, light: LightUse::Level, wall: true });
+                    let yaw = menu.yaw;
+                    menu.queue(&lists, &mut status, Pending { entry, at: Where::Spot(s), yaw, id: None, light: LightUse::Level, wall: true });
                 }
                 (None, None) => status.message = Some(("Nothing under the crosshair".into(), super::testtools::MESSAGE_TIME)),
             }
@@ -468,7 +483,10 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
         }
         if keys.just_pressed(KeyCode::Enter) || tools.click {
             match spot {
-                Some(s) => menu.pending.push(Pending { entry: menu.pick, at: Where::Spot(s), yaw: menu.yaw, id: None, light: LightUse::Level, wall: true }),
+                Some(s) => {
+                    let (entry, yaw) = (menu.pick, menu.yaw);
+                    menu.queue(&lists, &mut status, Pending { entry, at: Where::Spot(s), yaw, id: None, light: LightUse::Level, wall: true });
+                }
                 None => status.message = Some(("Nothing under the crosshair".into(), super::testtools::MESSAGE_TIME)),
             }
         }
@@ -770,4 +788,26 @@ fn panel_text(lists: &Lists, menu: &Menu, tools: &Tools, placed: &Query<&PlacedS
         s += &format!("placed on this map: {}{}", list.join(", "), if counts.len() > 4 { ", ..." } else { "" });
     }
     s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Placements of the first piece of each of two levels, asked for with the first's archive one that couldn't be
+    /// loaded: only the second's is waited for, and the first is said to be missing. (With both queued the pieces
+    /// put down later never got their walls, #1042's review.)
+    #[test]
+    fn a_piece_that_cannot_be_loaded_is_not_waited_for() {
+        let piece = |kind: u32| Piece { kind, archetype: kind, placed: 1, parts: 1, size: 2.0, solid: true, common: false, light_usage: 0 };
+        let level = |zone: &str, kind: u32| LevelPieces { zone: zone.into(), title: zone.into(), pieces: vec![piece(kind)] };
+        let lists = Lists { levels: vec![level("e06", 1), level("m01_a", 2)], entries: vec![(0, 0), (1, 0)], scan: None, scanned: true };
+        let (mut menu, mut status) = (Menu::default(), UsePanel::default());
+        menu.failed.insert("e06".into());
+        let place = |entry: usize| Pending { entry, at: Where::At(Vec2::ZERO, 0.0), yaw: 0.0, id: None, light: LightUse::Level, wall: true };
+        menu.queue(&lists, &mut status, place(0));
+        assert!(!menu.owes_pieces() && status.message.take().is_some_and(|m| m.0 == "No scenery from e06"));
+        menu.queue(&lists, &mut status, place(1));
+        assert!(menu.owes_pieces() && menu.pending.len() == 1 && menu.pending[0].entry == 1 && status.message.is_none());
+    }
 }

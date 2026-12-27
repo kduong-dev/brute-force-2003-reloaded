@@ -25,13 +25,15 @@
 //!    measures and picks a thing by what is drawn under its root, which a wall 5 m high round a rail 1 m
 //!    high would spoil, so a click passes them.
 //!  - **Nobody of the squad starts shut in one** (`let_out`): F5 starts where the pointer is, and with it still
-//!    on the piece that was just put down that is between the piece and a wall that goes all round it.
+//!    on the piece that was just put down that is between the piece and a wall that goes all round it. They are
+//!    put beside it, where nothing else solid stands between: not behind the building the piece leans on.
 //!
 //! Test hooks: BF_EDITOR_EDIT's `wall[,<on|off>]` (play_editor_select.rs: the selected piece's, the other way
 //! or that one). BF_TOOLS_LOG says how many were put in and how long it took, and whom one was found to shut
 //! in and where they were put.
 
 use std::collections::HashSet;
+use std::hash::{Hash, Hasher};
 
 use bevy::app::MainScheduleOrder;
 use bevy::asset::RenderAssetUsages;
@@ -61,12 +63,13 @@ const IN_FRONT: f32 = 16.0;
 /// the diagonal of a flat side, or a joint of a rounded one, isn't drawn. Reloaded's own (cos 20 degrees).
 const FLAT: f32 = 0.94;
 
-/// A placed piece's own invisible wall, on its root: its archetype, its triangles in the piece's frame with
-/// their material (one copy for all the pieces of a type), and whether the piece has collision of its own,
-/// which goes into the arena first and gives the wall its number.
+/// A placed piece's own invisible wall, on its root: its triangles in the piece's frame with their material (one
+/// copy for all the pieces of a type), a hash of them, by which they are drawn once for all that have them
+/// (`Looks`: an archetype's name is only its level's), and whether the piece has collision of its own, which
+/// goes into the arena first and gives the wall its number.
 #[derive(Component, Clone)]
 pub(super) struct OwnWall {
-    archetype: u32,
+    shape: u64,
     tris: Arc<Vec<([Vec3; 3], u8)>>,
     solid: bool,
 }
@@ -86,7 +89,14 @@ impl OwnWall {
     /// collision of its own.
     pub(super) fn of(game: &Game, archetype: u32, solid: bool) -> Option<OwnWall> {
         let tris = game.collision(game.archetype_blocker(archetype)?);
-        (!tris.is_empty()).then(|| OwnWall { archetype, tris: Arc::new(tris), solid })
+        (!tris.is_empty()).then(|| OwnWall::new(tris, solid))
+    }
+
+    /// The wall of triangles `tris`, with their hash.
+    fn new(tris: Vec<([Vec3; 3], u8)>, solid: bool) -> OwnWall {
+        let mut shape = std::hash::DefaultHasher::new();
+        tris.iter().flat_map(|t| t.0).flat_map(|v| v.to_array()).for_each(|x| x.to_bits().hash(&mut shape));
+        OwnWall { shape: shape.finish(), tris: Arc::new(tris), solid }
     }
 
     /// How many triangles it has, for the logs.
@@ -180,6 +190,9 @@ fn put_in(mut commands: Commands, menu: Res<super::testscenery::Menu>, placement
         breakable: scenery.index_of(root),
         off: placements.get(id.0).and_then(|p| p.thing.own_wall()) == Some(false),
     }).collect();
+    if walls.is_empty() {
+        return;
+    }
     let began = std::time::Instant::now();
     let objects = world::Arena::place_piece_walls(&walls, GROUND);
     let took = began.elapsed().as_secs_f32() * 1000.0;
@@ -195,7 +208,7 @@ fn put_in(mut commands: Commands, menu: Res<super::testscenery::Menu>, placement
             scenery.walled(b, (!w.off).then(|| wall.bounds()));
         }
     }
-    if std::env::var("BF_TOOLS_LOG").is_ok() && !walls.is_empty() {
+    if std::env::var("BF_TOOLS_LOG").is_ok() {
         println!("t {:.2}: piece walls: {} put into the arena in {took:.1} ms ({} switched off, {} of pieces with no collision, {} triangles); arena {} triangles",
                  player.sim_time, walls.len(), walls.iter().filter(|w| w.off).count(), walls.iter().filter(|w| w.object.is_none()).count(),
                  walls.iter().map(|w| w.tris.len()).sum::<usize>(), world::arena().map_or(0, |a| a.stats().0));
@@ -236,11 +249,11 @@ struct WallView {
     look: Look,
 }
 
-/// What the walls are drawn with: each archetype's panels and outline, made the first time one is shown, and
-/// the panels' and the outlines' materials, faint and for the selected piece.
+/// What the walls are drawn with: each shape's panels and outline (`OwnWall::shape`), made the first time one is
+/// shown, and the panels' and the outlines' materials, faint and for the selected piece.
 #[derive(Resource, Default)]
 struct Looks {
-    shapes: HashMap<u32, (Handle<Mesh>, Handle<Mesh>)>,
+    shapes: HashMap<u64, (Handle<Mesh>, Handle<Mesh>)>,
     glass: Option<[Handle<StandardMaterial>; 2]>,
     line: Option<[Handle<StandardMaterial>; 2]>,
 }
@@ -273,7 +286,7 @@ fn show(mut commands: Commands, tools: Res<Tools>, selection: Res<Selection>, mu
     }
     for (root, wall, place, off, id) in walls.iter().filter(|w| !shown.contains(&w.0)) {
         let look = look(off, id.0);
-        let (panels, outline) = looks.shapes.entry(wall.archetype).or_insert_with(|| {
+        let (panels, outline) = looks.shapes.entry(wall.shape).or_insert_with(|| {
             let faces = faces(&wall.tris);
             (meshes.add(panel_mesh(&faces)), meshes.add(line_mesh(&edges(&faces))))
         }).clone();
@@ -379,8 +392,10 @@ mod tests {
         assert!(faces(&flat).is_empty() && edges(&faces(&flat)).is_empty());
         let mesh = panel_mesh(&once);
         assert_eq!((mesh.count_vertices(), line_mesh(&found).count_vertices()), (36, 24));
-        let wall = OwnWall { archetype: 1, tris: Arc::new(boxed(size)), solid: false };
+        let wall = OwnWall::new(boxed(size), false);
         assert_eq!((wall.bounds(), wall.triangles()), ((Vec3::ZERO, size), 24));
+        // (drawn once for all of its shape, and another's shape is its own)
+        assert!(wall.shape == OwnWall::new(boxed(size), true).shape && wall.shape != OwnWall::new(boxed(size * 1.01), false).shape);
     }
 
     /// The switch's words, and the button: lit while the wall is on, the same name with nothing to switch, each

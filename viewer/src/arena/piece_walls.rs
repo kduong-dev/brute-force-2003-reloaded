@@ -26,6 +26,13 @@ use bevy::math::IVec2;
 
 use super::*;
 
+/// How many walls that stand round one another somebody is put out of at once (`Arena::out_of_piece_wall`): more
+/// than have a reason to. Reloaded's own.
+const WALLS_LEFT: usize = 8;
+/// How many of the places outside a wall are tried for one that is free, the nearest first
+/// (`Arena::past_piece_wall`): for a body 0.4 m round they cover 640 square metres. Reloaded's own.
+const PLACES_TRIED: usize = 4000;
+
 /// The wall of a piece that has been put down (`Arena::place_piece_walls`).
 pub struct PieceWall<'a> {
     /// its triangles in the piece's frame, with their material (`Game::archetype_blocker`'s surface,
@@ -99,8 +106,8 @@ impl Arena {
     }
 
     /// Someone standing at `at` (`radius` round, from `feet` to `head`, over a `step`) whom a placed piece's wall
-    /// shuts in on every side, put beside it: the nearest place outside it that is clear, its floor no further
-    /// above or below their feet than they are tall. None if no wall does, or there is no such place (a tower's
+    /// shuts in on every side, put beside it (`past_piece_wall`), and from there out of the next that does, where
+    /// pieces stand in one another (WALLS_LEFT). None if no wall does, or there is no place beside it (a tower's
     /// top is walled in so that whoever is up there keeps to it). Reloaded's own, for what no level has: the piece
     /// was put down over them, or the map editor's play starts where the pointer is on a piece, between it and
     /// the wall that goes all round it (`outside`). Each wall is asked alone: a pen made of four rails is the map
@@ -109,28 +116,91 @@ impl Arena {
         if self.piece_walls.is_empty() {
             return None;
         }
-        let at = self.push_out(at, radius, feet, head, step, who.body());
-        let clear = |p: Vec2| {
+        let mut here = (self.push_out(at, radius, feet, head, step, who.body()), feet);
+        let mut out = None;
+        for _ in 0..WALLS_LEFT {
+            let next = self.piece_walls.iter().find_map(|&body| self.past_piece_wall(body, here.0, radius, here.1, head - feet, step, who));
+            let Some((at, floor)) = next else { break };
+            here = (at, floor);
+            out = Some(Moved { at, floor: Some(floor) });
+        }
+        out
+    }
+
+    /// Where somebody at `at` (`radius` round, `tall` over their `feet`) is put whom the wall of body `body` shuts
+    /// in (`outside`), and the height of the floor there: the nearest place beside it that they could be standing
+    /// at but for the wall. So the straight way there, at the heights their body has, meets nothing that is solid
+    /// for them but that wall and its piece's own collision: not a building's side, a rock's, a hand-placed wall or
+    /// another piece's, which are all to hold them still, nor a hillside. The place itself is in no solid
+    /// (`inside_span`) and clear of the walls round it, its floor no further above or below their feet than they
+    /// are tall. None if the wall doesn't shut them in, or of the places tried (PLACES_TRIED) none is so.
+    #[allow(clippy::too_many_arguments)]
+    fn past_piece_wall(&self, body: u32, at: Vec2, radius: f32, feet: f32, tall: f32, step: f32, who: Mover) -> Option<(Vec2, f32)> {
+        let (head, mid) = (feet + tall, feet + tall * 0.5);
+        let section = |t: &Tri| WallSection::of(t, feet + step, head, feet, mid);
+        let walls: Vec<WallSection> = self.faces_of(body).iter().filter(|t| t.n.y < FLOOR_NORMAL).filter_map(section).collect();
+        let mut places = outside(&walls, at, radius)?;
+        places.truncate(PLACES_TRIED);
+        let own = self.body_object(body);
+        let (lo, hi) = places.iter().fold((at, at), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+        let mut others: Vec<InWay> = vec![];
+        self.each_wall(lo, hi, radius, None, who, |t| if own.is_none() || t.object != own {
+            others.extend(section(t).and_then(|w| InWay::of(w, at, radius)));
+        });
+        places.into_iter().find_map(|p| {
+            if others.iter().any(|w| w.stops(at, p)) {
+                return None;
+            }
             let floor = self.floor_below(p.x, p.y, head, who.body())?.0;
-            let fits = (floor - feet).abs() <= head - feet && self.clear(p, radius, floor, floor + head - feet, step, who);
-            fits.then_some(Moved { at: p, floor: Some(floor) })
-        };
-        self.piece_walls.iter().find_map(|&body| {
-            let walls: Vec<WallSection> = self.faces_of(body).iter().filter(|t| t.n.y < FLOOR_NORMAL)
-                .filter_map(|t| WallSection::of(t, feet + step, head, feet, (feet + head) * 0.5)).collect();
-            outside(&walls, at, radius)?.into_iter().find_map(clear)
+            // (a slope that isn't steep enough to be a wall, a hill's, is met by the line from chest to chest)
+            let way = Vec3::new(p.x - at.x, floor - feet, p.y - at.y);
+            let through = |t: &Tri| who.body().meets(t) && (own.is_none() || t.object != own);
+            let free = (floor - feet).abs() <= tall && self.inside_span(p, floor + step, floor + tall).is_none()
+                && self.clear(p, radius, floor, floor + tall, step, who)
+                && self.ray_tri_where(Vec3::new(at.x, mid, at.y), way.normalize_or_zero(), way.length(), through).is_none();
+            free.then_some((p, floor))
         })
     }
 }
 
+/// A wall that may stand between somebody and the places beside a piece (`Arena::past_piece_wall`).
+struct InWay {
+    wall: WallSection,
+    /// how near (m) they may come to it: as near as `Arena::clear` lets a body stand to a wall, or as they are
+    near: f32,
+    /// what it takes up seen from above, `near` round it
+    lo: Vec2,
+    hi: Vec2,
+}
+
+impl InWay {
+    /// Wall `w` for somebody of `radius` at `at`; None for one they stand in (a slab at the height of their
+    /// chest): it is round them whichever way they go.
+    fn of(w: WallSection, at: Vec2, radius: f32) -> Option<InWay> {
+        let near = (radius - CLIMB_SLACK).min(at.distance(w.closest(at).0) * 0.99);
+        let (lo, hi) = bounds(&w.corners[..w.count]);
+        (near > 1e-3).then(|| InWay { wall: w, near, lo: lo - near, hi: hi + near })
+    }
+
+    /// Whether it is in the way of somebody who goes straight from `at` to `to`, whichever side it faces.
+    fn stops(&self, at: Vec2, to: Vec2) -> bool {
+        let far = at.max(to).cmplt(self.lo).any() || at.min(to).cmpgt(self.hi).any();
+        !far && self.wall.meets(at, (to - at).normalize_or_zero(), self.near).is_some_and(|s| s <= at.distance(to))
+    }
+}
+
+/// The least and greatest corner of `c`.
+fn bounds(c: &[Vec2]) -> (Vec2, Vec2) {
+    c.iter().fold((Vec2::MAX, Vec2::MIN), |(lo, hi), p| (lo.min(*p), hi.max(*p)))
+}
+
 /// The places outside the wall of sections `walls`, the nearest to `at` first, if it shuts in a body of `radius`
-/// at `at` (`Arena::out_of_piece_wall`): on a lattice of a radius' step over the wall and what's round it, those
+/// at `at` (`Arena::past_piece_wall`): on a lattice of a radius' step over the wall and what's round it, those
 /// that can be walked to from its corner, step by step, none of them nearer to the wall than three quarters of a
 /// radius. A step can't cross the wall (it would have to be one and a half radii long), and a way through one
 /// two and a half wide is always found. `at` is outside if one of them is within one and a half radii of it and it
 /// is no nearer to the wall than they are.
 fn outside(walls: &[WallSection], at: Vec2, radius: f32) -> Option<Vec<Vec2>> {
-    let bounds = |c: &[Vec2]| c.iter().fold((Vec2::MAX, Vec2::MIN), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
     let boxes: Vec<(Vec2, Vec2)> = walls.iter().map(|w| bounds(&w.corners[..w.count])).collect();
     let (lo, hi) = boxes.iter().fold((Vec2::MAX, Vec2::MIN), |(lo, hi), b| (lo.min(b.0), hi.max(b.1)));
     if walls.is_empty() || at.cmplt(lo).any() || at.cmpgt(hi).any() {
@@ -405,6 +475,8 @@ mod tests {
     /// round, from beside or in one of its sides, or down off a base a metre high. Not one who is outside it or
     /// can walk out of it, nor one who stands on a top with the ground far below, is shut in by four pieces
     /// together, or by a wall that's switched off or no piece's. Where the piece has been moved to, it is there.
+    /// Nobody is put past anything else solid, into it, or into another piece's wall (#1042's review: a wall
+    /// 0.2 m from the ring had the one behind it put on its far side), and one in two walls comes out of both.
     #[test]
     fn whoever_a_wall_shuts_in_is_put_beside_it() {
         let place = |x: f32| Mat4::from_translation(Vec3::X * x);
@@ -437,6 +509,38 @@ mod tests {
         let sides: Vec<_> = closed.chunks(4).map(|side| wall(side, place(20.0), None, None)).collect();
         assert_eq!(sides.len(), 5);
         assert_eq!(out(&Arena::flat(0.0).with_piece_walls(&sides).0, 20.0, 0.0, 0.0), None);
+        // (beside a building's side, a rock or a hand-placed wall: on the near side of each, not in it)
+        let block = |x: (f32, f32), z: (f32, f32)| boxed(Vec3::new(x.0, 0.0, z.0), Vec3::new(x.1, 4.0, z.1));
+        let building = |a: Arena, x: (f32, f32), z: (f32, f32)| a.with_piece(&block(x, z), Mat4::IDENTITY).0;
+        for a in [building(Arena::flat(0.0), (23.0, 23.2), (-6.0, 6.0)), building(Arena::flat(0.0), (23.0, 30.0), (-6.0, 6.0)),
+                  Arena::flat(0.0).with_blocker(&block((23.0, 23.2), (-6.0, 6.0)), Mat4::IDENTITY, 7, None)] {
+            let m = out(&with(a, &closed), 22.7, 0.0, 0.0).expect("there is room beside it");
+            assert!(m.at.x <= 22.65 && m.at.y.abs() >= 1.55 && m.at.distance(Vec2::new(22.7, 0.0)) < 1.9, "{:?}", m.at);
+        }
+        // (with every side built up but the one 8 m off: there, unless that is under a hill's slope or in a wall too)
+        let long = ring(Vec2::new(8.0, 1.25), 0.0);
+        let shut = |a: Arena| [((11.5, 11.7), (-1.6, 1.6)), ((11.5, 32.0), (1.4, 1.6)), ((11.5, 32.0), (-1.6, -1.4))].into_iter()
+            .fold(a, |a, (x, z)| building(a, x, z));
+        let m = out(&with(shut(Arena::flat(0.0)), &long), 21.0, 0.0, 0.0).expect("its far end is open");
+        assert!(m.at.x > 28.29 && m.at.x < 29.2 && m.at.y.abs() < 1.0, "{:?}", m.at);
+        let c = |x: f32, y: f32, z: f32| Vec3::new(x, y, z);
+        let (a0, b0, c0, a1, b1, c1) = (c(23.0, 0.0, -1.3), c(33.0, 0.0, -1.3), c(33.0, 5.0, -1.3), c(23.0, 0.0, 1.3), c(33.0, 0.0, 1.3), c(33.0, 5.0, 1.3));
+        let hill: Vec<_> = [[a0, c0, b0], [a1, b1, c1], [a0, b0, b1], [a0, b1, a1], [b0, c0, c1], [b0, c1, b1], [a0, c1, c0], [a0, a1, c1]].map(|t| (t, 0)).into();
+        assert_eq!(out(&with(shut(Arena::flat(0.0)).with_piece(&hill, Mat4::IDENTITY).0, &long), 21.0, 0.0, 0.0), None);
+        assert_eq!(out(&with(shut(building(Arena::flat(0.0), (28.1, 28.2), (-1.6, 1.6))), &long), 21.0, 0.0, 0.0), None);
+        // (one wall in another, whichever was put in first; the outer one a tower's top, they stay on it)
+        let (small, round) = (ring(Vec2::splat(1.0), 0.0), ring(Vec2::splat(3.0), 0.0));
+        for (one, other) in [(&small, &round), (&round, &small)] {
+            let a = Arena::flat(0.0).with_piece_walls(&[wall(one, place(20.0), None, None), wall(other, place(20.0), None, None)]).0;
+            let m = out(&a, 20.0, 0.0, 0.0).expect("both leave room beside them");
+            assert!((m.at - Vec2::X * 20.0).abs().max_element() > 3.29 && m.at.distance(Vec2::X * 20.0) < 5.0, "{:?}", m.at);
+        }
+        let up = |tris: &[([Vec3; 3], u8)]| -> Vec<([Vec3; 3], u8)> { tris.iter().map(|(t, m)| (t.map(|v| v + Vec3::Y * 6.0), *m)).collect() };
+        let (small, round) = (up(&small), up(&round));
+        let (a, own) = Arena::flat(0.0).with_piece(&boxed(c(-2.9, 0.0, -2.9), c(2.9, 6.0, 2.9)), place(20.0));
+        let a = a.with_piece_walls(&[wall(&round, place(20.0), Some(own), None), wall(&small, place(20.0), None, None)]).0;
+        let m = out(&a, 20.0, 0.0, 6.0).expect("out of the small one");
+        assert!(m.floor == Some(6.0) && (1.29..2.71).contains(&(m.at - Vec2::X * 20.0).abs().max_element()), "{:?}", m.at);
     }
 
     /// The levels' own: every blocker of e06 and m01_a that names an object is the surface its object's

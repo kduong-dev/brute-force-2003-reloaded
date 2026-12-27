@@ -2613,7 +2613,10 @@ type"); how edit mode shows them, and the switch, are Reloaded's own.
   origin, where the rope hangs.
 * **What it holds, and what goes through**: as a hand-placed wall (the table above). Some have a top that a character
   can stand on (63 of the 160), which a hand-placed one hasn't. The plank ramp's sides reach 1.03 to 1.07 m over its
-  planks: they hold a runner, and a jump clears them, on e06's own ramp as on a placed one.
+  planks: they hold a runner, and a jump clears them, on e06's own ramp as on a placed one. The crosshair passes them
+  all. At a missile rack that differs from a level's own, whose wall counts as the rack for it (yellow over and beside
+  the missiles too, "That the 28 count as their object" in maps/blockers-and-hinters.md): a placed rack doesn't colour
+  it at all, on the model or beside it. It never has: the tint goes by the level's own objects.
 * **It belongs to the piece**: it moves, turns, is copied, pasted, duplicated, sunk into the ground, deleted and
   brought back with it, and goes when the piece breaks, as in the levels. Nothing is put down on top of one (a crate
   put at a rail stands on the floor there), and a click passes it: it's the piece that is selected.
@@ -2629,10 +2632,14 @@ type"); how edit mode shows them, and the switch, are Reloaded's own.
   there, which does no harm.
 * **Nobody of the squad starts shut in one** (`let_out`, `Arena::out_of_piece_wall`): F5 starts where the pointer is,
   and with it still on the piece that was just put down that is between the piece and a wall that goes all round it.
-  Whoever a piece's wall shuts in on every side is put beside it, the nearest way, as play starts and as a piece is
-  put down over them in play. Not where the ground beside it is further above or below their feet than they are tall
-  (a tower's top is walled in so that whoever is up there stays), nor in a pen made of several pieces. An NPC stays
-  where the map has them: a cage's wall is to hold its prisoner.
+  Whoever a piece's wall shuts in on every side is put beside it, the nearest way, as play starts (those the squad's
+  roster adds too) and as a piece is put down over them in play; where pieces stand in one another, out of each in
+  turn. They are put only where they could be standing but for that wall: the straight way there, at the height of
+  their body, meets nothing else that is solid for them, no building's side, rock, hand-placed wall or other piece's
+  wall, and the place itself is in no solid. So a piece that leans on a building has them on its near side. Not where
+  the ground beside it is further above or below their feet than they are tall (a tower's top is walled in so that
+  whoever is up there stays), nor in a pen made of several pieces. An NPC stays where the map has them: a cage's wall
+  is to hold its prisoner.
 * **How they go in**: a map's all at once, once its last piece is down, since the arena is copied each time (#1011):
   495 in 44 to 66 ms on a map of 3,551 things. A piece placed by hand is one copy for its collision and one for its
   wall. A switch copies nothing.
@@ -6294,16 +6301,33 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     the ones that are off and on no other.
   * **Who starts at a piece** (the 160 types on a flat floor, F5 with the pointer at the foot and at the top of each
     from 8 sides: 2,560 starts, in the arena alone): shut in 352 before (by the pieces' own collision), 675 with the
-    walls, 314 with those a wall shuts in let out, 7.6 m away at most. What is left are roofs one drops from into the
-    wall, high tops, and the pieces' own collision. In the game: at a missile rack Hawk starts beside it ("hawk was shut
-    in a piece's own wall ..."), and a chimney h_0cef2167 put down over Brutus in play (`BF_TEST_SCENERY_PLACE`) puts him
-    beside it; the NPC with a rack put over him stays.
-  * **Doors**: a gate h_0792d16a's wall leaves both its openings free, both ways, and the two door types' sills are
-    stepped over (in the arena; the scenery tool leaves pieces with doors out).
+    walls, 314 with those a wall shuts in let out, 7.6 m away at most. Of what is left the pieces' own collision held 218
+    before too. 28 are on tops with no ground near enough beside them, 42 in a pocket that the wall closes only together
+    with the piece's own collision (13 of them at one type, m03's h_e538bbb1, half of it under the test's floor), and 26 have a
+    way out with a bend in it, or a drop from a roof (the survey walks 16 straight ones). In the game: at a missile rack
+    Hawk starts beside it ("hawk was shut in a piece's own wall ..."), and a chimney h_0cef2167 put down over Brutus in
+    play (`BF_TEST_SCENERY_PLACE`) puts him beside it; the NPC with a rack put over him stays.
+  * **Something solid beside the piece** (the review: one let out could be put past it, or in it): the same 2,560
+    starts with a hand-placed wall 0.2 m from the piece's box, along its +x side and then along its +z side: 914 to let
+    out on the near side, all 914 are, and none is put past the wall. In the game (`--edit`, `BF_TEST_MAP_FILE` with five
+    missile racks, one alone and four with something 0.2 m from the +x end of their wall, F5 by `BF_TEST_EDIT`,
+    `BF_TEST_POINTER=0.5,0.5,0.5` and `BF_TEST_PLAY` with the camera over that end): Hawk, shut in at (2.50, 0.13) from the
+    rack's origin, is put at (3.29, 0.33) with nothing there; beside the Kingman silo h_ebace085 and beside a hand-placed
+    wall at (2.49, 1.93), at the rack's side; before a rock h_e96ea986 at (3.29, -1.27), where it curves away; before a
+    chimney h_0cef2167, which has a wall of its own, at (3.29, 1.53). He walks off from each.
+  * **Whom the roster adds** at F5 (`--test BF_MAP=tutorial`, whose squad is Tex alone; a rack by `BF_TEST_PLACE`, two members
+    by `BF_TEST_SQUAD_SLOT` in edit mode): the one whose place in the formation is in the rack is put beside it, at
+    (65.64, 72.36) from (65.65, 73.95).
+  * **Doors**: 12 of the 160 types have parts that move in the levels, and no wall of theirs closes a doorway
+    ([maps/blockers-and-hinters.md](maps/blockers-and-hinters.md) says what each does). A gate h_0792d16a's leaves both
+    its openings free, both ways, and the two sliding doors' sills are stepped over (in the arena; the scenery tool
+    leaves pieces with sliding doors out). The walls of m05's and e06's doors h_f3e957e1, the Shrike doors h_0fb9cdec and
+    m05_y's hatch h_0d8aa8f7, which the tool puts down shut, were cut at a body's heights over floors from 1.4 m
+    under the piece's origin to 4 m over it: nothing across the opening on any.
   * **The levels are as they were** (`tools/capture_diff.py frames`, before against now, 120 frames, 0 differ in each): sdm_e34
     (`BF_TEST_GOTO=6,60,6,90`), e06 (`51.5,166,51.5,150`), e34 (`-68.7,53,-35,46`), m01_a (`107.6,-49.6,104.2,-53.0,116`),
-    the tutorial and mp4. `BF_SCHEDULE_DUMP=1`, sorted: `PieceWallsUpdate` and `PieceWallsShow` added, the other 784 lines
-    the same.
+    the tutorial and mp4; after the review sdm_e34 and e06 again, against main's build of 0e16e09d.
+    `BF_SCHEDULE_DUMP=1`, sorted: `PieceWallsUpdate` and `PieceWallsShow` added, the other 784 lines the same.
   * **Time** (live, the two builds side by side, `BF_FRAME_TIME_LOG=1 BF_TEST_SETTINGS=vsync=false`, medians of the main thread and
     of the whole frame, with other programs on the machine). A map of 3,677 things, 3,551 of which this build knows, 495 with
     a wall: loaded in 79.3 s before and 78.8 s now; in edit mode 6.77 and 7.73 ms before, 6.78 and 7.74 now; with
@@ -6315,7 +6339,10 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     `a_breakable_pieces_wall_goes_when_it_breaks`, `whoever_a_wall_shuts_in_is_put_beside_it`,
     `the_games_rails_ramp_and_bridge_hold_and_stay_open` and `a_pieces_wall_is_the_levels_own` (the last two on the game's data);
     play_editor_piece_walls.rs's two; play_editor.rs `a_piece_has_its_own_wall_switched_on_and_off`; play_editor_maps.rs
-    `a_piece_whose_wall_is_off_round_trips`. `cargo test --locked --lib --bin bf_play`: 332 passed, 2 ignored and
-    1,950 passed, 4 ignored; `cargo build --bins --locked`: no errors or warnings.
+    `a_piece_whose_wall_is_off_round_trips`; play_testscenery.rs `a_piece_that_cannot_be_loaded_is_not_waited_for` (a click for a
+    piece whose archive couldn't be loaded was waited for, and with it the walls of all pieces put down later).
+    `cargo test --locked --lib --bin bf_play`: 332 passed, 2 ignored and 1,951 passed, 4 ignored; `cargo build --bins
+    --locked`: no errors or warnings.
   * **Not tried**: a mouse and a keyboard by hand (the hooks press the same keys and buttons); a match with bots on such a
-    map; the pieces whose types this branch can't place yet (doors, most that break).
+    map; the pieces whose types this branch can't place yet (sliding doors, most that break); an archive that can't be loaded,
+    in the game.

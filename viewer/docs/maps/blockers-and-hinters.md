@@ -178,10 +178,26 @@
       it. So it is the type's, and the level only repeats it.
       * 128 of the types are static scenery (2046 placements): rails, decks, ramps, bridges, machines, ships, tanks,
         chimneys. 29 break (444 placements), and the blocker goes with them (`Tri::piece`).
-      * 3 have sliding doors (83 placements), and none of their blockers closes a doorway: the gate h_0792d16a's stands
-        round its three posts and leaves both openings free, h_e7fb17bb's and h_09f42ad8's are sills 0.2 m high, which
-        are stepped over.
+      * 3 have sliding doors (83 placements): the gate h_0792d16a's blocker stands round its three posts and leaves both
+        openings free, h_e7fb17bb's and h_09f42ad8's are sills 0.2 m high, which are stepped over.
+      * Nine more, seven static and two that break, have parts that an animation moves in the levels (52 placements; from
+        a survey of all the levels' animated objects). None of the 12 has a blocker that closes a doorway, cut at the
+        heights of a body, 0.5 to 1.9 m over the floor:
+        * h_f3e957e1, the doors of m05 and e06 (13): it begins 8.3 m up, over the opening.
+        * h_0fb9cdec, the Shrike doors of m09 and m14 (18): two halves, one round what stands on either side of the
+          gate, with 2.9 to 3.0 m free between them from front to back.
+        * h_0d8aa8f7, m05_y's hatch (3, two of them on m01_a and sdm_e10): two slabs 2.7 m high along its sides, 3.3 m
+          apart, which is the width of its doorway, and a metre out past its front and its back: their box, 4.0 by 5.2 m
+          round a piece of 3.5 by 3.3 m, is open at the front and the back.
+        * Not doors: h_f7ec638c (2, e01 and e23), a rig: round two of its blocks, along its walkway, and a cone at the
+          mast. h_166c721a (11: e16, e23, mp8), a derrick: a cone over its base, 2.9 to 11.6 m up. h_f906a8a6 (1, breaks),
+          e05's dish: along its three legs. h_0942805a (2: m07_c, sdm_m07), the dome: two sides at its -x end, 14 m apart.
+          h_0f478d1c (1), m08_b's dish: round the tower beside it and along its walkways. h_0849d1d8 (1, breaks), m09_b's
+          gun: both sides and one end of a strip at its foot, 2.9 by 15.6 m, 1.2 m high.
       * 63 have a top that a character can stand on.
       * So a piece the map editor puts down brings its type's wall ([editor.md](../editor.md), "The pieces' own walls";
         `Arena::place_piece_walls`), and it does there what a level's does: e06's own plank ramp (h_0e17700b at
         (51.51, 157.71)) and one placed on a made map (h_f635c165) hold the same walks and let the same ones through.
+        One thing is not as in a level: the crosshair at a missile rack. It passes a placed rack's wall as it does any
+        other, and isn't yellow on the rack itself either, since what colours it is the level's own list of objects
+        (`radar-contact`, play_reticle.rs), which has no placed ones.

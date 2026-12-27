@@ -950,12 +950,12 @@ pub(super) fn fresh_squad(leader: usize, spot: Option<(Vec3, f32)>, deathmatch: 
         None => (super::player_at_start(leader, spawns), super::squad_at_start(leader, deathmatch, spawns)),
     };
     p.sim_time = old.sim_time;
-    // (#1042: none of them shut in the wall a placed piece has round it)
-    super::editor_piece_walls::let_out(std::iter::once(&mut p).chain(&mut members.0));
     // (its slots as the roster has them: who's in them and their types, the leader's too)
     if let Some(r) = roster {
         super::testsquad::apply(r, &mut p, &mut members, deathmatch);
     }
+    // (#1042: none of them shut in the wall a placed piece has round it, whom the roster added among them)
+    super::editor_piece_walls::let_out(std::iter::once(&mut p).chain(&mut members.0));
     // (the guns the editor gave the slots, #629)
     if let Some(g) = guns {
         g.dress(&mut p, &mut members);
