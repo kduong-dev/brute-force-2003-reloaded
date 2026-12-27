@@ -42,10 +42,26 @@ fn boxes(all: &[((f32, f32, f32), (f32, f32, f32))]) -> Vec<[Vec3; 3]> {
     out.faces.iter().flat_map(|f| fan(&f.points).collect::<Vec<_>>()).collect()
 }
 
-/// A made-up wreck, laid as the game's lies: a body over the hold, a neck on the front hull's roof, an arm at its right and an engine
-/// pod, each about where the game's is (numbers of this test's own).
-fn made_up_wreck() -> Vec<Geoset> {
-    let wreck = boxes(&[((-3.6, -2.4, 0.0), (3.6, 1.0, 12.5)), ((-1.3, -0.05, -5.2), (1.3, 1.1, 1.2)), ((3.2, -1.0, -4.0), (6.0, 0.0, -0.6)), ((2.0, -1.0, 13.0), (5.0, 2.0, 22.0))]);
+/// The pieces of the made-up wreck, by what the ship's builder calls them: a body over the hold, a neck on the front hull's roof, an engine
+/// pod, a side pod and the winglet beside that, a box each about where the game's is (numbers of this test's own).
+const MADE_UP: [(&str, ((f32, f32, f32), (f32, f32, f32))); 5] = [("body", ((-3.6, -2.4, 0.0), (3.6, 1.0, 12.5))), ("neck", ((-1.3, -0.05, -5.2), (1.3, 1.1, 1.2))), ("engine pod", ((2.0, -1.0, 13.0), (5.0, 2.0, 22.0))),
+    ("side pod", ((6.4, -0.8, -7.0), (10.0, 1.6, 1.0))), ("winglet", ((10.4, 0.9, -6.8), (12.8, 1.3, 0.5)))];
+
+/// The made-up wreck's arm: as much of one as the wreck has, with its corners just where `arm` looks for the game's.
+fn made_up_arm() -> Vec<[Vec3; 3]> {
+    let [bend, end] = [arm::BEND, arm::END].map(|(x, round)| round.map(|(y, z)| Vec3::new(x, y, z)));
+    let [r1, r2, r9] = arm::ROOT.map(Vec3::from);
+    let along = [0, 1, 2, 5, 6, 7, 8].map(|i| [bend[i], bend[(i + 1) % 9], end[(i + 1) % 9], end[i]]);
+    let strips = along.into_iter().chain([[r1, r2, bend[1], bend[0]], [r1, bend[0], bend[8], r9]]);
+    strips.flat_map(|[a, b, c, d]| [[a, b, c], [a, c, d]]).chain([[r9, bend[8], bend[7]]]).collect()
+}
+
+/// A made-up wreck, laid as the game's lies, but for its piece called `without`.
+fn made_up_wreck(without: &str) -> Vec<Geoset> {
+    let mut wreck = boxes(&MADE_UP.iter().filter(|p| p.0 != without).map(|p| p.1).collect::<Vec<_>>());
+    if without != "arm" {
+        wreck.extend(made_up_arm());
+    }
     vec![geoset(hull::PLATES, &wreck.iter().map(|t| t.map(hull::laid_down)).collect::<Vec<_>>())]
 }
 
@@ -59,7 +75,7 @@ fn made_up_troop_ship() -> Vec<Geoset> {
 
 /// The ship out of the made-up meshes.
 fn made_up() -> Parked {
-    let ship = Ship::build(&made_up_wreck(), &made_up_troop_ship()).expect("a ship of boxes");
+    let ship = Ship::build(&made_up_wreck(""), &made_up_troop_ship()).expect("a ship of boxes");
     Parked { name: "made up", ship, down: on_level_ground(), furniture: Furniture::default() }
 }
 
@@ -222,13 +238,10 @@ fn the_ship_is_whole() {
         assert!(lo.x < -4.0 && hi.x > 4.0 && lo.z < -9.0 && hi.z > 7.0, "{name}: it stands from {lo:.1} to {hi:.1}");
         assert!((ramp::foot(down).y - GROUND).abs() < 0.05 && down < ramp::MOST - 0.05, "{name}: the ramp's foot at {:.2}", ramp::foot(down));
     }
-    let without = |part: usize| {
-        let mut wreck = made_up_wreck();
-        wreck[0].indices.drain(part * 36..(part + 1) * 36);
-        Ship::build(&wreck, &made_up_troop_ship()).err()
-    };
-    assert_eq!([0, 1, 2, 3].map(without), ["body", "neck", "arm", "engine pod"].map(|what| Some(format!("the wreck has no {what}"))));
-    assert_eq!(Ship::build(&made_up_wreck(), &[]).err().as_deref(), Some("the troop ship has no legs"));
+    for what in MADE_UP.map(|p| p.0).into_iter().chain(["arm"]) {
+        assert_eq!(Ship::build(&made_up_wreck(what), &made_up_troop_ship()).err(), Some(format!("the wreck has no {what}")));
+    }
+    assert_eq!(Ship::build(&made_up_wreck(""), &[]).err().as_deref(), Some("the troop ship has no legs"));
 }
 
 /// Nothing of the ship is open: from places in every room, whatever way one looks, the first thing met is a face of the rooms, a prop or a
@@ -715,4 +728,34 @@ fn the_rooms_faces_are_flat() {
         assert!(bent < 0.02, "a face is bent by {bent:.3} m: {:.2?}", f.points);
         assert!(n.dot(f.normal) > 0.99, "a face is wound the wrong way: {:.2?}", f.points);
     }
+}
+
+/// What the wreck has open between its pieces is closed on the game's ship, and its side pods' arms go all the way: whoever looks at one of
+/// those places from outside meets what is there first, on the left as on the right.
+#[test]
+fn the_gaps_are_closed() {
+    let Some((_, ship)) = read() else { return };
+    let hull: Vec<[Vec3; 3]> = ship.hull.iter().flat_map(|s| &s.tris).map(|t| t.map(|c| c.at)).collect();
+    // (from where, which way, and where what is met is on that way: between which heights, how far aside or how far back)
+    let (down, up, back, out) = (Vec3::NEG_Y, Vec3::Y, Vec3::Z, Vec3::X);
+    let all: [(&str, (f32, f32, f32), Vec3, (f32, f32)); 17] = [
+        ("the arm's front", (5.0, -0.3, -8.0), back, (-3.7, -3.3)), ("the arm's top at the neck", (3.3, 3.0, -2.6), down, (-0.6, -0.3)), ("the arm's rear at the neck", (3.4, 3.0, -0.44), down, (-1.25, -0.95)),
+        ("the winglet's joint", (10.2, 3.0, 0.3), down, (0.6, 1.5)), ("the winglet's joint", (10.2, 3.0, -0.2), down, (0.6, 1.5)), ("the winglet's joint", (10.2, 3.0, -0.6), down, (0.6, 1.5)),
+        ("the winglet's joint", (10.2, 3.0, -4.8), down, (0.6, 1.5)), ("the winglet's joint", (10.2, 3.0, -5.5), down, (0.6, 1.5)), ("the winglet's joint", (10.2, 3.0, -6.5), down, (0.6, 1.5)),
+        ("the beam between the engines", (0.88, 4.0, 13.5), down, (1.3, 1.5)), ("the one behind it", (0.68, 4.0, 18.65), down, (1.38, 1.58)), ("the engines' mount", (2.5, -0.4, 11.5), back, (12.36, 12.56)),
+        ("the armour over the slit in the body", (4.3, 3.0, 7.5), down, (-0.7, -0.4)), ("the collar on the side pod's front", (8.0, 3.0, -7.12), down, (1.48, 1.68)), ("its side", (6.0, 0.5, -7.12), out, (6.36, 6.56)),
+        ("the notch beside the hold", (2.8, -5.0, 0.3), up, (-2.3, -2.0)), ("the same farther out", (3.1, -5.0, 0.2), up, (-2.4, -2.1)),
+    ];
+    let mut wrong = vec![];
+    for (side, (what, from, way, (lo, hi))) in [1.0, -1.0].into_iter().flat_map(|side| all.map(|a| (side, a))) {
+        let mirror = Vec3::new(side, 1.0, 1.0);
+        let (from, way) = (Vec3::from(from) * mirror, way * mirror);
+        let far = hull.iter().filter_map(|t| meet(t, from, way)).map(|m| m.0).fold(f32::MAX, f32::min);
+        let met = (from + way * far) * mirror;
+        let on = met.dot((way * mirror).abs());
+        if !(lo..hi).contains(&on) {
+            wrong.push(format!("{what}, side {side}: from {from:.2} the first thing met is at {met:.2}, not between {lo:.2} and {hi:.2} on that way"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

@@ -27,7 +27,10 @@ use crate::ship_rooms::clip::Vertex;
 use crate::ship_rooms::walls::{Face, Stops};
 use crate::ship_rooms::{Sheet, HOLLOW_METAL, WINDOW_GLASS};
 
+mod arm;
+mod braces;
 pub mod cockpit;
+mod dress;
 pub mod front;
 pub mod hull;
 pub mod props;
