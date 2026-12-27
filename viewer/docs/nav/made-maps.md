@@ -19,13 +19,23 @@ hangs on how long a thread takes. A change made in edit mode is in the routes fr
 graph again while playing. A level of the game's never gets one: its own points are its graph, walked as before.
 Nothing is kept on disk. With something put down more than 16 km from the map's middle (MOST_FAR) there is none either, and
 the log says where it is: the field keeps a number for every tile of the rectangle round them all, a gigabyte for two pieces
-500 km apart. No map file can have one there, its places being within 10 km; a hook or the editor could.
+500 km apart. No map file can have one there, its places being within 10 km; a hook or the editor could. Once it's taken away
+again there is one from the next F5 (`Arena::squares` leaves out what was taken out of the map, whose triangles stay in the
+arena's index).
 
 **From where** (`seeds`): every character in the world, and the pickups, turrets, breakables and vehicles on the
 map. The ground joined to one of them gets points; a roof, a mountain top or the ground inside a rock that nobody
 can walk to gets none. One on a top of its own, joined to less than 4 m2 (TOP: a turret's, a crate's, the crate's a pickup lies
 on), counts for the ground beside it, and the top gets no point: nothing would lead to it, and whoever gets up there is found by
 the ground beside it.
+
+Where all that ground is small, under a quarter (SMALL) of the largest there is on the map, **the largest gets points too**, with
+nobody on it yet. Play starts where the editor's crosshair is: a player alone on top of Deep Relay's tower had a graph of 9
+points up there, and an enemy put down on the 12 ha round it had none to walk by. On Heartwood the saved camera looks at the
+wall over a gate, and he starts on the gate's top, a rim no floor is found on: a graph of no points. It isn't the rule for every
+map, as the largest ground may be one nobody gets to: the land Broken Spire's canyon is cut into has 1.6 times the canyon's,
+and with it the graph took 1.3 s to make, not 0.9. The log says when it was added, and names the places of those who stand on no
+floor (`BF_ROUTE_LOG`); a graph with no point in it at all says so without the hook.
 
 ### The scan and the joins
 
@@ -69,9 +79,9 @@ Heartwood's building 0.2 to 0.3 m).
 * **The exact test.** A link that passes near a wall, an edge or a step is asked of the arenas' patch's test of its own
   links (`made_link`: play_nav.rs `walkable`, the ground under the line and a body moved along it by the movement's own
   sweep), both ways, and left out where it is refused. One over open, even ground alone (EASY: all eight columns round
-  each of its columns are floors within 0.45 m) isn't asked: over all ten large maps the exact test, asked of every one
-  of the 506,582 links kept, refuses none.
-* What no route from a seed can reach is left off.
+  each of its columns are floors within 0.45 m) isn't asked: over the ten large maps and Cold Drift the exact test, asked of
+  every one of the 660,356 links kept, refuses none.
+* What no route from a seed can reach is left off (with the largest ground added, what its largest linked part can't).
 
 ### Who walks it, and how
 
@@ -80,7 +90,18 @@ carry the no-skip bit mp4's grid has, so the walk's look-ahead skip may pass one
 
 * **The own point** (`OwnPoint::on_made`) is the point of the floor under the feet, each frame, where the game's rule
   takes the nearest in 3D: on a map with a point every 4 m that is as often behind a wall or a floor up. Off the field
-  (against a wall, on a crate, on a shore) it is the nearest floor's within 1.5 m that the character's ray reaches.
+  (against a wall, on a crate, on a shore, on a bank too steep for the graph) it is one near by that the character's body can
+  walk to, tested as a link is ([own-point.md](own-point.md)), or none.
+* **Nobody is given a point they can't walk to**, as a route starts there and the way out of a hold puts one on it. Who has none
+  of their own (on a rock's top, on a ledge nobody was on as the graph was made) walks straight, as on a map without a graph,
+  until they are on its ground (`routes::graph_for`). So does one whose goal is on a part of the graph with no link to theirs
+  (`Graph::joined`, `routes::toward`): the follow, the attack's approach and the pursuit go straight at the character, and
+  no search is made. A leader who goes down a drop is followed to its edge, where they stand as they do without a graph; where
+  a way leads round, a ramp, they take it.
+* **Whoever is up on a hill too steep for the graph is gone straight at** (`routes::toward`, `direct`). The movement climbs floors
+  of up to 65 degrees and the graph has those of up to 45, so one on such a hill has a point at its foot, on any side of it.
+  A follower or an enemy within 40 m (LAST_LEG) whose own body gets straight to him goes so, looked at every half a second; one
+  behind a wall or farther off takes the graph to his point first. On the way there the feelers leave the hill's side alone (below).
 * **The straight ends** (`Graph::plan`): the way from the last point to a place that isn't a point, and from the
   character to the route's first entry, is taken straight only where the field goes on over it; else by the own
   point first.
@@ -108,13 +129,15 @@ carry the no-skip bit mp4's grid has, so the walk's look-ahead skip may pass one
   that ran wide of it can stand at a kerb whose low end the link goes over. So its route is planned again after half a second at
   one spot, and on a made map the plan's drop of the own point asks the body's own sweep as well as the ground. If
   that doesn't get it on either, it is put on after 2.5 s as a bot is.
-* **The feelers** ([steering.md](steering.md); play_avoid.rs `ground_shown`, `meets`) leave to the route what the ground
-  already shows. While the way to the walk's target goes straight on over the ground, a hit with no floor under it (a wall, a
-  rock, a bank) isn't met: that way was found past it with a body's room, and on a trail 2 to 3 m wide each such hit turned
-  the walker square to its way, on Shrike Landing over the trail's other edge. Nor is it for one that stands off the ground,
-  against a wall or a step down a bank: its way is back onto it. A hit over ground the field takes for free, a vehicle's, is
-  met as ever. And a placed piece's face that is level enough to walk on (its normal's y over 0.7) is ground to them as the
-  terrain's is: in the game any object is a block, and here the ramps, the stairs and the floors are placed pieces.
+* **The feelers** ([steering.md](steering.md); play_avoid.rs `ground_shown`, `meets`) leave to the route what the ground already
+  shows. While the way to the walk's target goes straight on over the ground, a hit with no floor under it (a wall, a rock, a
+  bank) isn't met: that way was found past it with a body's room, and on a trail 2 to 3 m wide each such hit turned the walker
+  square to its way, on Shrike Landing over the trail's other edge. Nor is it on a straight way off the graph that the body has
+  been tried on, up a steep hill, where the hits turned a follower along the hill's foot, round and round it. Nor is it for one
+  that stands off the ground, against a wall or a step down a bank: its way is back onto it. A hit over ground the field takes
+  for free, a vehicle's, is met as ever. And a placed piece's face that is level enough to walk on (its normal's y over 0.7) is
+  ground to them as the terrain's is: in the game any object is a block, and here the ramps, the stairs and the floors are
+  placed pieces.
 * **No steer off the ground** (play_avoid.rs `keeps_ground`): the feelers' and the push's is taken only where the ground goes
   on that way for a metre. The AI steers straight away from whoever comes within 1.5 m of it, whatever lies there: the levels'
   points stand clear of the edges, a made map's routes go along them, and of two that ran side by side along a cliff's top one
@@ -133,8 +156,15 @@ carry the no-skip bit mp4's grid has, so the walk's look-ahead skip may pass one
 * **Down a steep ramp in a slow frame** (play.rs `bot_down`). A dash covers 0.57 m in a frame of 15 a second, and a ramp of 45
   degrees falls as much: more than a step, so the followers flew 2 to 3 m down such ramps (Deep Relay, Blackout), once over the
   shore at the foot into the lava. Their feet follow the move down in steps of 0.12 m, as the player's do.
+* **A Move To goes to its place** (`routes::move_out`), not to the point nearest it: to the place itself where that is on the
+  graph's ground. To one off it, on a steep hill, the member goes straight from where it stands, if its body gets there so and
+  it's within 40 m; else by the graph to the point from which its body does, of the nearest ones each way round the
+  place the one least out of its way (`off_graph`), and straight on from there. A straight walk that comes no nearer is given up as
+  without a graph (play_orders.rs). It is done, and the log says "reaches", only within 2.1 m of the place on its floor
+  (`routes::is_there`); short of it the log says "stops short of", and how far under it or over it he stands.
 * **The Move To cursor** takes a made map's points for its marker as it takes a level's
-  ([squad/squad-command-menu.md](../squad/squad-command-menu.md)); before, it had none there and took no order.
+  ([squad/squad-command-menu.md](../squad/squad-command-menu.md)); before, it had none there and took no order. So it can't be put
+  on ground too steep for the graph: it takes the nearest point beside it.
 * **Where there is no graph** everyone walks straight, as before: on the test map's flat floor with things put down in play
   (`--test`), for the second a map file's first graph takes, and with something too far off. Those of the rules above that go by
   the flat floor (`Arena::is_flat`) and not by the graph hold there too: the bots' climb, lift and grace for the feet, the crack,
@@ -145,8 +175,10 @@ carry the no-skip bit mp4's grid has, so the walk's look-ahead skip may pass one
 Made offline by the same code from each map's file of 27 December with every piece in it and every gate open, on this machine
 (an i5-13600KF, 20 threads, eight of them used). "Links" counts each way; "cut off" is ground joined to a seed's that no link
 leads to: Blackout's is the back of a rock 24 m up, Heartwood's two corners past a climb one column wide, both refused by the
-exact test. On each map both bases and the five points are linked, every pair both ways. In the game, 76 makings with other runs
-and builds beside them took 0.24 to 0.86 s on average by map, one of Shrike Landing's 1.26 s at the worst.
+exact test. On each map both bases and the five points are linked, every pair both ways. Hollow Vein's bases, points and things all
+stand in its tunnels, 1.8 ha of ground with 2,346 points; the land over them is the map's largest ground and has points too, a part
+of the graph by itself. In the game, 76 makings with other runs and builds beside them took 0.24 to 0.86 s on average by map, one
+of Shrike Landing's 1.26 s at the worst.
 
 | Map | Points | Links | Ground | Cut off | Made in |
 |---|---|---|---|---|---|
@@ -156,7 +188,7 @@ and builds beside them took 0.24 to 0.86 s on average by map, one of Shrike Land
 | Deep Relay | 11,441 | 70,444 | 12.5 ha | 43 m2 | 0.59 s |
 | Ember Isles | 5,039 | 29,062 | 5.3 ha | 6 m2 | 0.40 s |
 | Heartwood | 4,310 | 22,792 | 3.5 ha | 188 m2 | 0.49 s |
-| Hollow Vein | 2,346 | 11,796 | 1.8 ha | 40 m2 | 0.32 s |
+| Hollow Vein | 16,259 | 120,190 | 23.8 ha | 40 m2 | 0.28 s |
 | Long Array | 11,932 | 74,548 | 13.4 ha | 22 m2 | 0.48 s |
 | Shrike Landing | 17,427 | 101,358 | 17.7 ha | 25 m2 | 1.05 s |
 | Temple Bay | 9,720 | 59,220 | 10.3 ha | 7 m2 | 0.86 s |
@@ -182,8 +214,8 @@ till then), whose graphs are within 1.2 % of these.
 
 * **Linked** (`BF_ROUTE_SURVEY`, at F5): both bases and the five points, all 21 pairs both ways, on Temple Bay, Broken Spire,
   Long Array, Deep Relay, Shrike Landing, Blackout and Ember Isles. On Canopy 15 of 21 (base 2 behind a gate that is shut
-  here), on Hollow Vein 3 and Heartwood none (their floors are among the missing pieces); with every piece, offline, those
-  three are linked too (the table above). On Cold Drift, whose asteroids no way joins, each of the five that has anything on
+  here), on Hollow Vein 3 and Heartwood none (their floors are among the missing pieces), also with their largest ground added
+  (16,209 and 2,319 points here); with every piece, offline, those three are linked too (the table above). On Cold Drift, whose asteroids no way joins, each of the five that has anything on
   it got a graph of its own, 3,917 points in all, with no error; its Confed side stands on a ship this branch can't load
   (#1022).
 * **Walked** (`BF_TEST_ROUTE` from base 1 by A to E to base 2, 4 s at each, the squad following, 15 frames a second): the
@@ -200,7 +232,7 @@ till then), whose graphs are within 1.2 % of these.
   | Ember Isles | 753 m | 19 m | 21 m | 30 m (6 s) |
   | Blackout | 468 m | 25 m (4 s) | 31 m (4 s) | 47 m (15 s) |
   | Canopy, A to E | 428 m | 20 m | 21 m (1 s) | 22 m (3 s) |
-  | Shrike Landing, to B | 660 m | 33 m (24 s) | 21 m | 50 m (35 s) |
+  | Shrike Landing, to B | 660 m | 36 m (22 s) | 24 m (5 s) | 26 m (10 s) |
 
   The farthest each was behind, and the longest it was over 20 m behind. The leader runs at 7.8 m/s from place to place, the
   followers dash at 6.3 to 6.9 till their boost is on, so one who loses a few seconds at a hairpin or a door stays behind for
@@ -224,6 +256,20 @@ till then), whose graphs are within 1.2 % of these.
   over each (`17.8,-9.8,0.5` and `17.8,-9.8,-6.5`) put the marker on a point of each. Hawk, sent from the upper floor, went
   to the first by 3 points, to the second by 16, round by the ramp, and guarded there. On the building's floor, under its
   roof, it goes too.
+* **A Move To on the large maps**: seven sets of three on Blackout, Canopy and Deep Relay (F5 at 15 s, places 35 to 168 m off).
+  19 of 21 are done, 1.9 to 2.0 m from their place; the two others are one place, a roof 24.4 m over Canopy's ground, and they end
+  under it and say so. 0.2.1 said 7 of 21 were done, two of those under that roof.
+* **Hills too steep for the graph**, one a map, 5.5 to 6.9 m high, 10 m across on top, with sides of 47, 60 or 64 degrees. Three
+  members 21 to 35 m off, sent to the top and onto the sides: 18 of 18 get there, 1.9 to 2.0 m off (0.2.1: 12 of 18, the others
+  5.1 to 12.2 m short, all at 60 and 64 degrees). With a ridge before the hill that nobody can climb 12 of 12 go round it and up
+  (0.2.1, three tried: all stalled at the ridge, 19 to 22 m short). Three that follow a leader who stands on the top end 8.1 to 9.5 m
+  from him, 9.4 to 9.6 in 0.2.1; on tops 24 m across 8.9 to 9.4 m, where 0.2.1 left three of nine at 12 to 14 m. A hound and a
+  soldier set to fight stand and fire at 25 m as they did, and a Molotov Mutant comes up to 4 to 5 m from one on the top, where
+  0.2.1's stopped 26 to 28 m off.
+* **Nobody put where they couldn't walk to**: on Deep Relay, the player alone on the tower's top at F5 and then on the ground, moved
+  over it by `BF_TEST_WARP`, a hound and a soldier put down beside him came 150 m after him and stood 26 m off at the end. In
+  0.2.1 the soldier stuck 87 m off; the first build put both on the tower's top, from 90 m away. Three followers whose leader goes
+  off a ledge 4 m high stand at its edge, as in 0.2.1, and with a ramp behind them go down by it and end 9 m from him.
 * **Where there is no graph** (`--test BF_MAP=flat`, things put down by hooks, no map file): 0.2.1's exe against this one, the
   squad following a leader who runs 85 m over or past them, along one lane after another a metre apart. Two runs of one exe are
   the same to the millimetre.
@@ -250,7 +296,8 @@ till then), whose graphs are within 1.2 % of these.
     BF_GAIT_LOG=1 BF_MOVE_LOG=frame BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=600 bf_play --test
   ```
 * **Something too far off**: with a ramp put down 300 km off by the hook F5 made no graph and said so (the line on
-  [test-hooks.md](test-hooks.md)), and the squad went straight after its leader; with it 60 m off, 1,670 points.
+  [test-hooks.md](test-hooks.md)), and the squad went straight after its leader; with it 60 m off, 1,670 points. In the editor, with a
+  piece put down 300 km off and then undone or deleted, the next F5 had its 256 points again and a Move To went by them.
 * **The time**: F5 waits for the graph's making (the times above): on a map 196 m a side, 49 tiles, 0.10 s, the median of 50
   (0.17 with the tiles on the game's own thread). A file's load doesn't: its first graph is made on a thread
   of its own once the last piece is in. Temple Bay loaded by the build without this and the one with it at the same moment,
@@ -262,14 +309,19 @@ till then), whose graphs are within 1.2 % of these.
   e13 and the bare test floor: none of 490 pictures differs, and the state and the logs of the routes, the steering and the
   brains are the same. On sdm_e34 with two bot squads one of 90 does (a body beside the camera as the round ends), as between
   two runs of the build without this; the state and the logs are the same. mp4, whose own grid is made by the same threads,
-  sdm_e34's squad and the bare floor once more with the walls from 0.5 m up: none of 220 pictures differs from 0.2.1's.
+  sdm_e34's squad and the bare floor twice more, with the walls from 0.5 m up and with nobody given a point he can't walk to: none
+  of 220 pictures differs from 0.2.1's either time.
 * Unit tests, on small maps built in the test: `bf::walk_field::tests` (the scan: a ridge, a hole, a shore, two floors one
   over the other, a tower of 300, a crack and a gap, a body's height, the seeds, one on a crate, a link refused, the same
   graph every time; the columns among 60 posts against the movement's own walls, a low wall at every centimetre from 0.4 to
-  0.6 m; the tiles on threads; a piece too far off), `made_nav::tests` (the ridge, the hole, a building by its doorway, lava and
-  deep water walked; steep floors, blockers and slides left out; a tight turn, the feelers, the steering, a ramp at a dash; one
-  lost far off; the survey's file), `nav::tests::work_goes_to_threads_from_the_callers_count_on`,
-  `routes::tests` (`a_new_route_goes_on_where_the_walk_goes`, `one_held_on_a_made_map_sets_off_again_by_its_own_point`),
+  0.6 m; the tiles on threads; a piece too far off; the largest ground with nobody on it), `made_nav::tests` (the ridge, the hole, a
+  building by its doorway, lava and deep water walked; steep floors, blockers and slides left out; a tight turn, the feelers, the
+  steering, a ramp at a dash; one lost far off; the graph back once a far piece is gone; the survey's file),
+  `arena::tests::a_piece_taken_out_has_no_squares`, `nav::tests::work_goes_to_threads_from_the_callers_count_on`,
+  `nav::tests::on_a_made_map_the_own_point_is_one_it_can_walk_to`, `routes::tests` (`a_new_route_goes_on_where_the_walk_goes`,
+  `one_held_on_a_made_map_sets_off_again_by_its_own_point`, `a_move_to_goes_on_where_the_graph_ends`,
+  `a_move_to_is_done_only_at_its_place`, `one_with_no_way_on_a_made_map_walks_by_no_graph`,
+  `one_up_on_a_steep_hill_is_gone_straight_at`),
   `editor_volume::tests::a_route_goes_through_a_tunnel` (the ground brush),
   `nav::tests::a_made_map_s_slabs_hold_a_walk_over_the_crack_between_them`, `tests::a_bot_stands_over_a_crack_on_its_rims`
   and `tests::a_crack_in_a_made_map_s_floor_is_no_drop`.
@@ -282,6 +334,9 @@ till then), whose graphs are within 1.2 % of these.
   the largest map takes up to half a millisecond.
 * **Seeing the graph** in the editor, making it anew while a map is edited or played, whatever breaks or moves there, and the
   maps that add to a level of the game's (#1032).
+* **Points for who comes later**: ground that had nobody on it as the graph was made, and isn't the map's largest, has none, and
+  whoever gets there while playing walks straight till he is on the graph's again.
+* **The Move To cursor on a steep hill**: it takes the graph's nearest point, at the hill's foot. Only an order by the hook goes up.
 * **A match with bots** (#732): a made map has no start points, so none can be started there yet. A bot walks its graph by the
   same code as everyone else there; only the unit tests have tried it. With nobody to fight it would have nowhere to go.
 * **Ways down and lifts**: a ledge one could drop off isn't a link, nor is anything that moves.

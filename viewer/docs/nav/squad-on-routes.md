@@ -72,7 +72,8 @@ function is in [code-map.md](../code-map/ai.md), "AI".
   FUN_000255d0 as MOVE_OUT calls it at 0x45cb6), to its end, then GUARD and e635ecc6. No route: it
   stands in MOVE_OUT (the update's empty route asks FUN_0004d970 for mode 1). `pass_round` and
   the 0.1 m / 1 s stall guess are gone; the test map's bare floor keeps a straight walk with that stall
-  rule (no points to route over).
+  rule (no points to route over). On a made map it goes to the place itself, straight on where the graph ends short of it
+  (#720, Reloaded's own, [made-maps.md](made-maps.md#who-walks-it-and-how)).
 * **The AI update's route steps** (FUN_0001afe0, 0x1b17f-0x1b18b, for a character with an own
   point, before the goal machine), `ai_update`:
   1. **The blocker** (FUN_00041870, `blocker`): with a route, each friend (not hostile, alive)

@@ -48,7 +48,18 @@ either and at a stuck short of it: the nearest in sight can be up on a walkway t
 
 **On a made map** (#720, Reloaded's own: `OwnPoint::on_made`, [made-maps.md](made-maps.md)) the own point is
 the point of the floor under the feet, each frame, not the nearest in 3D: its points stand every 4 m, so the
-nearest is as often behind a wall or on the floor above. Off that ground (against a wall, on a crate) it is the point
-of the nearest floor within 1.5 m that the character's ray reaches, looked for every 0.25 s. With none there it
-keeps the one it has while that is within 5 m, and past that takes the nearest point of all, as FUN_0014f7a0 does
-(`keep_near`). In the air of a jump it keeps the one it has however far off, until the character is down again.
+nearest is as often behind a wall or on the floor above. Off that ground (against a wall, on a crate, on a bank too steep
+for the graph) it is looked for every 0.25 s, every 2 s by one standing still, and **only a point the character can walk to
+is taken**, its body moved along the way as the movement moves it (play_nav.rs `body_way`), the first of:
+
+* one its ray reaches, of the nearest floor within 1.5 m (a point of the graph's part it is on already is taken by the ray
+  alone, a step or two off its ground);
+* the one it has, while that is within 5 m;
+* the nearest six in sight within 6 m round it;
+* the nearest point of all, within 20 m, or the one it has while that is less than 2 m farther: on the middle of a hill's top the
+  points at its foot either side are as near.
+
+With none it has no own point, and walks as on a map without a graph; the nearest point of all is kept beside it
+(`OwnPoint::near`) for whoever comes to it. The first build took the nearest of all with no such question, as FUN_0014f7a0 does
+(`keep_near`): on Deep Relay a hound on the ground had a point on a tower's top 90 m off, ran for it, was held on its way and put
+up there. In the air of a jump it keeps the one it has however far off, until the character is down again.

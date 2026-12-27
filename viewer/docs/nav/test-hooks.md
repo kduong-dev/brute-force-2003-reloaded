@@ -42,11 +42,15 @@
   ([script-walks.md](script-walks.md)).
   On a made map (#720, [made-maps.md](made-maps.md)) `made graph (<when>)`: each making of its graph, as its last
   piece is in and as play starts: the points, the links, the pieces of the graph; the ground looked through
-  (tiles, floors, pieces), the seeds and how many of them stand on it, the area; the straight ways tried, how many the
+  (tiles, floors, pieces), the seeds and how many of them stand on it, the area, whether the map's largest ground was added with
+  nobody on it, and the places of the seeds that are on no floor; the straight ways tried, how many the
   exact test was asked of and refused, what was joined over a border's point, what was cut off; the time of
-  each step. `=2` also each link the exact test refused and why. With or without the hook, a map that can have none
+  each step. `=2` also each link the exact test refused and why, and who has no point they can walk to: `no own point: none it can
+  walk to from (<x>, <y>, <z>), the nearest <point> (#720)`. A Move To's straight walk is `Move To: straight from (<x>, <y>, <z>) to
+  (...), the rest of its way not the graph's (#720)`, and `BF_ORDER_LOG` says of one that ends off its place `stops short of the Move
+  To point (1.7 m off and 24.4 m under it, at (<x>, <z>))`. With or without the hook, a map that can have none
   (something on it over 16 km from its middle) says so: `made graph (<when>): none for this map: something on it is at
-  about (299936, 0), more than 16 km from its middle`.
+  about (299936, 0), more than 16 km from its middle`, and so does one whose graph has no point.
 * `BF_ROUTE_SURVEY=<file.json>` (bf_play, a made map; #720): at each making of the graph the places the file lists
   are looked up on it, and for every two of them the way each way round is logged: its length, its points and how
   many the search looked at, or "no way"; then "`<n>` of `<m>` pairs of places linked both ways". The file has `bases`
