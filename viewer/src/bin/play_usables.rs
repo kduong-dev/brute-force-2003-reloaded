@@ -242,13 +242,16 @@ impl Usable {
         // (a hummer, #554, the demo's own: in reach of its hull from any side, whatever the aim, which only ranks it
         // against what else is in reach: the dot with the way to the point of its hull the ring sits on. Not offered with no ground at
         // either door or round it to come out on, on the water if not dry (`Vehicle::exit_anywhere`, #650, #635): nobody gets in who can't get
-        // out; nor while it rolls, #555 (`Vehicle::rolling`); a flooded one isn't `offered` at all (`Vehicle::usable`))
+        // out (a chopper hanging clear of the ground, #824, is let in: `Vehicle::hanging`); nor while it rolls, #555
+        // (`Vehicle::rolling`); a flooded one isn't `offered` at all (`Vehicle::usable`))
         if let Some(v) = &self.vehicle {
             if v.rolling() {
                 return None;
             }
             let button = v.reach(v.place(), at, held)?;
-            v.exit_anywhere()?;
+            if !(self.craft == vehicles::Craft::Chopper && v.hanging()) {
+                v.exit_anywhere()?;
+            }
             let to = Vec2::new(button.x - at.x, button.z - at.z);
             return Some(if to.length() > 1e-4 { to.normalize().dot(look) } else { 1.0 });
         }

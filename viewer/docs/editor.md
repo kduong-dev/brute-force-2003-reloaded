@@ -928,7 +928,8 @@ game's vehicles are all a level's placements, and the game has no editor.
   onto the transport's own hull's bottom (its hull reaches 2.27 m under its origin, where the editor stands it on the ground; the
   chopper's bottom is 0.02 m over its origin). It flies as the chopper does (the same speeds and controls), and its type has no debris:
   shot down, it dies where it is. Its name is `vehicle:<n>` as a placed hummer's (`BF_TEST_VEHICLE_ENTER=<s>,vehicle:<n>`). Put in the
-  air, it hangs where it is put (a hummer falls there); in play, it is flown from there.
+  air, it hangs where it is put (a hummer falls there); in play it is got into within reach (as hanging clear of the ground, it
+  has no spot to come out on until it lands) and flown from there.
 * **Its name** is `vehicle:<n>` (from 0, in the order made on the map, again from 0 on each map), what the hooks and
   the logs call it, as a level's are `fv_hummer_<n>`: `BF_TEST_VEHICLE_ENTER=<s>,vehicle:0`,
   `BF_TEST_VEHICLE_DAMAGE=<s>,<amount>,<type>,vehicle:0`, `BF_TEST_VEHICLE_ROLL`. A paste, a duplicate and an undone

@@ -4690,7 +4690,10 @@ own flight, seats and doors. The editor's side is [editor.md](../editor.md), "Ve
 * **Its flight**: play_chopper.rs's: the same speeds, controls, engine loop (`h_1f936150`, borrowed with the first placed vehicle on a
   map whose level has none), beacons, landing and get-out. The ceiling's tops are measured once for the map (`Fleet::measure`): at
   the map's start where the level has a `fv_chopper`, else at the first flight in a placed one (60 m over the floor with no level to
-  measure). A transport flies with the chopper's numbers: it is not heavier or slower yet (#973).
+  measure). A transport flies with the chopper's numbers: it is not heavier or slower yet (#973). The chopper's body spheres
+  (`SPHERES`, fitted to the attack chopper) stay in the model's frame for both: a transport's lower hull, below 0.4 m over its
+  bottom, is outside them until #973. A chopper put in the air hangs clear of the ground (`Vehicle::hanging`): the prompt and `enter`
+  let one be got into within reach with no spot to come out on until it lands.
 * **Damage**: the attack chopper has the level chopper's 400 hp, damage factors, debris and `exp-chopper-master` blast; the transport
   has its type's 40 hp and no debris, so shot down it dies where it is and is flown no more. Neither has a wreck of its own (as a
   level's chopper has none). The HUD's bar is full at the vehicle's own type's hit points (the transport's 40, the attack chopper's
@@ -4700,11 +4703,13 @@ own flight, seats and doors. The editor's side is [editor.md](../editor.md), "Ve
   `BF_TEST_PILOT` flies it; `BF_TOOLS_LOG=1` or `BF_VEHICLE_LOG=1` print each one made.
 * **Checked in test runs** (`--test` and `BF_TEST_MAP_FILE`, `BF_VEHICLE_LOG=1`): on the flat test map, an attack chopper and a
   transport put down with `BF_TEST_PLACE` were got into (`BF_TEST_VEHICLE_ENTER`), lifted off, climbed (ceiling y 58.95) and flew,
-  and the transport came down and landed on its gear where it was put; its HUD read 40 of 40. Ember Isles' map file's 1T1 transport
+  and the transport came down and landed on its gear where it was put; its HUD read 40 of 40. Put 10 m up in the air, both were got
+  into, lifted off and came down to land on the ground 10.00 m below where they were put. Ember Isles' map file's 1T1 transport
   (the converted scenery piece) was got into, lifted off at 5.04 s and landed at 15.06 s at [-168.00, 1.26, -41.00], 0.00 m from
   where the map put it. All nine large maps with chopper pads loaded their choppers and transports (20 attack choppers, 8 transports;
-  the maps' files in `originals/`). Not checked in a windowed run: the editor's own click, copy and paste, and a save and reload
-  through the editor's UI (the unit test `a_hummer_round_trips_as_a_vehicle` covers saving and loading the three types).
+  the maps' files in `originals/`). The editor's hooks exercised an attack chopper's select, copy, paste, duplicate, save and reload;
+  not checked: a windowed run's clicks, and the transport through copy, paste, save and reload (the unit test
+  `a_hummer_round_trips_as_a_vehicle` covers saving and loading the three types).
 
 ### Vehicles: back where it was placed at a squad deathmatch's new round (#800)
 
