@@ -283,8 +283,8 @@ BF_PHOENIX=60,0`) where no other place is given.
   made up of a few boxes, which needs no game data, and on the game's own, furnished, where the data is there. What is asked of the
   furniture, its archives and the door is asked of the game's ship alone, and so are the grenades: in the made-up one, which has no
   furniture, the console's recess in the hold's rear wall is a hole. Without the game's files, as GitHub runs them, the tests of both
-  ships pass too (`BF_DATA_DIR=<an empty folder> cargo test --locked --lib -- phoenix troop_ship ship_rooms`: 57 in 51 s, or in 129 s on
-  a PC that builds beside them; the 4 made by hand left out). The numbers are the game's ship's:
+  ships pass too (`BF_DATA_DIR=<an empty folder> cargo test --locked --lib -- phoenix troop_ship ship_rooms`: 71 in 45 s;
+  the 4 made by hand left out). The numbers are the game's ship's:
   * From 19 places in the rooms, two of them at the windows, 900 looks from each, nothing is seen through a gap or from behind. From 60
     places on a sphere of 40 m round the ship, 1,134 looks from each, nothing of the rooms is seen but through the windows and the ramp's
     opening.
@@ -305,7 +305,15 @@ BF_PHOENIX=60,0`) where no other place is given.
     at it from the side gets on it (16 ways), is held beside it (44) or walks under it (38), and never stands in it.
   * Under the hull in front of the ramp 4,374 jumps on the spot come down where they began, and whoever walks across there goes
     straight on. The AI's way round the ramp leads wherever it is to: 2,254 ways, all gone.
-  * 2,280 Frags thrown from the 19 places as hard as can be go through no wall and no window (241 fly out over the ramp).
+  * 2,280 Frags thrown from the 19 places as hard as can be go through no wall and no window (239 fly out over the ramp).
+  * What the wreck has open between its pieces is closed: whoever looks there from outside meets our plate or the arm first, on both sides.
+    A rocket's nose is in every tube, and the pods hang from the arms.
+  * The guns touch nothing of the ship in 13 turns by 4 tilts, as far as they go, and at rest nobody reaches them.
+  * Every lift jet's collar goes up into the hull all round, and under its mouth there is nothing of the ship.
+  * People walk under and round the ship by eight straight ways on each side, are held nowhere, and nothing is lower than 2.74 m over them.
+  * The engines' rules (`ship_rooms/jets.rs`): a parked ship shows nothing; the lift jets give way to the wings between 8 and 24 m/s and are out
+    half a second after it is down; a flame grows with the thrust without a jump; the dust is there near the ground alone, and not over water.
+  * The wreck in its place is the game's mesh and nothing else, its nose in the ground and its tail in the air, however the ground leans.
 * **The walk**: up the ramp, along the seats on the right, into the hold to the door and the consoles, back along the seats on the left,
   up the steps, from side to side behind the pilots, and out (`BF_NO_SQUAD=1 BF_HELD_LOG=1 BF_SLIDE_LOG=1`; the others than the squad's
   four with `BF_TEST_SQUAD_SLOT=0.3,me,<type> BF_TEST_GO_AT=2.5 -- --test`):
@@ -328,6 +336,10 @@ BF_PHOENIX=60,0`) where no other place is given.
   Those are single frames at quick turns, as in the troop ship. On real maps, 22 of 22 too: Tex on sdm_e40 `-8,148,180`, Brutus on sdm_m03
   `188,12,180`, and Tex and the Hunter Lord in the ship leaning 4 degrees (sdm_e40 `185,165,180`). In first person Brutus and the
   Hunter Lord have no wall between the head and the camera in any of 888 frames.
+* **Round it and under it** on foot, on the flat floor: before the nose, under the guns, behind the nose leg, under both side pods and their
+  rockets, beside and behind the ship, under the engines and up to the ramp's foot from behind: Tex gets to all 23 places in 51 s and the Seer
+  Priest in 71, neither is held, and no wall comes between them and the camera. The walk through the ship above was made again by Tex, Brutus,
+  Hawk and Shadoon since the guns, the pods and the jets are on it: 22 of 22 each.
 * **Shots**, as he turns right round firing (`BF_TEST_FIRE=hip BF_TEST_SWEEP=1,9,45 BF_SHOT_LOG=1`), from the cabin, the middle and the
   right side behind the pilots, the way in, the hold and the ramp, level and 0.6 up: 288, none through a wall or a window. As near to a
   wall as he gets, at the windows on three sides, the cabin's side and back, the door and the consoles: 96 of 96 hit it.
@@ -342,15 +354,17 @@ BF_PHOENIX=60,0`) where no other place is given.
   person and with the follow camera: `todo/982-restored-ship/in-game/`, all of it on sdm_e40. There, too, how bright the outside is
   beside a troop ship on the same berth ("Its light"); on sdm_m03, which is lighter, and on sdm_e01, where it is night, the two are alike as
   well.
+* **The guns, the pods, the arms and the engines** beside their drafts, from the same places: `todo/982-restored-ship/built/phoenix-built.png`
+  (sdm_e40; parked, the guns turned, hovering 6.5 m up, steady flight and full thrust, the last three by `BF_TEST_SHIP_STATE`).
 * **The map's light changed** while the ship stands there (`BF_EDITOR_LIGHTING="1,night;4,own" -- --test`, on the flat floor): at night the
   hull is as dark as what stands round it, and the rooms are as they are by day, to a level of 255; with the map's own light again six views
   are, dot for dot, those of a run in which it never changed.
-* **Without the hook nothing changes.** Against the build before it (81fd7653, the troop ship's): e10, sdm_e34 with three bots, m03_a, e40
+* **Without the hook nothing changes.** (Checked for the ship as it was before its guns, pods and engines came on, not again since.) Against the build before it (81fd7653, the troop ship's): e10, sdm_e34 with three bots, m03_a, e40
   and e06, 160 frames each, and the troop ship walked through (420), in first person with shots and Frags (200) and with the squad on
   sdm_e40 (160): no picture differs by a pixel. The schedules hold the same systems in the same order (`BF_SCHEDULE_DUMP=1`).
 * **Times.** Parking the furnished ship takes 0.2 to 0.6 s (the troop ship 0.5 to 0.9 s), about a second the first time its files are
-  read, once, as the map starts. It is 11,470 triangles (hull 3,026, rooms and ramp 1,354, glass 12, furniture 7,078), its collision 9,168
-  and 1,244 for people alone. Frame times (sdm_e40, `BF_START=6 BF_PHOENIX=-8,148,180 BF_TEST_SETTINGS=vsync=false
+  read, once, as the map starts. It is 13,672 triangles (hull 4,348, guns 880, rooms and ramp 1,354, glass 12, furniture 7,078), its collision 12,000
+  and 1,244 for people alone. Frame times, from before the guns, the pods and the engines came on, when it was 11,470 (sdm_e40, `BF_START=6 BF_PHOENIX=-8,148,180 BF_TEST_SETTINGS=vsync=false
   BF_FRAME_TIME_LOG=1`, no capture, the middle frame of a run of 20 s, two rounds), in ms: 7.7 and 6.7 with the ship before him, 7.2 and
   6.1 with a troop ship there, 7.5 and 6.6 with neither; 7.7 and 6.9 in the cabin, 7.8 and 7.9 in the hold, 7.4 and 7.8 in the troop ship's
   crew room. Other programs ran on the machine meanwhile, so half a millisecond says nothing; a round that they slowed much more was left out.
