@@ -3,15 +3,19 @@
 //!
 //! **What the real game does: nothing like it.** The pilot is put in the chopper's seat at once (#985, play_chopper.rs) and
 //! there are no in-between poses to follow, so every frame of these motions is **Reloaded's own design**, approved by the
-//! product owner: the attack chopper's climb in on the left side (`chop_in`, 6.575 s, and its reverse `chop_out`, 6.229 s) and
-//! the transport's walk through the open door, up its ladder, to the pilot's seat (`trans_in`, 8.51 s, `trans_out`, 7.543 s).
+//! product owner: the attack chopper's climb up its steps on the left side to the pilot's seat (`chop_in`, 3.10 s, and its
+//! reverse `chop_out`, 3.60 s) and the transport's climb up its ladder to the pilot's seat (`trans_in`, 5.40 s, `trans_out`,
+//! 5.20 s). **Cut to the climbs and the seat** (the product owner's choice): the design's walks to and from the steps,
+//! through the aisle and out of the door are left out, so each move is the climb, the sit and the swing alone; the chopper's
+//! exit then holds its last pose at the foot of the steps through a closing wait (`close`) while the door shuts and the steps
+//! fold away.
 //!
-//! **The rig** (`Rig`) is the design's procedural rig on the engine's `Character`: the game's walk clip (`Sc_w1_walk`) for
-//! the legs, the design's arm poses (stand, sit, ride) from the idle grip, two-bone reach (IK) for feet and hands, and the
-//! stand's hip height and ankle height from the skinned model. Every motion piece (`Walk`, `Climb`, `Sit`, `Swing`, `Hold`)
-//! gives the skeleton's world transforms in the vehicle's frame for a share `0..1` of its stretch; a `Move` runs them in
-//! order with the design's 0.2 s ease out of each piece into the next, and gives, for each moment, the seat's slide and turn
-//! and the attack chopper's door and steps' open share.
+//! **The rig** (`Rig`) is the design's procedural rig on the engine's `Character`: the idle grip (`Sc_w1_idle`, the walk clip's
+//! where a model lacks it), the design's arm poses (stand, sit, ride) from it, two-bone reach (IK) for feet and hands, and the
+//! stand's hip height and ankle height from the skinned model. Every motion piece (`Climb`, `Sit`, `Swing`, `Wait`) gives the
+//! skeleton's world transforms in the vehicle's frame for a share `0..1` of its stretch; a `Move` runs them in order with the
+//! design's 0.2 s ease out of each piece into the next, and gives, for each moment, the seat's slide and turn and the attack
+//! chopper's door and steps' open share.
 //!
 //! **Hooked into the player** (play_chopper_board.rs): the body is drawn while a move plays (not hidden, not parked), its
 //! root placed at the animated root (so the follow camera goes with it), and the pose written on the skeleton after
@@ -54,9 +58,7 @@ fn rad(d: f32) -> f32 { d.to_radians() }
 fn rot(axis: Vec3, deg: f32) -> Quat { Quat::from_axis_angle(axis.normalize(), rad(deg)) }
 fn ry(yaw: f32) -> Quat { Quat::from_rotation_y(rad(yaw)) }
 fn fwd(yaw: f32) -> Vec3 { let a = rad(yaw); Vec3::new(-a.sin(), 0.0, -a.cos()) }
-fn ease(s: f32) -> f32 { let s = s.clamp(0.0, 1.0); s * s * (3.0 - 2.0 * s) }
-fn near(a: f32, b: f32) -> f32 { a + ((b - a + 180.0).rem_euclid(360.0) - 180.0) }
-fn yawto(a: Vec3, b: Vec3) -> f32 { let d = b - a; (-d.x).atan2(-d.z).to_degrees() }
+pub(super) fn ease(s: f32) -> f32 { let s = s.clamp(0.0, 1.0); s * s * (3.0 - 2.0 * s) }
 /// Python's round: halves to even (moves.py's ladder holds snap to the rungs).
 fn round_even(x: f32) -> f32 {
     let r = x.round();
@@ -68,13 +70,6 @@ fn between(a: Vec3, b: Vec3) -> Quat {
     if a.cross(b).length() < 1e-7 { return Quat::IDENTITY; }
     Quat::from_rotation_arc(a, b)
 }
-fn interp(xs: &[f32], ys: &[f32], x: f32) -> f32 {
-    if x <= xs[0] { return ys[0]; }
-    if x >= *xs.last().unwrap() { return *ys.last().unwrap(); }
-    let i = xs.windows(2).position(|w| x >= w[0] && x <= w[1]).unwrap_or(0);
-    let s = (x - xs[i]) / (xs[i + 1] - xs[i]).max(1e-9);
-    ys[i] + (ys[i + 1] - ys[i]) * s
-}
 fn mix_local(a: &Local, b: &Local, s: f32) -> Local {
     if s <= 0.0 { return a.clone(); }
     if s >= 1.0 { return b.clone(); }
@@ -85,9 +80,6 @@ fn mix_local(a: &Local, b: &Local, s: f32) -> Local {
 pub(super) struct Rig {
     pub(super) root: usize,
     kids: Vec<Vec<usize>>,
-    walk: usize,
-    wdur: f32,
-    wspeed: f32,
     /// Bind pose with the design's standing arms and the idle grip's fingers.
     pub(super) stand: Local,
     sit: Local,
@@ -100,7 +92,6 @@ pub(super) struct Rig {
     thigh: [usize; 2],
     calf: [usize; 2],
     foot: [usize; 2],
-    toe: [usize; 2],
     upper: [usize; 2],
     fore: [usize; 2],
     hand: [usize; 2],
@@ -117,7 +108,7 @@ impl Rig {
         let side = |name: &str| -> Option<[usize; 2]> { Some([bone(&format!("L {name}"))?, bone(&format!("R {name}"))?]) };
         let spine = [bone("Spine")?, bone("Spine1")?, bone("Spine2")?];
         let neck = bone("Neck")?;
-        let (thigh, calf, foot, toe) = (side("Thigh")?, side("Calf")?, side("Foot")?, side("Toe0")?);
+        let (thigh, calf, foot) = (side("Thigh")?, side("Calf")?, side("Foot")?);
         let (upper, fore, hand) = (side("UpperArm")?, side("Forearm")?, side("Hand")?);
         let mut kids: Vec<Vec<usize>> = vec![vec![]; model.bones.len()];
         for b in 0..model.bones.len() {
@@ -127,15 +118,11 @@ impl Rig {
         }
         let walk = model.anim_by_name("Sc_w1_walk")?;
         let idle = model.anim_by_name("Sc_w1_idle").unwrap_or(walk);
-        let wdur = model.anims[walk].duration;
-        let root_at = |t: f32| model.world(&model.pose(game, walk, t, None, 0.0))[root].w_axis.truncate();
-        let (a, b) = (root_at(0.0), root_at((wdur - 0.001).max(0.0)));
-        let wspeed = ((b.x - a.x).hypot(b.z - a.z)) / wdur.max(1e-3);
         let bind = model.bind_local();
         let bind_world = model.world(&bind);
         let mut rig = Rig {
-            root, kids, walk, wdur, wspeed, stand: bind.clone(), sit: bind.clone(), ride: bind.clone(),
-            hip: 0.0, ank: 0.0, foot_r: [Quat::IDENTITY; 2], spine, neck, thigh, calf, foot, toe, upper, fore, hand,
+            root, kids, stand: bind.clone(), sit: bind.clone(), ride: bind.clone(),
+            hip: 0.0, ank: 0.0, foot_r: [Quat::IDENTITY; 2], spine, neck, thigh, calf, foot, upper, fore, hand,
         };
         let mut stand = rig.arms(model, &bind_world, Arms::Stand);
         let grip = model.pose(game, idle, 0.0, None, 0.0);
@@ -274,93 +261,6 @@ impl Rig {
     fn place(&self, model: &Character, local: &Local, yaw: f32, at: Vec3) -> Vec<Mat4> {
         let m = Mat4::from_translation(at) * Mat4::from_quat(ry(yaw));
         model.world(local).iter().map(|w| m * *w).collect()
-    }
-    /// The walk clip's legs on the stand's body, the arms swinging with the feet (rig.py `walkpose`): the local pose
-    /// and the clip's root height.
-    fn walkpose(&self, model: &Character, game: &Game, dist: f32) -> (Local, f32) {
-        let t = (dist / self.wspeed).rem_euclid(self.wdur);
-        let clip = model.pose(game, self.walk, t, None, 0.0);
-        let clip_w = model.world(&clip);
-        let mut l = self.stand.clone();
-        l[self.root] = (clip[self.root].0, Vec3::ZERO);
-        for s in 0..2 {
-            for b in [self.thigh[s], self.calf[s], self.foot[s], self.toe[s]] {
-                l[b].0 = clip[b].0;
-            }
-        }
-        let y = pos(&clip_w, self.root).y;
-        let rt = pos(&clip_w, self.root);
-        let mut w = self.place(model, &l, 0.0, Vec3::ZERO);
-        for s in 0..2 {
-            let dz = pos(&clip_w, self.foot[s]).z - rt.z;
-            self.turn(&mut w, self.upper[s], rot(Vec3::X, (dz * 55.0).clamp(-22.0, 22.0)));
-        }
-        (Self::to_local(model, &w), y)
-    }
-}
-
-/// A stretch of walking on the floor, following the game's walk clip along the path `pts` (x, z) at `speed` m/s.
-pub(super) struct Walk {
-    p: Vec<Vec3>,
-    c: Vec<f32>,
-    len: f32,
-    y: f32,
-    pub(super) t: f32,
-    duck: Option<fn(Vec3) -> f32>,
-    back: bool,
-    k: Vec<f32>,
-    v: Vec<f32>,
-}
-
-impl Walk {
-    pub(super) fn new(pts: &[(f32, f32)], y: f32, speed: f32, duck: Option<fn(Vec3) -> f32>, y0: Option<f32>, y1: Option<f32>, back: bool) -> Walk {
-        let p: Vec<Vec3> = pts.iter().map(|&(x, z)| Vec3::new(x, 0.0, z)).collect();
-        let mut c = vec![0.0f32];
-        for w in p.windows(2) {
-            c.push(c.last().unwrap() + (w[1] - w[0]).length());
-        }
-        let len = *c.last().unwrap();
-        let mut a: Vec<f32> = p.windows(2).map(|w| yawto(w[0], w[1]) + if back { 180.0 } else { 0.0 }).collect();
-        for i in 1..a.len() {
-            a[i] = near(a[i - 1], a[i]);
-        }
-        let m: Vec<f32> = c.windows(2).map(|w| (w[0] + w[1]) / 2.0).collect();
-        let mut k = vec![0.0];
-        k.extend(&m);
-        k.push(len);
-        let mut v = vec![a[0]];
-        v.extend(&a);
-        v.push(*a.last().unwrap());
-        if let Some(y0) = y0 {
-            v[0] = near(v[1], y0);
-        }
-        if let Some(y1) = y1 {
-            let n = v.len();
-            v[n - 1] = near(v[n - 2], y1);
-        }
-        Walk { p, c, len, y, t: len / speed, duck, back, k, v }
-    }
-    fn yaw(&self, d: f32) -> f32 { interp(&self.k, &self.v, d) }
-    pub(super) fn pose(&self, rig: &Rig, model: &Character, game: &Game, q: f32) -> Vec<Mat4> {
-        let d = q * self.len;
-        let p = Vec3::new(interp(&self.c, &self.p.iter().map(|p| p.x).collect::<Vec<_>>(), d), 0.0,
-                         interp(&self.c, &self.p.iter().map(|p| p.z).collect::<Vec<_>>(), d));
-        let a = self.yaw(d);
-        let (l, bob) = rig.walkpose(model, game, if self.back { self.len - d } else { d });
-        let lift = self.y + rig.hip + bob;
-        let mut w = rig.place(model, &l, a, p + UP * lift);
-        let k = self.duck.map_or(0.0, |f| f(p));
-        if k > 0.0 {
-            let f = [pos(&w, rig.foot[0]), pos(&w, rig.foot[1])];
-            let r = [(w[rig.foot[0]]), (w[rig.foot[1]])].map(|m| { let (_, q, _) = m.to_scale_rotation_translation(); q });
-            w = rig.place(model, &l, a, p + UP * (lift - 0.36 * k));
-            rig.feet(&mut w, [Some(f[0]), Some(f[1])], a, false);
-            for s in 0..2 {
-                rig.set_rot(&mut w, rig.foot[s], r[s]);
-            }
-            rig.pitch(&mut w, 34.0 * k, a);
-        }
-        w
     }
 }
 
@@ -543,37 +443,40 @@ impl Swing {
     }
 }
 
-/// Sitting still in the seat (moves.py `Hold`): the swing's end, held.
-pub(super) struct Hold {
+/// Standing at the end of a climb (**Reloaded's own**: the design has no hold here): the exit's last phase, the pose at the foot
+/// of the chopper's steps held while the steps fold away and the side door shuts; play_chopper_board.rs `step` eases the body from
+/// the foot back to the ground clear of the hull (`rest`) over it.
+pub(super) struct Wait {
     pub(super) t: f32,
-    of: Swing,
-    q: f32,
+    of: Climb,
 }
 
-impl Hold {
-    pub(super) fn new(t: f32) -> Hold { Hold { t, of: Swing::new(0.85), q: 1.0 } }
-    pub(super) fn pose(&self, rig: &Rig, model: &Character, game: &Game, _q: f32) -> Vec<Mat4> { self.of.pose(rig, model, game, self.q) }
+impl Wait {
+    /// A wait of `t` seconds at the end of `climb` climbed the other way (the climb down the steps).
+    pub(super) fn after(t: f32, mut climb: Climb) -> Wait {
+        climb.rev = true;
+        Wait { t, of: climb }
+    }
+    pub(super) fn pose(&self, rig: &Rig, model: &Character, game: &Game, _q: f32) -> Vec<Mat4> { self.of.pose(rig, model, game, 1.0) }
 }
 
 pub(super) enum Seg {
-    Walk(Walk),
     Climb(Climb),
     Sit(Sit),
     Swing(Swing),
-    Hold(Hold),
+    Wait(Wait),
 }
 
 impl Seg {
     pub(super) fn t(&self) -> f32 {
-        match self { Seg::Walk(m) => m.t, Seg::Climb(m) => m.t, Seg::Sit(m) => m.t, Seg::Swing(m) => m.t, Seg::Hold(m) => m.t }
+        match self { Seg::Climb(m) => m.t, Seg::Sit(m) => m.t, Seg::Swing(m) => m.t, Seg::Wait(m) => m.t }
     }
     pub(super) fn pose(&self, rig: &Rig, model: &Character, game: &Game, q: f32) -> Vec<Mat4> {
         match self {
-            Seg::Walk(m) => m.pose(rig, model, game, q),
             Seg::Climb(m) => m.pose(rig, model, game, q),
             Seg::Sit(m) => m.pose(rig, model, game, q),
             Seg::Swing(m) => m.pose(rig, model, game, q),
-            Seg::Hold(m) => m.pose(rig, model, game, q),
+            Seg::Wait(m) => m.pose(rig, model, game, q),
         }
     }
     fn rev(self) -> Seg {
@@ -618,13 +521,8 @@ pub(super) struct Frame {
 impl Move {
     pub(super) fn new(kind: Kind) -> Move {
         // (moves.py's own numbers)
-        let stand = {
-            let (x, z) = (fwd(TURN).x * 0.5, BACK_Z + fwd(TURN).z * 0.5);
-            (x, z)
-        };
-        let aisle_duck: fn(Vec3) -> f32 = |p| 1.0 - ease((p.x + 1.45) / 0.5);
         let cduck: fn(Vec3) -> f32 = |p| if p.y < 0.6 && p.y > 0.0 { 0.0 } else { ease((p.x + 2.75) / 0.45) * (1.0 - ease((p.x + 1.35) / 0.5)) };
-        let csteps = |t: f32| -> Seg {
+        let csteps_climb = |t: f32| -> Climb {
             let mut st = vec![Vec3::new(-3.25, 0.0, ZZ)];
             for k in (1..=6).rev() {
                 let f = k as f32 / 7.0;
@@ -633,8 +531,9 @@ impl Move {
             st.push(Vec3::new(-1.86, FL, ZZ));
             st.push(Vec3::new(-1.66, FL, ZZ));
             let slope = (STEP_A[0] - STEP_B[0]) / (STEP_A[1] - STEP_B[1]);
-            Seg::Climb(Climb::new(st, slope, STEP_A[0] - STEP_A[1] * slope, ZZ, -90.0, t, Grip::Chopper, Some(cduck), 0.24))
+            Climb::new(st, slope, STEP_A[0] - STEP_A[1] * slope, ZZ, -90.0, t, Grip::Chopper, Some(cduck), 0.24)
         };
+        let csteps = |t: f32| -> Seg { Seg::Climb(csteps_climb(t)) };
         let ladder = |t: f32| -> Seg {
             let mut st = vec![Vec3::new(0.0, CF, LZ + 0.42)];
             for k in 0..14 {
@@ -644,53 +543,15 @@ impl Move {
             st.push(Vec3::new(0.0, FL, LZ - 0.24));
             Seg::Climb(Climb::new(st, 0.0, 0.0, LZ, 0.0, t, Grip::Ladder, None, 0.40))
         };
-        let hold = |t: f32| Seg::Hold(Hold::new(t));
         let (segs, names): (Vec<Seg>, Vec<&'static str>) = match kind {
-            Kind::ChopperIn => (
-                vec![
-                    Seg::Walk(Walk::new(&[(-5.6, ZZ - 0.35), (-4.2, ZZ - 0.05), (-3.25, ZZ)], 0.0, 1.75, None, None, Some(-90.0), false)),
-                    csteps(1.7),
-                    Seg::Walk(Walk::new(&[(-1.66, ZZ), (-1.05, -2.55), (-0.72, -3.4), stand], FL, 1.9, Some(aisle_duck), Some(-90.0), Some(TURN), false)),
-                    Seg::Sit(Sit::new(0.55)),
-                    Seg::Swing(Swing::new(0.85)),
-                    hold(0.8),
-                ],
-                vec!["walk", "steps", "aisle", "sit", "swing", "hold"],
-            ),
+            Kind::ChopperIn => (vec![csteps(1.7), Seg::Sit(Sit::new(0.55)), Seg::Swing(Swing::new(0.85))], vec!["steps", "sit", "swing"]),
             Kind::ChopperOut => (
-                vec![
-                    hold(0.5),
-                    Seg::Swing(Swing::new(0.75)).rev(),
-                    Seg::Sit(Sit::new(0.45)).rev(),
-                    Seg::Walk(Walk::new(&[stand, (-0.72, -3.4), (-0.95, -2.6), (-1.0, ZZ)], FL, 1.9, None, Some(TURN), Some(-90.0), false)),
-                    Seg::Walk(Walk::new(&[(-1.0, ZZ), (-1.66, ZZ)], FL, 1.3, Some(aisle_duck), None, None, true)),
-                    csteps(1.6).rev(),
-                    Seg::Walk(Walk::new(&[(-3.25, ZZ), (-3.7, ZZ - 0.5), (-5.2, ZZ - 1.1)], 0.0, 1.75, None, Some(-90.0), None, false)),
-                ],
-                vec!["hold0", "swing", "sit", "aisle", "back", "steps", "walk"],
+                vec![Seg::Swing(Swing::new(0.75)).rev(), Seg::Sit(Sit::new(0.45)).rev(), csteps(1.6).rev(),
+                     Seg::Wait(Wait::after(0.8, csteps_climb(1.6)))],
+                vec!["swing", "sit", "steps", "close"],
             ),
-            Kind::TransportIn => (
-                vec![
-                    Seg::Walk(Walk::new(&[(-1.9, -0.9), (-0.7, -1.4), (0.0, -2.2), (0.0, LZ + 0.42)], CF, 1.75, None, None, Some(0.0), false)),
-                    ladder(4.0),
-                    Seg::Walk(Walk::new(&[(0.0, LZ - 0.24), (-0.3, -4.0), stand], FL, 1.5, None, Some(0.0), Some(TURN), false)),
-                    Seg::Sit(Sit::new(0.55)),
-                    Seg::Swing(Swing::new(0.85)),
-                    hold(0.8),
-                ],
-                vec!["walk", "ladder", "aisle", "sit", "swing", "hold"],
-            ),
-            Kind::TransportOut => (
-                vec![
-                    hold(0.5),
-                    Seg::Swing(Swing::new(0.75)).rev(),
-                    Seg::Sit(Sit::new(0.45)).rev(),
-                    Seg::Walk(Walk::new(&[stand, (-0.3, -4.0), (0.0, LZ - 0.24)], FL, 1.3, None, Some(TURN), Some(0.0), false)),
-                    ladder(4.0).rev(),
-                    Seg::Walk(Walk::new(&[(0.0, LZ + 0.42), (-0.35, -2.4), (-1.0, -1.0)], CF, 1.75, None, Some(0.0), None, false)),
-                ],
-                vec!["hold0", "swing", "sit", "aisle", "ladder", "walk"],
-            ),
+            Kind::TransportIn => (vec![ladder(4.0), Seg::Sit(Sit::new(0.55)), Seg::Swing(Swing::new(0.85))], vec!["ladder", "sit", "swing"]),
+            Kind::TransportOut => (vec![Seg::Swing(Swing::new(0.75)).rev(), Seg::Sit(Sit::new(0.45)).rev(), ladder(4.0).rev()], vec!["swing", "sit", "ladder"]),
         };
         let mut starts = Vec::with_capacity(segs.len());
         let mut t = 0.0;
@@ -706,6 +567,11 @@ impl Move {
         self.segs.iter().position(|(n, _)| *n == name).map_or(0.0, |i| self.starts[i])
     }
 
+    /// The exit's closing wait: when it starts in the move and how long it lasts (None for a move without one).
+    pub(super) fn closing(&self) -> Option<(f32, f32)> {
+        self.segs.iter().position(|(n, _)| *n == "close").map(|i| (self.starts[i], self.segs[i].1.t()))
+    }
+
     /// The move at time `t` seconds into it (clamped).
     pub(super) fn frame(&self, rig: &Rig, model: &Character, game: &Game, t: f32) -> Frame {
         let total = self.total;
@@ -719,7 +585,7 @@ impl Move {
         let (name, seg) = &self.segs[i];
         let q = ((t - self.starts[i]) / seg.t().max(1e-6)).clamp(0.0, 1.0);
         let mut w = seg.pose(rig, model, game, q);
-        if i > 0 && t - self.starts[i] < BLEND && *name != "hold" {
+        if i > 0 && t - self.starts[i] < BLEND {
             let pv = self.segs[i - 1].1.pose(rig, model, game, 1.0);
             let s = ease((t - self.starts[i]) / BLEND);
             let p = pos(&pv, rig.root).lerp(pos(&w, rig.root), s);
@@ -729,10 +595,9 @@ impl Move {
             lm[rig.root].1 = p;
             w = model.world(&lm);
         }
+        // (the seat slid back and turned ready for the pilot, the swing moves it to the controls or back from them)
         let seat = if *name == "swing" {
             match seg { Seg::Swing(m) => m.seat(q), _ => (SEAT_Z, 0.0) }
-        } else if *name == "hold" || *name == "hold0" || (self.kind.out() && i < 1) {
-            (SEAT_Z, 0.0)
         } else {
             (BACK_Z, TURN)
         };
@@ -748,20 +613,26 @@ impl Move {
         Frame { local, root_pos: rt, root_yaw, seat, door_out, door_swing, steps }
     }
 
-    /// The chopper's door and steps' open share (chopint.py `craft`); zero for the transport (its doors are its own parts).
+    /// The chopper's door and steps' open share (chopint.py `craft`): opening as the pilot climbs in, shut and folded once he is in;
+    /// opening as he gets up from the seat, shut and folded again over the exit's last 0.8 s (`close`); zero for the transport (its
+    /// doors are its own parts).
     fn door(&self, t: f32, name: &str) -> (f32, f32) {
         match self.kind {
             Kind::ChopperIn => {
-                let d = if name == "walk" || name == "steps" { (t - 0.25) / 0.8 } else { 1.0 - (t - self.start_of("sit")).max(0.0) / 0.8 };
-                let e = if name == "walk" || name == "steps" { (t - 0.25) / 0.6 } else { 1.0 - (t - self.start_of("aisle") - 0.3).max(0.0) / 0.6 };
+                let (d, e) = if name == "steps" {
+                    ((t - 0.25) / 0.8, (t - 0.25) / 0.6)
+                } else {
+                    let sit0 = self.start_of("sit");
+                    (1.0 - (t - sit0) / 0.8, 1.0 - (t - sit0 - 0.2) / 0.6)
+                };
                 (d.clamp(0.0, 1.0), e.clamp(0.0, 1.0))
             }
             Kind::ChopperOut => {
-                let (sit0, walk0) = (self.start_of("sit"), self.start_of("walk"));
-                let (d, e) = if name != "walk" {
-                    ((t - sit0 - 0.1) / 0.8, (t - sit0 - 0.1) / 0.6)
+                let (d, e) = if name != "close" {
+                    ((t - 0.1) / 0.8, (t - 0.1) / 0.6)
                 } else {
-                    (1.0 - (t - walk0 - 0.25) / 0.8, 1.0 - (t - walk0 - 0.1) / 0.6)
+                    let k = 1.0 - (t - self.start_of("close")) / 0.8;
+                    (k, k)
                 };
                 (d.clamp(0.0, 1.0), e.clamp(0.0, 1.0))
             }
@@ -784,12 +655,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_designs_moves_have_their_times() {
+    fn the_cut_moves_have_their_times() {
+        // (the climbs and the seat alone: the walks are cut; the chopper's exit ends with its closing wait)
         for (kind, total, names) in [
-            (Kind::ChopperIn, 6.575, vec!["walk", "steps", "aisle", "sit", "swing", "hold"]),
-            (Kind::ChopperOut, 6.229, vec!["hold0", "swing", "sit", "aisle", "back", "steps", "walk"]),
-            (Kind::TransportIn, 8.51, vec!["walk", "ladder", "aisle", "sit", "swing", "hold"]),
-            (Kind::TransportOut, 7.543, vec!["hold0", "swing", "sit", "aisle", "ladder", "walk"]),
+            (Kind::ChopperIn, 3.10, vec!["steps", "sit", "swing"]),
+            (Kind::ChopperOut, 3.60, vec!["swing", "sit", "steps", "close"]),
+            (Kind::TransportIn, 5.40, vec!["ladder", "sit", "swing"]),
+            (Kind::TransportOut, 5.20, vec!["swing", "sit", "ladder"]),
         ] {
             let m = Move::new(kind);
             assert!((m.total - total).abs() < 0.01, "{kind:?}: {} not {total}", m.total);
@@ -800,21 +672,37 @@ mod tests {
     #[test]
     fn the_door_opens_and_closes_over_the_chopper_moves() {
         let m = Move::new(Kind::ChopperIn);
-        let (d, e) = m.door(0.0, "walk");
+        let (d, e) = m.door(0.0, "steps");
         assert_eq!((d, e), (0.0, 0.0));
-        let (d, _) = m.door(1.05, "walk");
-        assert!((d - 1.0).abs() < 1e-6);
-        // (shut again by the sit: its start is 4.375 s, so 0.8 s on the door is shut)
-        let (d, _) = m.door(4.375 + 0.85, "swing");
-        assert!(d < 0.01, "{d}");
+        // (open 1.05 s into the climb, the steps out at 0.85 s; both still before the sit at 1.7 s)
+        assert!((m.door(1.05, "steps").0 - 1.0).abs() < 1e-6);
+        assert_eq!(m.door(1.2, "steps").1, 1.0);
+        let sit0 = m.start_of("sit");
+        assert_eq!(m.door(sit0, "sit"), (1.0, 1.0));
+        // (shut and folded 0.8 s later, before the swing to the controls ends)
+        let (d, e) = m.door(sit0 + 0.8, "sit");
+        assert!(d < 1e-4 && e < 1e-4, "{d} {e}");
+        let (d, e) = m.door(m.start_of("swing") + 0.4, "swing");
+        assert!(d < 1e-4 && e < 1e-4, "{d} {e}");
         let o = Move::new(Kind::ChopperOut);
-        let sit0 = o.start_of("sit");
-        assert_eq!(o.door(sit0, "aisle").0, 0.0);
-        assert!((o.door(sit0 + 0.95, "aisle").0 - 1.0).abs() < 1e-6);
-        // (shut 1.05 s into the last walk: 0.8 s on the door from 0.25 s in, before the walk itself ends)
-        let walk0 = o.start_of("walk");
-        assert!(o.door(walk0 + 0.6, "walk").0 > 0.0);
-        assert_eq!(o.door(walk0 + 1.06, "walk").0, 0.0);
+        // (open and out before the climb down starts, at 1.2 s)
+        assert_eq!((o.door(0.0, "swing").0, o.door(0.0, "swing").1), (0.0, 0.0));
+        let steps0 = o.start_of("steps");
+        assert_eq!(o.door(steps0, "steps"), (1.0, 1.0));
+        // (shut and folded over the last 0.8 s: at the move's end both at nought)
+        let close0 = o.start_of("close");
+        assert!((close0 + 0.8 - o.total).abs() < 1e-5);
+        assert_eq!(o.door(close0, "close"), (1.0, 1.0));
+        let (d, e) = o.door(close0 + 0.4, "close");
+        assert!((d - 0.5).abs() < 1e-5 && (e - 0.5).abs() < 1e-5, "{d} {e}");
+        let (d, e) = o.door(o.total, "close");
+        assert!(d < 1e-5 && e < 1e-5, "{d} {e}");
+        // (the closing wait the body eases back over: the exit's last 0.8 s, and only the chopper's exit has one)
+        let (s, t) = o.closing().expect("the chopper's exit closes");
+        assert!((s - close0).abs() < 1e-6 && (t - 0.8).abs() < 1e-6, "{s} {t}");
+        for kind in [Kind::ChopperIn, Kind::TransportIn, Kind::TransportOut] {
+            assert!(Move::new(kind).closing().is_none(), "{kind:?}");
+        }
     }
 
     #[test]

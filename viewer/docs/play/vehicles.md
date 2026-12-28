@@ -4687,13 +4687,14 @@ own flight, seats and doors. The editor's side is [editor.md](../editor.md), "Ve
   scenery's list (`Scenery::add_turret`), its collision in the arena under one object number past the level's
   (`Arena::place_vehicle`), and its usable with the prompt "Hold [X] to fly the chopper." (`Usable::of_chopper`, `Craft::Chopper`).
   Its name is `vehicle:<n>`, from 0 in the order made on the map, shared with placed hummers (play_placed_vehicles.rs `name_of`):
-  `BF_TEST_VEHICLE_ENTER=<s>,vehicle:<n>` gets into it. The attack chopper's collision is its model's; the transport model has none
-  of its own in the data, so it takes the attack chopper's (the footprint is the same, 966 triangles). The transport's hull reaches
-  2.27 m under its origin (its model's lowest vertex, where the editor stands it on the ground): the chopper's collision is moved down
-  by that onto the transport's own hull's bottom, and the flight's feet, when a model lacks the chopper's foot hardpoints, are at the
-  model's lowest point (the transport's at -2.27 m; its engine's and nose's hardpoints it has). Its prompt, reach and exit spots are
-  measured from its hull's bottom (`Footprint::levels`), so getting in and out works as for the chopper. Its blocker, if its archetype
-  names one, is put in as a hummer's is.
+  `BF_TEST_VEHICLE_ENTER=<s>,vehicle:<n>` gets into it. Each chopper's collision is its own model's physics surfaces; the transport's
+  are its model's parts without its two sliding doors' collision shells (`TRANSPORT_DOOR_SHELLS`: h_0d586bb8 left and h_1697ad1d right,
+  44 triangles each, 878 of its 966 triangles left), which lay across the open doorways (the doors drawn are the hull's own triangles,
+  cut out and slid, and the hull's collision has the doorways open and the cabin walkable inside). The transport's hull reaches 2.27 m
+  under its origin (its model's lowest vertex, where the editor stands it on the ground), and the flight's feet, when a model lacks the
+  chopper's foot hardpoints, are at the model's lowest point (the transport's at -2.27 m; its engine's and nose's hardpoints it has).
+  Its prompt, reach and exit spots are measured from its hull's bottom (`Footprint::levels`), so getting in and out works as for the
+  chopper. Its blocker, if its archetype names one, is put in as a hummer's is.
 * **Its flight**: play_chopper.rs's: the same speeds, controls, engine loop (`h_1f936150`, borrowed with the first placed vehicle on a
   map whose level has none), beacons, landing and get-out. The ceiling's tops are measured once for the map (`Fleet::measure`): at
   the map's start where the level has a `fv_chopper`, else at the first flight in a placed one (60 m over the floor with no level to
@@ -6128,27 +6129,39 @@ The body now gets in and out of the chopper and the transport by the design's ow
 vehicle's frame, with the game's own countdown ring (`play_special_use.rs` `ring_hud`: h_05626ad2 with the fill h_079bdeb6, and the
 word "climb") over the whole move at the HUD's place (play_chopper_board.rs). **Reloaded's own**: the real game has no walk in or out.
 
-* **The attack chopper.** On foot, walking at the foot of its steps on the left side (`STEP_START`, within 0.9 m, moving toward them)
-  starts `chop_in` (6.575 s: the walk to the steps, up them, the aisle, down onto the turned seat and the swing to the controls). The body
-  is drawn all the way (its input is off while it moves), the side door opens on its arms and the seat slides and turns with the move
-  (the cockpit's `cockpit door` and `cockpit seat` nodes), and the yellow steps appear and fold away with it. At the end the pilot is at
-  the sticks (`enter`, the body parked where it stood on foot). **E landed** plays `chop_out` (6.229 s: the seat back and turned, up and
-  out through the door, down the steps, a few metres off) and the ride is left at once; the view blends back to the body as it would to a
-  door. A chopper hanging clear of the ground (#824) keeps its hold prompt and goes in at once.
+* **The attack chopper.** On foot, walking at the foot of its steps on the left side (`STEP_START`, within 1.6 m, the wing and gear keeping a body about 1.2 m
+  from the foot, moving toward the way up them within 60 degrees: running past the side does not board) starts `chop_in` (3.10 s: up the steps onto the sill, down onto the turned seat and the swing to the controls).
+  The steps' reach is entered from outside it (`Board::near`): a body let go at the foot stands in the reach facing the steps, and its first step as
+  it turns to walk away goes along that facing, into them, so it boards again only once it has left the reach. The body is drawn all the way (its
+  input is off while it moves) and is left out of the on-foot collision and floor loop for the whole move (`moving_who`, play.rs `units`): its place
+  is the animation's (the hull's collision kept it pinned beside the steps before). The side door opens on its arms and the seat slides and turns with
+  the move (the cockpit's `cockpit door` and `cockpit seat` nodes), and the yellow steps appear and fold away with it. At the end the pilot is at
+  the sticks (`enter`, the body parked where it stood on foot). **E landed** plays `chop_out` (3.60 s: the seat back and turned, up from it, down
+  the steps) and the ride is left at once: through the move's closing 0.8 s (`close`) the steps fold away and the side door shuts while the body, its stand pose sliding back, eases
+  from the foot of the steps back to ground clear of the hull (`chopper_rest`: along the chopper's -x from the foot up to `REST_REACH` 2.5 m, level
+  with the foot's ground, a standing body fits (`Arena::clear`) and can walk on out (`REST_OPEN` 0.6 m, `Arena::move_body`: not the closed pocket
+  between the skid and the gear)), 1.15 m back on the flat map; it is let go there (`testtools::teleport`: the body set down at (15.60, -1.05,
+  -2.20) facing the hull, camera yaw -90.0, the next frame's push-out moving it 4 cm) and the view blends back to the body as it would to a door.
+  The design's foot is inside the hull's collision (its wing and gear): a body let go there was thrown 1.17 m in one frame by the collision's
+  push-out. Where no such ground is found, the wait holds the foot and the body is let go at the ride's exit spot (`exit`). A chopper hanging clear of
+  the ground (#824) keeps its hold prompt and goes in at once. **Cut to the climbs and the seat**: the design's walks to and from the steps,
+  through the aisle and out of the door are left out (`Walk` and `Hold` gone from play_chopper_move.rs).
 * **The transport's passenger doors** are the game model's own panels: the triangles in the boxes the design cut (30 on the left, 35 on
   the right of the model's parts) are cut out of the hull's parts and hung on nodes of their own, and both
   are **open at the start**: they slide 2.5 m along the hull to the tail. Walking up to a door offers "Hold [X] to close the door." ("to
   open the door." when shut); the 0.3 s hold toggles it and the panel slides shut or open in 0.8 s.
 * **The transport's ladder**: a ladder of our own at the design's place (rails x +-0.24, rungs every 0.3 m from the cabin floor up to the
-  cockpit floor) and the four cabin chairs at the design's places are drawn inside. On foot on the left side ahead of the door, with the
-  left door open, the transport's usable offers "Hold [X] to climb." (the hull's collision keeps a body about 2.2 m from the ladder's
-  foot, so the prompt is offered standing on the left side ahead of the door's middle; at the door itself the door's own hold wins).
-  Its 0.3 s hold starts `trans_in` (8.51 s: in through the left door, 4 s up the
-  ladder, the aisle, onto the pilot's seat at the controls) with the ring over it; the transport is flown only after it. **E landed**
-  plays `trans_out` (7.543 s) down and out through the door; the last walk ends in the doorway, so the body is set down on the ground
-  just outside the left door as a standing start (`testtools::teleport`: put down by its position alone, its last ground position still
-  the animated frame's in the doorway, the hull's collision moved it back there the same frame), facing away from the hull; a shut left
-  door opens for the exit. That spot holds only where the ground there is level with the hull's bottom and has room for a body
+  cockpit floor) and the four cabin chairs at the design's places are drawn inside. The doorways are **open to walk through**: a placed
+  transport's collision leaves out its model's two sliding-door collision shells (`TRANSPORT_DOOR_SHELLS`: h_0d586bb8 left, h_1697ad1d
+  right, 44 triangles each, 878 of 966 left), which lay across the open doorways while the hull's own collision has them open and the
+  cabin walkable inside. A body walks in through either door and to the ladder's foot. Standing at the ladder in the cabin (`LADDER_REACH`
+  1.8 m and `LADDER_ZONE_Z`: behind the doorway's middle, so the door's own hold keeps its place at the doorway; no door has to be open),
+  the transport's usable offers "Hold [X] to climb." Its 0.3 s hold starts `trans_in` (5.40 s: 4 s up the ladder, onto the pilot's seat
+  at the controls) with the ring over it; the transport is flown only after it. **E landed** plays `trans_out` (5.20 s: the seat back
+  and turned, up from it, down the ladder); the climb ends at the ladder's foot in the cabin, so the body is set down on the ground just
+  outside the left door as a standing start (`testtools::teleport`: put down by its position alone, its last ground position still the
+  animated frame's in the cabin, the hull's collision moved it back there the same frame), facing away from the hull; a shut left door
+  opens for the exit. That spot holds only where the ground there is level with the hull's bottom and has room for a body
   (`Arena::clear`); where a map has a rock or a wall there, the body is set down at the ride's own exit spot (`exit_among`'s, the
   driver's side). The camera heading is the nearest to the body's facing with its whole boom clear of the hull
   (`clear_follow_yaw`: straight behind the body is into the transport's collision, which the follow camera's wall test meets from within,
@@ -6172,8 +6185,9 @@ word "climb") over the whole move at the HUD's place (play_chopper_board.rs). **
   1.54) and (-2.64, -1.05, 2.74); its 1 s also wrecks the 40 HP transport at 11.40).
 * **Not done** (the rest of #973): the furnished interior of the transport (the walls, floor, cockpit and hatch of play_interior.rs). While
   the body is inside the transport the follow camera has no cabin to sit in yet (no interior) and presses close to it, in `trans_in` and
-  `trans_out` alike; after `trans_out` it is outside the hull with its whole boom clear.
+  `trans_out` alike; after `trans_out` it is outside the hull with its whole boom clear. A shut door's panel is drawn only: the doorway
+  has no collision while the panel is shut either, so a body can walk through a shut door.
 * **Hooks**: `BF_BOARD_LOG=1` logs each move's start and end, the door cut, each door's toggle, who boards the transport's cabin chairs and
-  who stays out and why, and the body set down after `trans_out` with its camera yaw. Run on the flat test map
+  who stays out and why, and the body set down after `chop_out` and `trans_out` with its camera yaw. Run on the flat test map
   (`BF_TEST_PLACE=1.0,Attack chopper,4,0` with `BF_TEST_GOTO` walking at the steps and `BF_TEST_VEHICLE_LEAVE`; the transport with
   `BF_TEST_USE`), with captures of the climb, the seat, the doors sliding and the get-out.

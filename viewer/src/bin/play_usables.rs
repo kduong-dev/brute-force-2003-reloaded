@@ -255,17 +255,17 @@ impl Usable {
             if chopper && !transport && !v.hanging() {
                 return None;
             }
-            // (#973: the transport's ladder, through its open left door: the prompt is offered at the ladder's foot alone, and
-            // the transport must be down)
+            // (#973: the transport's ladder, in its cabin at the ladder's foot: the prompt is offered there, and the transport
+            // must be down; the doorways are open to walk through, so the climb needs no door open)
             let button = if transport {
-                if !super::chopper_board::ladder_ready(v) || super::chopper::aloft(v.object as u32) {
+                if super::chopper::aloft(v.object as u32) {
                     return None;
                 }
-                // (the left side, ahead of the passenger door: the door's own hold keeps the door)
+                // (behind the doorway's middle: the door's own hold keeps its place at the doorway)
                 let local = v.place().inverse().transform_point3(at);
                 let b = super::chopper_board::ladder_foot(v);
                 let to = Vec2::new(b.x - at.x, b.z - at.z);
-                if local.x > 0.0 || local.z > super::chopper_board::LADDER_ZONE_Z || (b.y - at.y).abs() > HEIGHT
+                if local.z > super::chopper_board::LADDER_ZONE_Z || (b.y - at.y).abs() > HEIGHT
                     || to.length() * if held { KEEP } else { 1.0 } > super::chopper_board::LADDER_REACH {
                     return None;
                 }

@@ -483,12 +483,6 @@ struct Gear {
 
 /// How far below a model's origin its lowest vertex lies (m): `WeaponModel::load` through its parts' offsets and turns, as the editor's
 /// `lift` measures it (play_testtools.rs `catalogue`). None if the model has no vertices.
-pub(super) fn lowest(game: &Game, arch: u32) -> Option<f32> {
-    let model = WeaponModel::load(game, arch).ok()?;
-    lowest_of(&model)
-}
-
-/// `lowest` of a loaded model.
 fn lowest_of(model: &WeaponModel) -> Option<f32> {
     let y = model.parts.iter()
         .flat_map(|p| p.geosets.iter().flat_map(move |g| g.positions.iter().map(move |v| (p.offset + p.rotation * Vec3::from(*v)).y)))
@@ -498,7 +492,7 @@ fn lowest_of(model: &WeaponModel) -> Option<f32> {
 
 impl Gear {
     /// The points of the model of archetype `arch` (its hardpoints: `WeaponModel::load`), each that it lacks at its measured place; a
-    /// foot it lacks is at the model's lowest point (`lowest`), where the hull stands on the ground (#824: the transport's origin is
+    /// foot it lacks is at the model's lowest point (`lowest_of`), where the hull stands on the ground (#824: the transport's origin is
     /// 2.27 m over its hull's bottom, so its feet are 2.27 m under its origin, and its gear and landings keep the hull on the floor).
     fn of(game: &Game, arch: Option<u32>) -> Gear {
         let model = arch.and_then(|a| WeaponModel::load(game, a).ok());

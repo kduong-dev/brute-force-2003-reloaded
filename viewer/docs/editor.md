@@ -923,10 +923,10 @@ game's vehicles are all a level's placements, and the game has no editor.
   chopper until #973 gives it its own flight, seats and doors). One put down is made as a level's chopper is: its `Vehicle` record
   (measured as a level's; the flight reads its hardpoints from its own model), its hit points and debris in the scenery's list
   (`Scenery::add_turret`), its collision in the arena (`Arena::place_vehicle`), its usable with the prompt "Hold [X] to fly the
-  chopper.", and the flight of play_chopper.rs flies it as it flies a level's, the ceiling's tops measured once for the map. The
-  transport model has no collision of its own in the data: it takes the chopper's (its footprint the same, 20 by 12 m), moved down
-  onto the transport's own hull's bottom (its hull reaches 2.27 m under its origin, where the editor stands it on the ground; the
-  chopper's bottom is 0.02 m over its origin). It flies as the chopper does (the same speeds and controls), and its type has no debris:
+  chopper.", and the flight of play_chopper.rs flies it as it flies a level's, the ceiling's tops measured once for the map. Each
+  chopper's collision is its own model's (`Arena::place_vehicle`); the transport's leaves out the collision shells of its two
+  sliding doors, which lay across the open doorways (the doors drawn are the hull's own triangles, cut out and slid, and the cabin is
+  walkable inside). It flies as the chopper does (the same speeds and controls), and its type has no debris:
   shot down, it dies where it is. Its name is `vehicle:<n>` as a placed hummer's (`BF_TEST_VEHICLE_ENTER=<s>,vehicle:<n>`). Put in the
   air, it hangs where it is put (a hummer falls there); in play it is got into within reach (as hanging clear of the ground, it
   has no spot to come out on until it lands) and flown from there.

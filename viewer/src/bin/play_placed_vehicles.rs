@@ -3,8 +3,9 @@
 //! spots, the sounds, its hit points, its death and its wreck. Since #824 the group also has the attack chopper (`fv_chopper`,
 //! play_chopper.rs `CHOPPER`) and a makeshift transport chopper (the original `xv_transport`, `TRANSPORT`): one put down is made as a
 //! level's chopper is (its model, hit points and collision, the usable of `Usable::of_chopper`) and play_chopper.rs's flight flies it;
-//! the transport has no collision of its own in the data and takes the chopper's. docs/play/vehicles.md ("A hummer the map editor puts
-//! down", "Choppers the map editor puts down") and docs/editor.md have the checks.
+//! the transport's collision is its own model's parts without its two sliding doors' collision shells, which lie across the open
+//! doorways (`TRANSPORT_DOOR_SHELLS`). docs/play/vehicles.md ("A hummer the map editor puts down", "Choppers the map editor puts
+//! down") and docs/editor.md have the checks.
 //!
 //! The tool puts down a root where its see-through copy was (its lowest vertex, the tyres', on the ground, turned as the copy was) and
 //! marks it `LateVehicle`; this module makes it what a level's hummer is at the map's load, in that same frame (`late_vehicles`), once
@@ -84,6 +85,12 @@ pub(super) struct LateVehicle {
 /// its hangar among them, and 1 LU_OUTDOOR: #662's count over the levels). The demo's choice: a placement's own light-usage is its
 /// level's, and nothing in the data picks one for a hummer put down anywhere.
 pub(super) const LIGHT_USAGE: u8 = LU_GEOSET;
+
+/// The transport model's two sliding-door collision shells, by their part names in its collision (`h_0d586bb8` the left, 44
+/// triangles, and `h_1697ad1d` the right, 44): each lies across its doorway, while the hull's own collision (#973) has the doorway
+/// open and the cabin walkable inside. The doors drawn are the hull's own triangles, cut out and slid by play_chopper_board.rs, so
+/// a placed transport leaves these two parts out of its collision: left in, they are invisible barriers across both doorways.
+const TRANSPORT_DOOR_SHELLS: [u32; 2] = [0x0D58_6BB8, 0x1697_AD1D];
 
 /// Whether `kind` is a chopper the object tool puts down (#824, `VEHICLES`): the attack chopper (`fv_chopper`, play_chopper.rs
 /// `CHOPPER`) or the makeshift transport chopper (the original `xv_transport`, `TRANSPORT`). Both are made a level's chopper is and
@@ -217,19 +224,15 @@ fn late_vehicles(mut commands: Commands, placed: Query<(Entity, &LateVehicle, &T
             bf_viewer::arena::physics_tris(&game.0, arch).into_iter().map(|(t, _, m)| (t, m)).collect()
         };
         let mut tris = physics(arch);
-        // (the transport model has no collision of its own in the data: it takes the chopper's, its footprint the same, #824; the
-        // transport's hull reaches 2.27 m under its origin, the chopper's 0.02 m over it, so the chopper's collision moved down by that
-        // stands on the transport's own ground plane in the frame the editor put it in)
-        if tris.is_empty() && kind == super::chopper::TRANSPORT {
-            if let Some(a) = game.0.object_meshes.get(&super::chopper::CHOPPER).copied() {
-                tris = physics(a);
-                if let (Some(low), Some(chopper_low)) = (super::chopper::lowest(&game.0, arch), super::chopper::lowest(&game.0, a)) {
-                    for (t, _) in &mut tris {
-                        for v in t {
-                            v.y += low - chopper_low;
-                        }
-                    }
-                }
+        // (#973: the transport's collision is its own model's, but its two sliding doors' collision shells lie across the open
+        // doorways: left out, as the doors drawn are the hull's own triangles that play_chopper_board.rs cuts out and slides, and
+        // the body walks in through either doorway to the cabin and the ladder's foot)
+        if kind == super::chopper::TRANSPORT {
+            let parts = bf_viewer::arena::part_tris(&game.0, arch);
+            let shells = parts.iter().filter(|p| TRANSPORT_DOOR_SHELLS.contains(&p.name)).count();
+            let kept: Vec<_> = parts.into_iter().filter(|p| !TRANSPORT_DOOR_SHELLS.contains(&p.name)).collect();
+            if shells > 0 && !kept.is_empty() {
+                tris = bf_viewer::arena::stood(&kept, &[]);
             }
         }
         let blocker = game.0.archetype_blocker(arch).map(|s| game.0.collision(s)).unwrap_or_default();

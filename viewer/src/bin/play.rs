@@ -8020,10 +8020,12 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     }
     // (a rider in a hummer's seat, #561, is left out of the bodies that meet, stand on a floor and are placed here: its seat holds it,
     // play_vehicle_riders.rs `seat`, the controlled character too after a hand-over to a rider; and so is one lying limp, thrown out of
-    // a hummer, #668: its ragdoll has it, play_vehicle_seated.rs `lying`)
-    let player_first = !player.dead && !vehicle_riders::rides(&player) && !vehicle_seated::lying(&player);
+    // a hummer, #668: its ragdoll has it, play_vehicle_seated.rs `lying`; and so is a body a chopper's climb in or out is playing for
+    // (#985, play_chopper_board.rs `moving_who`): its place is the move's, its pose on the steps through the hull's own collision;
+    // `player_first` is false for it too, so the head of `units` (then the first free squad mate) is no one's player)
+    let player_first = !player.dead && !vehicle_riders::rides(&player) && !vehicle_seated::lying(&player) && !chopper_board::moving_who(player.who());
     let mut units: Vec<&mut Player> = std::iter::once(&mut *player).chain(squad.0.iter_mut())
-        .filter(|u| !u.dead && !vehicle_riders::rides(u) && !vehicle_seated::lying(u)).collect();
+        .filter(|u| !u.dead && !vehicle_riders::rides(u) && !vehicle_seated::lying(u) && !chopper_board::moving_who(u.who())).collect();
     collide(&mut units, player_first);
     // on the map: stand on the floor under the feet (terrain, or an object's floor within a
     // step; the game's collision surfaces, floors up to 65 degrees), fall off ledges, slide down
