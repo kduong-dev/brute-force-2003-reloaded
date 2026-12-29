@@ -86,11 +86,31 @@ impl Bank {
 #[derive(Component, Default)]
 struct Motor {
     voices: [Option<Entity>; 9],
+    running: bool,
     airborne: bool,
     inside: f32,
     last: f32,
     fade: f32,
     transition: Option<usize>,
+}
+
+impl Motor {
+    /// Boarding powers the engine even before the Shrike pilot's second hold. A hovering hull
+    /// keeps its flight state on exit, so taking its seat again must not replay takeoff.
+    fn update(&mut self, running: bool, up: bool, shrike: bool) {
+        if !running {
+            self.transition = None;
+            self.fade = 0.;
+            self.inside = 0.;
+        } else if !self.running {
+            self.last = 0.;
+            self.inside = if !shrike && !up { 1. } else { 0. };
+        } else if !shrike && self.airborne != up {
+            self.transition = Some(if up { 0 } else { 1 });
+        }
+        self.airborne = up;
+        self.running = running;
+    }
 }
 
 /// Reference crossfades from #983 fly3.py. Speed is a fraction of the craft's top speed.
@@ -102,8 +122,8 @@ fn mix(craft: Craft, v: f32, inside: f32) -> [(f32, f32); 9] {
     let b = ((v - 0.65) / 0.4).clamp(0., 1.) * FRAC_PI_2;
     let gain = (0.8 + 0.5 * v) * (1. - inside);
     [
-        (pit, 1. - inside),
-        (pit, 1. - inside),
+        (pit, 1.),
+        (pit, 1.),
         (rate, gain * a.cos().max(0.)),
         (rate, gain * a.sin() * (0.8 * b).cos()),
         (rate, gain * b.sin() * 0.9),
@@ -114,7 +134,7 @@ fn mix(craft: Craft, v: f32, inside: f32) -> [(f32, f32); 9] {
     ]
 }
 
-/// Follow the ship in world space. The chase pilot hears the full mix, and a player back in a cabin hears the damped hover.
+/// Only the occupied pilot station plays. On the ground the crew ships idle on the damped engine and rumble.
 #[allow(clippy::too_many_arguments)]
 fn engines(
     mut commands: Commands,
@@ -125,7 +145,7 @@ fn engines(
     player: Res<Player>,
     pilot: Res<Pilot>,
     mode: Res<State<editor::EditorMode>>,
-    mut stations: Query<(Entity, &Station, &Transform, Has<Airborne>, Option<&mut Motor>)>,
+    mut stations: Query<(Entity, &Station, Has<Airborne>, Option<&mut Motor>)>,
     mut voices: Query<(&mut Voice, Option<&AudioSink>)>,
 ) {
     let Some(arena) = world::arena() else { return };
@@ -133,7 +153,7 @@ fn engines(
     let quiet = script::in_cutscene() || *mode.get() == editor::EditorMode::Edit;
     let log = std::env::var_os("BF_SOUND_LOG").is_some();
     let mute = std::env::var_os("BF_MUTE").is_some();
-    for (root, s, at, up, motor) in &mut stations {
+    for (root, s, up, motor) in &mut stations {
         let shrike = s.craft.shrike();
         let bank = &mut banks.0[shrike as usize];
         bank.prepare(shrike, &game.0, &mut sources);
@@ -141,39 +161,27 @@ fn engines(
             commands.entity(root).insert(Motor::default());
             continue;
         };
-        let ride = pilot.ride.as_ref().filter(|r| r.root == root && r.flying);
-        let d = if ride.is_some() {
-            0.
-        } else {
-            vehicles::listener().unwrap_or(player.position).distance(at.translation)
-        };
-        // The e40 library falloff and max distance, also used for the crew ships by choice.
-        let gain = triggers::sounds::distance_gain(d, 30., 125.);
-        let alive = !quiet && !s.lost(&arena) && gain > 0.;
-        // Placed Shrikes are already hovering. The crew ships start on lift-off and stop at touchdown.
-        let runs = alive && (up || shrike);
-        // ray_of only sees the static grid. After lift-off, test the live hull above and below the listener.
-        let inside = !shrike
-            && ride.is_none()
-            && up
-            && d < 62.
-            && [Vec3::Y, Vec3::NEG_Y]
-                .iter()
-                .all(|dir| arena.ray_object(player.position, *dir, 15.).is_some_and(|(_, hit)| hit == Some(s.object as usize)));
-        // Reloaded fades cabin changes over a quarter second and starts or stops engines over a third.
-        m.inside = (m.inside + if inside { dt * 4. } else { -dt * 4. }).clamp(0., 1.);
-        m.fade = (m.fade + if runs && (shrike || bank.handles.len() > 2) { dt * 3. } else { -dt * 3. }).clamp(0., 1.);
-        if m.airborne != up && !shrike {
-            m.airborne = up;
-            m.transition = alive.then_some(if up { 0 } else { 1 });
-            for id in &mut m.voices[..2] {
+        let ride = pilot.ride.as_ref().filter(|r| r.root == root);
+        let running = ride.is_some() && !quiet && !s.lost(&arena);
+        if log && running != m.running {
+            println!("ship sound: {:?} engine {}", s.craft, if running { "started" } else { "stopped" });
+        }
+        let changed = m.airborne != up;
+        m.update(running, up, shrike);
+        // Stop even a long landing recording on exit. Clear pending cues before a late bank can start them.
+        if !running || (changed && !shrike) {
+            let count = if running { 2 } else { m.voices.len() };
+            for id in &mut m.voices[..count] {
                 if let Some(e) = id.take() {
                     commands.entity(e).try_despawn();
                 }
             }
         }
-        if !alive {
-            m.transition = None
+        if !running { continue; }
+        // Reloaded fades between idle and flight over a quarter second and starts the loops over a third.
+        m.inside = (m.inside + if !shrike && !up { dt * 4. } else { -dt * 4. }).clamp(0., 1.);
+        if shrike || bank.handles.len() > 2 {
+            m.fade = (m.fade + dt * 3.).min(1.);
         }
         let handles = &bank.handles;
         if handles.is_empty() {
@@ -181,9 +189,9 @@ fn engines(
         }
         let v = ride.map_or(0., |r| (r.velocity.length() / s.craft.top_speed()).min(1.));
         let layers = mix(s.craft, v, m.inside);
-        if log && (m.transition.is_some() || (runs && player.sim_time >= m.last)) {
+        if log && (m.transition.is_some() || player.sim_time >= m.last) {
             println!(
-                "ship sound: {:?} up={up} transition={:?} speed={v:.2} pitch={:.3} gain={gain:.2} cabin={:.2}",
+                "ship sound: {:?} up={up} transition={:?} speed={v:.2} pitch={:.3} idle={:.2}",
                 s.craft,
                 m.transition,
                 if shrike { 1. } else { layers[2].0 },
@@ -196,7 +204,6 @@ fn engines(
             let (pitch, level) = if shrike { (1., 0.9) } else { layers[i] };
             // Leave headroom beneath the long take-off and landing recordings.
             let own = level
-                * gain
                 * if once {
                     1.
                 } else if shrike {
@@ -204,7 +211,7 @@ fn engines(
                 } else {
                     0.7 * m.fade
                 };
-            let stop = if once { !alive } else { m.fade <= 0. || (i >= 7 && m.inside == 0.) };
+            let stop = !once && (m.fade <= 0. || (i >= 7 && m.inside == 0.));
             if let Some(e) = m.voices[i] {
                 if let Ok((mut voice, sink)) = voices.get_mut(e) {
                     if stop {
@@ -244,6 +251,30 @@ fn engines(
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// An exit cancels queued takeoff and landing audio even if the bank is still loading.
+    #[test]
+    fn engine_follows_boarding() {
+        let mut motor = Motor::default();
+        motor.update(false, true, true);
+        assert!(!motor.running);
+        motor.update(true, true, true);
+        assert!(motor.running && motor.transition.is_none());
+        motor.update(false, true, true);
+        assert!(!motor.running);
+        motor.update(true, false, false);
+        assert!(motor.running && motor.inside == 1.);
+        motor.update(true, true, false);
+        assert_eq!(motor.transition, Some(0));
+        motor.update(false, true, false);
+        assert!(!motor.running && motor.transition.is_none());
+        motor.update(true, true, false);
+        assert_eq!(motor.transition, None);
+        motor.update(true, false, false);
+        assert!(motor.running && motor.transition == Some(1));
+        motor.update(false, false, false);
+        assert!(!motor.running && motor.transition.is_none());
+    }
+
     /// #983's hover and cruise are distinct, with the same balance 25% higher on the Phoenix.
     #[test]
     fn flight_mix() {
@@ -252,6 +283,6 @@ mod tests {
         assert!(hover[2].1 > 0. && hover[3].1 == 0. && cruise[3].1 > 1. && cruise[2].1 < 0.001);
         assert_eq!(mix(Craft::Phoenix, 0.6, 0.)[3].0, 1.25 * cruise[3].0);
         let cabin = mix(Craft::Atlas, 0., 1.);
-        assert!(cabin[..7].iter().all(|v| v.1 == 0.) && cabin[8].1 > 0.);
+        assert!(cabin[2..7].iter().all(|v| v.1 == 0.) && cabin[8].1 > 0.);
     }
 }
