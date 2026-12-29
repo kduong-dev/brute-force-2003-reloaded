@@ -107,7 +107,7 @@ use bevy::window::PrimaryWindow;
 use bf_viewer::bf::hash::h;
 use bf_viewer::bf::menus::{GameMenu, GameMenus, ItemKind, MenuItem, MenuStyle};
 
-use super::super::fonts::{self, Record, RecordText, BODY14};
+use super::super::fonts::{self, Record, RecordText};
 use super::super::mission::endmenu;
 use super::super::pause_menu::{row_colour, Pulse};
 use super::super::profiles::ProfileParams;
@@ -217,7 +217,7 @@ const ARROW_SIZE: f32 = 32.0;
 /// 20-high box at y 100 (under the title bar, the panel's dark inside starting at about y 97; the
 /// first row at 130).
 const TAB_AT: Vec2 = Vec2::new(80.0, 100.0);
-const TAB_GAP: f32 = 20.0;
+const TAB_GAP: f32 = 10.0;
 const TAB_HEIGHT: f32 = 20.0;
 /// The marks of a tab with more rows than fit (the demo's own; no tab has seven rows yet: Gameplay's
 /// six are all `SHOWN`, its Subtitles row waits for #382, and Settings 4, 6 and 7's rows come after it):
@@ -339,6 +339,14 @@ const FIRST_PERSON: Row = Row {
     control: Control::Spinner { choices: ON_OFF, get: |s| on_off(s.first_person), set: |s, i| s.first_person = i == 0 },
     about: &[Say::Demo("Look through the character's eyes. P switches the view in play."),
              Say::Demo("Look from behind the character, as the game does. P switches the view in play.")],
+};
+/// The two pilot layouts in #1006. The setting is shared by helicopters and large aircraft.
+const FLIGHT: Row = Row {
+    label: Say::Demo("Flight:"),
+    control: Control::Spinner { choices: &[Say::Demo("Rifle aim"), Say::Demo("Classic")],
+        get: |s| usize::from(s.classic_flight), set: |s, i| s.classic_flight = i == 1 },
+    about: &[Say::Demo("Mouse / RS to pitch and turn. W/S or triggers for height. A/D or LS to slide. Hold Alt or click and hold RS to look."),
+             Say::Demo("W/S forward and back. A/D turn. Space climbs, Shift descends. On a pad use LS and the triggers.")],
 };
 /// HUD (the demo's own, #510): `Settings::hud`, what `BF_NO_HUD` turns off (which still wins):
 /// the HUD is on or off for a level as it starts (`hud::no_hud`, kept in `hud::HudOff`), so a change
@@ -470,15 +478,12 @@ const CHECK_UPDATES: Row = Row {
 /// debug labels). Video's rows are the ticket's six (#509): Window Mode, Resolution, Monitor, VSync,
 /// Frame Cap and Brightness. Gameplay's rows are the six the product owner picked (#506's decisions 4 and 5,
 /// #510): the game's AIMING and Look Sensitivity, the demo's Mouse Sensitivity and its three toggles
-/// (Subtitles waits for #382). Six is all the screen shows without scrolling (`SHOWN`). The strip has room for
-/// five words (from x 80 to 530 with 20 between): today four show, the two without rows staying hidden; before
-/// CONTROLS and LANGUAGE get rows, GAME FILES' two rows move to another tab (as its seventh and eighth,
-/// scrolled) or the words shrink (`the_tab_strip_fits`).
+/// (Subtitles waits for #382). Six rows fit without scrolling. CONTROLS holds the flight choice (#1006).
 pub(super) static TABS: [Tab; 6] = [
     Tab { name: "AUDIO", rows: &[MASTER, SOUND_EFFECTS, MUSIC, SPEECH] },
     Tab { name: "VIDEO", rows: &[WINDOW_MODE, RESOLUTION, MONITOR, VSYNC, FRAME_CAP, BRIGHTNESS] },
     Tab { name: "GAMEPLAY", rows: &[AIMING, LOOK_SENSITIVITY, MOUSE_SENSITIVITY, FIRST_PERSON, HUD, HELP_LINE] },
-    Tab { name: "CONTROLS", rows: &[] },
+    Tab { name: "CONTROLS", rows: &[FLIGHT] },
     Tab { name: "LANGUAGE", rows: &[] },
     Tab { name: "GAME FILES", rows: &[GAME_FOLDER, CHECK_UPDATES] },
 ];
@@ -717,9 +722,9 @@ fn tab_boxes() -> Vec<(usize, f32, f32)> {
     }).collect()
 }
 
-/// The tabs' record: OPTIONS' buttons' style has no font, so body 14 (play_fonts.rs `record_of`).
+/// Six tabs use the smaller body record so CONTROLS fits alongside PROFILE.
 fn tab_record() -> &'static Record {
-    &BODY14
+    &fonts::BODY12
 }
 
 /// The screen opens (OPTIONS on the main menu, play_menu.rs `input`; SETTINGS on the pause menu,
@@ -2237,7 +2242,7 @@ mod tests {
             [factor_text(mouse_factor(v)), factor_text(pad_look_factor(v))]
         }).chain([factor_text(pad_look_factor(0.333))]);
         for word in words {
-            assert!(BODY14.measure(&word) <= inside, "{word}: {}", BODY14.measure(&word));
+            assert!(fonts::BODY14.measure(&word) <= inside, "{word}: {}", fonts::BODY14.measure(&word));
         }
     }
 
@@ -2528,19 +2533,23 @@ mod tests {
         assert!(box_legends(&GameMenus::default()).is_empty());
     }
 
-    /// The tabs: AUDIO, VIDEO, GAMEPLAY and GAME FILES (#801) have rows today, so they show, in TABS' order,
-    /// and their words fit across the panel's inside (to the description box's right edge, 530) with their
-    /// gaps; so do the five settings tabs' words, for when CONTROLS and LANGUAGE get rows (six don't: TABS' note).
+    /// The flight spinner resets independently of gameplay settings.
+    #[test]
+    fn reset_flight_layout() {
+        let Control::Spinner { get, set, .. } = FLIGHT.control else { panic!() };
+        let mut settings = Settings::default();
+        assert_eq!(get(&settings), 0);
+        set(&mut settings, 1);
+        assert!(reset_tab(&settings, 2).classic_flight);
+        assert!(!reset_tab(&settings, 3).classic_flight);
+    }
+
+    /// All visible tabs and gaps fit within the panel's right edge.
     #[test]
     fn the_tab_strip_fits() {
-        assert_eq!(shown_tabs(), [0, 1, 2, 5]);
+        assert_eq!(shown_tabs(), [0, 1, 2, 3, 5]);
         let (_, x, w) = *tab_boxes().last().unwrap();
         assert!(x + w <= 530.0, "{}", x + w);
-        let words: f32 = TABS[..5].iter().map(|t| tab_record().measure(t.name)).sum();
-        let right = TAB_AT.x + words + TAB_GAP * 4.0;
-        assert!(right <= 530.0, "{right}");
-        let all: f32 = TABS.iter().map(|t| tab_record().measure(t.name)).sum();
-        assert!(TAB_AT.x + all + TAB_GAP * 5.0 > 530.0, "six fit now: TABS' note can go");
     }
 
     /// The screen opens on the first tab with rows, its first row, every clock at its start; a tab
@@ -2552,7 +2561,7 @@ mod tests {
         assert_eq!((clocks.pulses.len(), clocks.since, clocks.arrows), (TABS[0].rows.len(), 2.0, Pulse::START));
         assert_eq!(open(&mut clocks, 3.0, Some(2)).tab, 2);
         assert_eq!(open(&mut clocks, 3.0, Some(1)).tab, 1, "VIDEO has its six rows");
-        assert_eq!(open(&mut clocks, 3.0, Some(3)).tab, 0, "CONTROLS has no rows yet");
+        assert_eq!(open(&mut clocks, 3.0, Some(3)).tab, 3, "CONTROLS has flight");
         assert_eq!(open(&mut clocks, 3.0, Some(2)).describe(), "GAMEPLAY row 0");
     }
 

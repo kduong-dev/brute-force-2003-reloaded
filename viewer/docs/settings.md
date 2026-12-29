@@ -5,18 +5,22 @@ keeps them from one run to the next; the `BF_*` hooks that existed before it sti
 the store, the file, the hooks and the change notification. **The OPTIONS screen (#507, [menu.md](menu.md)
 "OPTIONS", `play_settings_menu.rs`) changes the four audio volumes, the Video tab's six rows and the Gameplay
 tab's six rows now**
-(AIMING, Look Sensitivity, `mouse_sensitivity`, `first_person`, `hud`, `help_line`: #510), **and GAME FILES'
+(AIMING, Look Sensitivity, `mouse_sensitivity`, `first_person`, `hud`, `help_line`: #510), **the CONTROLS tab's Flight choice (#1006), and GAME FILES'
 Check for Updates** (#770; the first-run setup's last page has it as a tick box), a change
 saved at once (**AIMING and Look Sensitivity are the player profile in force's options since #744**, kept in
 the profiles' save files, not here: "The profile's options" below and [saves.md](saves.md) "Player profiles"), and **the volumes are live (#508, [play/sounds-and-test-hooks.md](play/sounds-and-test-hooks.md)
 "The sound classes")**; **the Video tab (#509, below: "The Video tab") sets the window, VSync, a frame cap and
 the 3D view's brightness**; **the pause menu's SETTINGS row (#514, [play/pause-menu.md](play/pause-menu.md)
 "The items", `play_pause_settings.rs`) opens the same OPTIONS screen over the paused game**, so every row
-below can be changed in play too (see "From the pause menu"); controls (#511) and the languages (#512, #513)
+below can be changed in play too (see "From the pause menu"); the remaining control bindings (#511) and the languages (#512, #513)
 are the epic's next tickets: each reads and writes its keys
 through what is here, and adds its rows to the OPTIONS screen's `TABS`. The research behind the epic is in the git-ignored
 `todo/settings-epic/` (`leads.md`, `notes.md`); the product owner's decisions (2026-12-06) are in #8
 and #506.
+
+Flight (#1006) was checked in the pause menu on e34. Three tab advances opened CONTROLS,
+and Right changed Rifle aim to Classic at 7.07 s in the settings log. Tests cover restoring the
+default on this tab and saving and rereading Classic.
 
 ## Where a value comes from
 
@@ -179,7 +183,7 @@ a file that can't be read.
 
 ## The settings
 
-19 keys in five sections (the settings screen's tabs: audio, video, gameplay, language and game_files, the
+20 keys in five sections (the settings screen's tabs: audio, video, gameplay, language and game_files, the
 last OPTIONS' GAME FILES tab: #770), in `Settings`
 and the `settings!` list (`KEYS`: the order the file lists them). The five player profile options that were
 keys until #744 (`aim_invert`, `look_sensitivity`, and the controls section's `trigger_setup`,
@@ -203,6 +207,7 @@ themselves. "Read now" is what the demo does with it today; the others are read 
 | `brightness` | 0 to 2 | 1.0 | the demo's own: the game's gamma ramp is the identity (FUN_00068340 calls FUN_00067d90 with 1.0), no option changes it | **now**: the 3D view's brightness pass (`play_brightness.rs`), at once; the Video tab's Brightness slider (#509: 0% to 200%, 100% as drawn); hook `BF_BRIGHTNESS` |
 | **gameplay** | | | | |
 | `mouse_sensitivity` | 0.05 to 10 | 1.0 | the demo's own (decision 4): a factor on the mouse look's 0.004 radians a pixel | **now**: the mouse's look (`play.rs` `read_input`) and the turret gun's, every frame, so a change acts at the next mouse move; written by the OPTIONS screen's Mouse Sensitivity (#510: twenty-one steps, x0.1 to x10, x1 in the middle) |
+| `classic_flight` | true / false | false | Reloaded's Flight choice (#1006) | OPTIONS / CONTROLS. Rifle aim by default, Classic when true. Applies on the next flight frame to helicopters and large ships. The settings round trip checks the non-default choice. |
 | `first_person` | true / false | false | the demo's own (#268: P toggles the view, which starts off) | **now**: the view the demo starts in and, when the setting changes, the view at once (`play_first_person.rs` `FirstPerson`'s creation and `toggle`); P still toggles the view in play and leaves the setting alone; `BF_FIRST_PERSON` decides the start over it; written by the OPTIONS screen's First-Person View (#510) |
 | `hud` | true / false | true | the demo's own: it is drawn, unless `BF_NO_HUD` | **now**: where `BF_NO_HUD` is read (`play_hud.rs` `no_hud`, asked once for a level as it starts and kept in `HudOff`: the HUD is all there or all away for the level, so a change comes with the next level), and `BF_NO_HUD` still wins; the Squad Command menu and the item list are made with it off (only `BF_NO_HUD` takes them away), and a turret's controls line stays (its three rings go: #478); written by the OPTIONS screen's HUD (#510) |
 | `help_line` | true / false | false | the demo's own: H toggles it, hidden at the start | **now**: the controls panel's start state (`play_testmap.rs` `spawn_test_map`) and at once when it changes (`play.rs` `read_input`); the panel is the test map's (`--test`), so this changes something there only; written by the OPTIONS screen's Help Line (#510) |
@@ -224,7 +229,7 @@ profile-inverted.xmb). Their names and words in a profile's file are the ones th
 | Option | Type, range | DEFAULT's | Where it comes from | Read by |
 |---|---|---|---|---|
 | `aim_invert` | true / false | false (INVERTED's true) | the game's `aim-invert-enabled` of the profile (profile-default.xmb h_e33245af, FUN_001a3030) | **now**: the mouse's look (`play.rs` `read_input`), the turret gun's and the vehicles' cameras; the OPTIONS screen's AIMING (Gameplay tab) and PROFILE OPTIONS' AIMING; `BF_AIM_INVERT` over it for a run (play_profiles.rs) |
-| `look_sensitivity` | 0 to 1 | 0.5 | the game's Look Sensitivity, the profile's `aim-sensitivity` (h_097a1c2e); the pad's look factor is this plus 0.5 (FUN_001e7a40) | the OPTIONS screen's Look Sensitivity (#510, the number beside it the pad's factor x0.5 to x1.5) and PROFILE OPTIONS' slider; **it is the pad's: nothing turns the view by it until the pad's play lands (#154)**, the mouse has `mouse_sensitivity` (`BF_PAUSE_LOG`'s look line prints the factor) |
+| `look_sensitivity` | 0 to 1 | 0.5 | the game's Look Sensitivity, the profile's `aim-sensitivity` (h_097a1c2e); the pad's look factor is this plus 0.5 (FUN_001e7a40) | the OPTIONS screen's Look Sensitivity (#510, the number beside it the pad's factor x0.5 to x1.5) and PROFILE OPTIONS' slider; the right stick uses this factor for rifle-aim flight (#1006), the mouse has `mouse_sensitivity` (`BF_PAUSE_LOG`'s look line prints the factor) |
 | `trigger_setup` | `"default"`, `"lefty"` | `"default"` | PROFILE OPTIONS' Trigger Setup (h_e760c6e6): the profile's `trigger-invert-enabled` (h_0f3499e2) | PROFILE OPTIONS shows and sets it; the pad's play #154 |
 | `thumbstick_setup` | `"default"`, `"lefty"`, `"legacy"`, `"legacy-left"` | `"default"` | PROFILE OPTIONS' Thumbstick Setup (h_e8e32532): the profile's `stick-invert-enabled` (h_160d7ccc) and `legacy-stick-enabled` (h_e4cd4901) | PROFILE OPTIONS; the pad's play #154 |
 | `vibration` | true / false | true | PROFILE OPTIONS' Controller Vibration (h_17cb3b5a): the profile's `vibration-enabled` (h_f189231f) | PROFILE OPTIONS; the rumble itself is #149's |

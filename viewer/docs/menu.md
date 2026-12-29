@@ -1605,17 +1605,17 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   * **The demo's own** (the product owner's decisions D1-D8 in the spec, 2026-12-06):
     * **The tabs** (D2, D6, D8). The game goes a page deeper (its OPTIONS page lists PROFILE
       OPTIONS, AUDIO PREFERENCES ...); the demo has one screen with a strip of tabs at (80, 100),
-      20 units apart, in OPTIONS' button style `h_ea5acf71` (body 14, normal 30 110 150, selected
+      10 units apart, in OPTIONS' button style `h_ea5acf71` (body 12 for the six tabs, normal 30 110 150, selected
       215 236 251, a black shadow), the open tab selected with the select-anim's echo, the strip
       fading in with the screen; the echo carries on from where it was when the screen is made
       again for a change of row or value. The words are the demo's: AUDIO, VIDEO, GAMEPLAY, CONTROLS,
       LANGUAGE, and Reloaded's GAME FILES (#801). A tab without rows isn't shown, nor the strip with fewer
-      than two: today AUDIO (four volumes), VIDEO (six rows, #509), GAMEPLAY (six rows, #510) and GAME FILES
+      than two: today AUDIO (four volumes), VIDEO (six rows, #509), GAMEPLAY (six rows, #510), CONTROLS
+      (Flight, Rifle aim or Classic, #1006) and GAME FILES
       (two rows: Game Folder, the folder the game's files are read from, and A to copy them from the disc
       into another through the first-run setup's pages, over the menu, [setup.md](setup.md) "OPTIONS' Game
-      Folder"; and Check for Updates, ON / OFF, #770: "A newer release" below). The strip has room for five
-      tabs' words, so GAME FILES' two rows move to another tab (or the words shrink) before CONTROLS and
-      LANGUAGE get rows. Q / E (the pad's LB / RB) open the tab before or after,
+      Folder"; and Check for Updates, ON / OFF, #770: "A newer release" below). The tab strip width test checks the fit with CONTROLS
+      visible. Q / E (the pad's LB / RB) open the tab before or after,
       round, with the move sound: the rows swap at once, the first row selected with its pulse at
       the peak, the description fading in again, the title not typing again.
     * **The value beside a slider** (D3): "50%", left-aligned at x 488 on the row, in the control's
