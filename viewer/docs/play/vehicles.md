@@ -4842,15 +4842,21 @@ changes with the layout. Hummers keep their own steering and camera.
 
 | Keyboard and mouse | Controller | Rifle aim |
 |---|---|---|
-| Mouse down / up | Right stick down / up | Lower the nose to accelerate, raise it to brake and reverse. AIMING inversion swaps these. |
+| Mouse forward / back | Right stick down / up | Lower the nose to accelerate, raise it to brake and reverse. AIMING inversion swaps these. |
 | Mouse left / right | Right stick left / right | Yaw and bank together. |
 | W / S | Right / left trigger | Lift and descend. Add lift to compensate for pitch and bank. |
 | A / D | Left stick left / right | Slide in hover. At cruise a ship banks into the turn. |
 | Hold left Alt | Hold the right stick button | Look independently. Release to return to the chase view. |
 
 `play_flight_aim.rs` uses the rifle mouse scale and the profile's stick sensitivity. It reads the turret
-pad's calibrated sticks and test hooks. A 0.2 s pause lets the pilot reposition the mouse. With no
+pad's calibrated sticks and test hooks. In Standard, pushing the mouse toward the top of the desk
+dips the nose. Free look still follows the on-foot camera convention. A 0.2 s pause lets the pilot reposition the mouse. With no
 more input the tilt decays and the craft brakes to a hover. Pitch and bank commands saturate at one.
+
+In Rifle aim a critically damped spring carries pitch, turn and slide through changes of direction.
+A step input reaches 90% of the requested response in about 0.49 s in hover or 0.60 s at cruise,
+before the airframe's own inertia. These times are Reloaded tuning. Vertical thrust still uses
+the existing climb and descent acceleration limits. Classic bypasses the spring.
 Helicopters retain #562's 0.35 and 0.45 rad limits, 29 m/s top speed, landing assist, collision sweep
 and spool. The gear's existing blend into the ground normal still applies at a slow landing.
 
@@ -4861,7 +4867,15 @@ levels near the ground and on pilot exit. These are handling choices, independen
 The earlier timed flight recipes are for Classic (`BF_TEST_SETTINGS=classic_flight=true@0`).
 In Rifle aim the same `BF_TEST_PILOT` fields ask for lift, nose-down tilt and right turn.
 
-**Checks for #1006**. In private captures on sdm_e10 with `--test`, `BF_VEHICLE_LOG=1`,
+**Standard mouse and control smoothing**. On sdm_e10 with `--test`, the pilot took
+`fv_chopper_4` at 1 s with `BF_TEST_KEYS="2,w,2.6;7,a,1;11,s,6"` and
+`BF_TEST_MOUSE="5,0,-8,0.75;5.8,14,0,1"` at 15 fps. The nose dipped 0.8 degrees by
+5.20 s and 14.1 degrees by 6 s. A separate pull of +8 on the second pad raised it 14.1 degrees.
+Repeating the forward run at 30 and 60 fps with half and quarter mouse deltas per frame,
+all three stopped in the air by 10 s and landed heading -66.7 degrees within 0.84 m of each
+other horizontally. The ship check below now uses -8 for the first mouse move.
+
+**Original checks for #1006 before mouse reversal and smoothing**. In private captures on sdm_e10 with `--test`, `BF_VEHICLE_LOG=1`,
 `BF_TEST_VEHICLE_ENTER=1.0,fv_chopper_2`, `BF_TEST_KEYS="2,w,4;9,d,1;13,s,7"` and
 `BF_TEST_RSTICK="6,0,-0.65,1;7,0.65,0,1"`, the helicopter banked, came to rest in the
 air and landed heading -47.3 degrees at 15, 30 and 60 fps. The landing times were 18.47,

@@ -9,7 +9,16 @@ pub(super) fn free(keys: &ButtonInput<KeyCode>, pads: &Query<&Gamepad>) -> bool 
     keys.pressed(KeyCode::AltLeft) || pads.iter().next().is_some_and(|p| p.pressed(GamepadButton::RightThumb))
 }
 
-/// The same cursor capture, sensitivity and vertical direction as the on-foot view.
+/// Pushing the mouse forward dips the nose in Standard flight. Free look keeps the camera's
+/// vertical axis. Apply the profile inversion after combining this with the unmodified stick.
+fn aim_delta(mut mouse: Vec2, stick: Vec2, look: bool, inverted: bool) -> Vec2 {
+    if !look { mouse.y = -mouse.y; }
+    let mut delta = mouse + stick;
+    delta.y *= pause_menu::AimInvert(inverted).sign();
+    delta
+}
+
+/// The same cursor capture and sensitivity as the on-foot view.
 #[derive(SystemParam)]
 pub(super) struct Input<'w, 's> {
     pub(super) settings: Res<'w, Settings>,
@@ -53,9 +62,10 @@ impl Input<'_, '_> {
         if !look || ship {
             let captured = self.windows.single().is_ok_and(|w| w.cursor_options.grab_mode != CursorGrabMode::None);
             let (stick, mouse) = pad.look(now, keys, &self.buttons, &self.motion, captured, pads);
-            mouse_x = mouse.x * self.settings.mouse_turn();
-            delta = mouse * self.settings.mouse_turn() + stick * stick * stick * (2.0 * self.settings.pad_look() * dt);
-            delta.y *= pause_menu::AimInvert(self.settings.profile.aim_invert).sign();
+            let mouse = mouse * self.settings.mouse_turn();
+            mouse_x = mouse.x;
+            let stick = stick * stick * stick * (2.0 * self.settings.pad_look() * dt);
+            delta = aim_delta(mouse, stick, look, self.settings.profile.aim_invert);
         }
         let key = |k| if keys.pressed(k) { 1.0 } else { 0.0 };
         Push { delta, mouse_x, look, hook, slide: (left.x + key(KeyCode::KeyD) - key(KeyCode::KeyA)).clamp(-1., 1.),
@@ -70,6 +80,9 @@ pub(super) struct Aim {
     pub(super) roll: f32,
     pub(super) slide: f32,
     pub(super) orbit: Vec2,
+    target_pitch: f32,
+    /// Pitch, turn and slide rates carried through changes of direction.
+    rates: Vec3,
     still: f32,
     pending: f32,
     turn: f32,
@@ -88,12 +101,12 @@ impl Aim {
         }
         if d.y != 0. || p.hook.forward != 0. {
             self.still = 0.;
-            self.pitch = if p.hook.forward != 0. { p.hook.forward } else { (self.pitch + d.y / 0.35).clamp(-1., 1.) };
+            self.target_pitch = if p.hook.forward != 0. { p.hook.forward } else { self.target_pitch + d.y / 0.35 }.clamp(-1., 1.);
         } else {
             self.still += dt;
             let decay = (self.still - 0.20).clamp(0., dt);
-            self.pitch *= (-decay * (2.8 - 1.8 * wing)).exp();
-            if self.pitch.abs() < 0.005 { self.pitch = 0.; }
+            self.target_pitch *= (-decay * (2.8 - 1.8 * wing)).exp();
+            if self.target_pitch.abs() < 0.005 { self.target_pitch = 0.; }
         }
         // A mouse flick can exceed the turn limit in one frame. Carry up to 0.2 s of it,
         // clearing the remainder on reversal or free look. Stick input has no backlog.
@@ -104,11 +117,25 @@ impl Aim {
         let applied = requested.clamp(-limit, limit);
         self.pending = (requested - applied).clamp(-0.22, 0.22);
         let turn = ((d.x - mouse + applied) / limit + p.hook.turn).clamp(-1., 1.);
-        self.turn += (turn - self.turn) * (1. - (-10. * dt).exp());
-        self.slide += (p.slide - self.slide) * (1. - (-6. * dt).exp());
+        // Exact critically damped spring for a constant input over this frame. Reloaded tuning:
+        // reach 90% in about half a second, taking slightly longer in forward flight.
+        let target = Vec3::new(self.target_pitch, turn, p.slide);
+        let offset = Vec3::new(self.pitch, self.turn, self.slide) - target;
+        let omega = 8. - 1.5 * wing;
+        let decay = (-omega * dt).exp();
+        let travel = (self.rates + omega * offset) * dt;
+        let mut next = target + (offset + travel) * decay;
+        self.rates = (self.rates - omega * travel) * decay;
+        for axis in 0..3 {
+            if target[axis] == 0. && next[axis].abs() < 0.001 && self.rates[axis].abs() < 0.005 {
+                next[axis] = 0.;
+                self.rates[axis] = 0.;
+            }
+        }
+        self.pitch = next.x.clamp(-1., 1.);
+        self.turn = next.y.clamp(-1., 1.);
+        self.slide = next.z.clamp(-1., 1.);
         self.roll = (self.turn * 0.86 + self.slide * 0.65).clamp(-1., 1.);
-        if self.turn.abs() < 0.001 { self.turn = 0.; }
-        if self.slide.abs() < 0.001 { self.slide = 0.; }
         Controls { forward: self.pitch, turn: self.turn, climb: (p.lift + p.hook.climb).clamp(-1., 1.) }
     }
 
@@ -122,6 +149,35 @@ impl Aim {
 mod tests {
     use super::*;
 
+    /// Changing the pilot mouse direction leaves yaw, free look and the stick alone.
+    #[test]
+    fn standard_pushes_the_nose_down() {
+        let up = Vec2::new(1., -1.);
+        assert_eq!(aim_delta(up, Vec2::ZERO, false, false), Vec2::ONE);
+        assert_eq!(aim_delta(up, Vec2::ZERO, false, true), up);
+        assert_eq!(aim_delta(up, Vec2::ZERO, true, false), up);
+        assert_eq!(aim_delta(Vec2::ZERO, up, false, false), up);
+    }
+
+    /// A sudden reversal carries momentum, then settles without oscillation at all capture rates.
+    #[test]
+    fn tilt_eases_into_a_reversal() {
+        for fps in [15, 30, 60] {
+            let dt = 1. / fps as f32;
+            let mut a = Aim::default();
+            let push = Push::test(0., 1., 1.);
+            a.step(push, dt, 0.);
+            assert!(a.pitch > 0. && a.pitch < 0.11 && a.slide < 0.11);
+            for _ in 1..fps { a.step(push, dt, 0.); }
+            assert!((a.pitch - 0.997).abs() < 0.001);
+            let back = Push::test(0., -1., -1.);
+            a.step(back, dt, 0.);
+            assert!(a.pitch > 0.75 && a.slide > 0.75);
+            for _ in 1..fps { a.step(back, dt, 0.); }
+            assert!(a.pitch < -0.99 && a.slide < -0.99);
+        }
+    }
+
     /// The same mouse travel per second reaches the same bounded pitch, loses lift and then recovers.
     #[test]
     fn hands_off_returns_to_hover_at_three_rates() {
@@ -131,7 +187,7 @@ mod tests {
             for _ in 0..fps {
                 a.step(Push { delta: Vec2::new(dt, dt), slide: 1., ..default() }, dt, 0.);
             }
-            assert_eq!(a.pitch, 1.);
+            assert!(a.pitch > 0.95 && a.pitch <= 1.);
             assert!(a.roll > 0.95 && a.roll <= 1. && a.sink() > 2.);
             for _ in 0..fps*3 { a.step(default(), dt, 0.); }
             assert_eq!((a.pitch, a.slide, a.sink()), (0., 0., 0.));
@@ -145,7 +201,7 @@ mod tests {
             let mut a = Aim::default();
             let dt = 1. / fps as f32;
             let mut total = 0.;
-            for i in 0..fps {
+            for i in 0..2 * fps {
                 let x = if i == 0 { 0.18 } else { 0. };
                 total += a.step(Push { delta: Vec2::X * x, mouse_x: x, ..default() }, dt, 0.).turn * dt;
             }
