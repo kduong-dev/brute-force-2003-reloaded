@@ -4855,10 +4855,22 @@ more input the tilt decays and the craft brakes to a hover by default.
 
 OPTIONS / CONTROLS / Hover Assist is saved as `gameplay.hover_assist` and defaults to On.
 With it Off, release holds the commanded pitch on helicopters and large ships. Aim back toward
-level to slow down. A neutral zone of 2.5% of full pitch on release is Reloaded tuning to make
+level to slow down. A neutral zone of 2.5% of assisted pitch on release is Reloaded tuning to make
 leveling by mouse practical. Turn and slide still ease out, and lift, landing protection and the
 Classic layout are unchanged. Switching assist on in flight resumes automatic leveling.
-Pitch and bank commands saturate at one.
+
+**Manual dives.** With Hover Assist off, keep pushing the mouse forward (Standard) beyond the
+normal nose-down limit to point straight down. Pull back to recover. As pitch increases beyond
+the assisted range, forward thrust falls to zero and descent increases. Existing momentum takes
+time to dissipate. The full dive needs 24 m of gear clearance for a helicopter, 34 m over the
+flight floor for Phoenix and Ship-X, and 52 m for Atlas and the Dropship. Below these heights
+the extra pitch eases out to protect the nose. The command is still held, so level before
+climbing again. A ship uses its stored heading when the nose points vertically down.
+
+**Turning.** Rifle aim uses 60% of the original yaw rates with either assist setting. This gives
+about 38 degrees per second at full turn on a helicopter, 30 on Phoenix and Ship-X in hover,
+and 20 on Atlas and the Dropship in hover. Steering alone now requests 65% of maximum bank
+at full input. These rates, the dive clearance and descent speeds are Reloaded tuning.
 
 Checked at 15 fps on sdm_e10 with `fv_chopper_2`, `BF_TEST_KEYS="2,w,3;13,s,6"` and
 `BF_TEST_MOUSE="5,0,-4,0.4"`. At 8 s the default had settled at 0 m/s. With
@@ -4869,7 +4881,7 @@ In Rifle aim a critically damped spring carries pitch, turn and slide through ch
 A step input reaches 90% of the requested response in about 0.49 s in hover or 0.60 s at cruise,
 before the airframe's own inertia. These times are Reloaded tuning. Vertical thrust still uses
 the existing climb and descent acceleration limits. Classic bypasses the spring.
-Helicopters retain #562's 0.35 and 0.45 rad limits, 29 m/s top speed, landing assist, collision sweep
+Assisted helicopters retain #562's 0.35 and 0.45 rad limits, 29 m/s top speed, landing assist, collision sweep
 and spool. The gear's existing blend into the ground normal still applies at a slow landing.
 
 Reloaded gives large ships a continuous VTOL transition from 25% of their own forward cruise speed to 100%.
@@ -4879,7 +4891,16 @@ levels near the ground and on pilot exit. These are handling choices, independen
 The earlier timed flight recipes are for Classic (`BF_TEST_SETTINGS=classic_flight=true@0`).
 In Rifle aim the same `BF_TEST_PILOT` fields ask for lift, nose-down tilt and right turn.
 
-**Standard mouse and control smoothing**. On sdm_e10 with `--test`, the pilot took
+**Dive and turn checks.** On sdm_e10 with `fv_chopper_2`, `BF_TEST_KEYS="2,w,9;17,s,9"`,
+`BF_TEST_SETTINGS="hover_assist=false@0;hover_assist=true@16"` and `BF_TEST_MOUSE="11,0,-32,1"`
+at 15 fps (halve the mouse delta at 30 fps, quarter it at 60), all three reached 90 degrees
+nose-down, 0 m/s horizontally and 12 m/s down at 15 s, then leveled and landed. Leaves can
+obscure the chase view on this route. The 15 fps turn on pad 4 below now changes heading
+by 28.9 degrees, previously 48.1. All four ships reached 90 degrees nose-down with assist
+off, `BF_TEST_KEYS="3,w,10.5"` and `BF_TEST_MOUSE="13,0,-32,1"` at 15 fps. The ship
+test also checks that heading stays stable at vertical.
+
+**Standard mouse and control smoothing before the slower turns**. On sdm_e10 with `--test`, the pilot took
 `fv_chopper_4` at 1 s with `BF_TEST_KEYS="2,w,2.6;7,a,1;11,s,6"` and
 `BF_TEST_MOUSE="5,0,-8,0.75;5.8,14,0,1"` at 15 fps. The nose dipped 0.8 degrees by
 5.20 s and 14.1 degrees by 6 s. A separate pull of +8 on the second pad raised it 14.1 degrees.

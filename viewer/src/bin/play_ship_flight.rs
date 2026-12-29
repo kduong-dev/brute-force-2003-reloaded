@@ -342,20 +342,25 @@ fn steer(at: &mut Transform, r: &mut Ride, craft: Craft, c: chopper::Controls, d
     if at.translation.y == floor { r.velocity = Vec3::ZERO; }
 }
 
+/// The projected nose has no heading in a vertical dive. Use the saved level rotation instead.
+fn course(at: &Transform, r: &Ride) -> f32 {
+    heading(&Transform::from_rotation(r.level.unwrap_or(at.rotation)))
+}
+
 /// #1006 adapted to VTOL. The wing share rises smoothly from a quarter to full cruise.
 /// At speed the bank turns the velocity with the fuselage, while slip and braking take longer.
 /// Near the ground reduce lean to keep the wing tips clear. These responses are Reloaded choices.
 fn vtol(at: &mut Transform, r: &mut Ride, craft: Craft, input: flight_aim::Push, dt: f32, floor: f32) {
     let top = craft.top_speed();
     // Only forward airspeed provides wing lift. Sliding or reversing stays in hover mode.
-    let old = heading(at);
+    let old = course(at, r);
     let forward = Quat::from_rotation_y(old) * Vec3::NEG_Z;
     let blend = ((r.velocity.dot(forward) / top - 0.25) / 0.75).clamp(0., 1.);
     let wing = blend * blend * (3. - 2. * blend);
     let c = r.aim.step(input, dt, wing);
     let light = matches!(craft, Craft::ShipX | Craft::Phoenix);
     let rate = if light { 0.86 } else { 0.58 };
-    let delta = -rate * dt * (c.turn * (1. - wing) + r.aim.roll * wing * 0.75);
+    let delta = -rate * flight_aim::TURN_SCALE * dt * (c.turn * (1. - wing) + r.aim.roll * wing * 0.75);
     let facing = Quat::from_rotation_y(old + delta);
     let height = (at.translation.y - floor).max(0.);
     let clear = (height / 10.).clamp(0., 1.);
@@ -363,7 +368,10 @@ fn vtol(at: &mut Transform, r: &mut Ride, craft: Craft, input: flight_aim::Push,
     let target = facing * Vec3::new(slide, 0., -c.forward).clamp_length_max(1.) * top;
     let across = Quat::from_rotation_y(delta * wing) * r.velocity.with_y(0.);
     let drift = across.lerp(target, 1. - (-(2.6 - 2.0 * wing) * dt).exp());
-    let vertical = c.climb * 8. - r.aim.sink() * clear * (0.6 - 0.4 * wing);
+    // Leave at least a half hull length to recover. Use the same sizes as the collision sweep.
+    let span = if light { 17. } else { 26. };
+    let dive = r.aim.dive() * ((height - span) / span).clamp(0., 1.);
+    let vertical = c.climb * 8. - r.aim.sink() * clear * (0.6 - 0.4 * wing) - 10. * dive;
     let vy = r.velocity.y + (vertical - r.velocity.y).clamp(-12. * dt, 12. * dt);
     if !craft.shrike() && height <= 0.01 && vy <= 0. {
         r.velocity = Vec3::ZERO;
@@ -382,7 +390,7 @@ fn vtol(at: &mut Transform, r: &mut Ride, craft: Craft, input: flight_aim::Push,
     let level = Quat::from_rotation_y(delta) * r.level.unwrap_or(at.rotation);
     r.level = Some(level.normalize());
     let clearance = ((at.translation.y - floor) / 10.).clamp(0., 1.);
-    let pitch = -r.aim.pitch * (0.19 - 0.11 * wing) * clearance;
+    let pitch = -r.aim.nose(0.19 - 0.11 * wing, at.translation.y - floor, span) * clearance;
     let roll = -r.aim.roll * (0.18 + 0.27 * wing) * clearance;
     at.rotation = (level * Quat::from_rotation_x(pitch) * Quat::from_rotation_z(roll)).normalize();
 }
@@ -450,7 +458,10 @@ pub(super) fn fly(aim_input: flight_aim::Input, mut commands: Commands, mut pilo
             let up = at.translation.y > floor + 0.01;
             if up && !airborne { commands.entity(root).insert(Airborne); }
             if !up && airborne { commands.entity(root).remove::<Airborne>(); }
-            if log() { println!("ship: {:?} at {:.2}, yaw {:.2}, speed {:.2}", s.craft, at.translation, heading(&at), r.velocity.length()); }
+            if log() {
+                let pitch = (at.rotation * Vec3::NEG_Z).y.clamp(-1., 1.).asin().to_degrees();
+                println!("ship: {:?} at {:.2}, yaw {:.2}, speed {:.2}, pitch {pitch:.1}", s.craft, at.translation, course(&at, r), r.velocity.length());
+            }
         }
     } else { r.space = false; }
     // A Shrike can already be high above its pad before any input. Never raise dust far below the hull.
@@ -462,13 +473,18 @@ pub(super) fn fly(aim_input: flight_aim::Input, mut commands: Commands, mut pilo
         ship * before.compute_matrix().inverse() * frames.get(s.frame).map_or(before.compute_matrix(), GlobalTransform::compute_matrix)
     };
     let seat = frame.transform_point3(s.craft.seat());
-    testtools::teleport(&mut player, seat, heading(&at));
+    let yaw = course(&at, r);
+    testtools::teleport(&mut player, seat, yaw);
     if blocks.flying() || script::in_cutscene() { return; }
     if let Ok(mut camera) = cameras.single_mut() {
-        let forward = Quat::from_rotation_y(heading(&at)) * Vec3::NEG_Z;
+        let forward = Quat::from_rotation_y(yaw) * Vec3::NEG_Z;
         if r.flying {
             let focus = at.translation + Vec3::Y * 5.0;
-            let orbit = Quat::from_rotation_y(heading(&at) + r.aim.orbit.x) * Quat::from_rotation_x(-r.aim.orbit.y);
+            // Follow the actual dive while keeping the chase boom short of the vertical pole.
+            let down = (at.rotation * Vec3::Z).y.clamp(0., 1.);
+            let follow = (down - 0.2).max(0.) * 1.1;
+            let orbit = Quat::from_rotation_y(yaw + r.aim.orbit.x)
+                * Quat::from_rotation_x(-(r.aim.orbit.y + follow).min(1.1));
             let boom = orbit * Vec3::new(0., 0.36, 1.) * s.craft.distance();
             let dir = boom.normalize();
             let reach = arena.ray_past_object(focus, dir, boom.length(), s.object).map_or(boom.length(), |d| (d - 0.3).max(1.0));
@@ -492,6 +508,26 @@ mod tests {
             assert!(near(seat + Vec3::Z * 1.2, seat));
             assert!(!near(seat - Vec3::Y * 3.0, seat));
             assert!(!near(seat + Vec3::Z * 3.0, seat));
+        }
+    }
+
+    /// A ship at altitude can point straight down without reversing its heading at the pole.
+    #[test]
+    fn vertical_dive_keeps_course() {
+        for craft in [Craft::Atlas, Craft::Phoenix, Craft::Dropship, Craft::ShipX] {
+            let mut r = Ride { root: Entity::PLACEHOLDER, back: Vec3::ZERO, yaw: 0., flying: true, released: true,
+                space: false, velocity: Vec3::ZERO, home_y: 0., aim: default(), level: None };
+            let mut at = Transform::from_xyz(0., 90., 0.).with_rotation(Quat::from_rotation_y(1.2));
+            for _ in 0..90 {
+                vtol(&mut at, &mut r, craft, flight_aim::Push::dive_test(), 1. / 30., 0.);
+                assert!((course(&at, &r) - 1.2).abs() < 0.001);
+            }
+            assert!((at.rotation * Vec3::NEG_Z).y < -0.9999 && r.velocity.y < -9.);
+            for _ in 0..360 {
+                vtol(&mut at, &mut r, craft, flight_aim::Push::test(-1., 0., 0.), 1. / 30., 0.);
+            }
+            assert_eq!(at.translation.y, 0.);
+            assert!((at.rotation * Vec3::Y).y > 0.999);
         }
     }
 

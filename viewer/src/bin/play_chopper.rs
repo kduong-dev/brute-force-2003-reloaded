@@ -848,7 +848,7 @@ impl Flight {
     fn steer(&mut self, c: Option<Controls>, g: &Ground, dt: f32) {
         let push = c.unwrap_or_default();
         // the turn
-        let want_rate = -push.turn * TURN_RATE;
+        let want_rate = -push.turn * TURN_RATE * if self.aim.is_some() { flight_aim::TURN_SCALE } else { 1. };
         self.yaw_rate += (want_rate - self.yaw_rate) * (1.0 - (-dt / TURN_LAG).exp());
         self.yaw = super::turrets::wrap(self.yaw + self.yaw_rate * dt);
         // across the ground
@@ -872,6 +872,9 @@ impl Flight {
             Some(c) => c.climb * DESCENT_SPEED,
         };
         if let Some(a) = self.aim {
+            // At vertical pitch trade forward travel for a 12 m/s dive. Start recovery
+            // well above the gear so the rotor and nose have time to level (Reloaded tuning).
+            want_vy -= 9.8 * a.dive() * ((g.gear - 10.) / 14.).clamp(0., 1.);
             want_vy -= a.sink() * (g.gear / LAND_ASSIST).clamp(0., 1.);
         }
         if want_vy < 0.0 && g.gear < LAND_ASSIST {
@@ -889,7 +892,7 @@ impl Flight {
         let pitch = (-(along / TOP_SPEED) * PITCH_SPEED - (pull / ACCEL) * PITCH_ACCEL).clamp(-PITCH_MAX, PITCH_MAX);
         let speed = (self.across() / TOP_SPEED).min(1.0);
         let roll = ((self.yaw_rate / TURN_RATE) * ROLL_MAX * (ROLL_HOVER + (1.0 - ROLL_HOVER) * speed)).clamp(-ROLL_MAX, ROLL_MAX);
-        let (pitch, roll) = self.aim.map_or((pitch, roll), |a| (-a.pitch * PITCH_MAX, -a.roll * ROLL_MAX));
+        let (pitch, roll) = self.aim.map_or((pitch, roll), |a| (-a.nose(PITCH_MAX, g.gear, 12.), -a.roll * ROLL_MAX));
         let turn = Quat::from_rotation_y(self.yaw);
         let mut want_tilt = turn * Quat::from_rotation_x(pitch) * Quat::from_rotation_z(roll) * turn.inverse();
         // (near the ground and slow it comes level with the ground under it, where that is one it can land on)
@@ -1085,7 +1088,7 @@ impl Fleet {
     pub(super) fn reading(&self, object: u32) -> Option<Reading> {
         let f = self.flights.iter().find(|f| f.object() == object)?;
         let let_go = f.pushed.is_some_and(|c| c.climb == 0.0 && c.forward == 0.0)
-            && f.aim.is_none_or(|a| a.roll.abs() < 0.01 && a.slide == 0.);
+            && f.aim.is_none_or(|a| a.pitch == 0. && a.roll.abs() < 0.01 && a.slide == 0.);
         Some(Reading { speed: f.across(), height: f.height.is_finite().then_some(f.height.max(0.0)), hovers: f.phase == Phase::Flying && let_go })
     }
 

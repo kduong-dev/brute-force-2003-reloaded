@@ -41,6 +41,11 @@ pub(super) struct Push {
 
 #[cfg(test)]
 impl Push {
+    /// Full manual nose-down input for the ship attitude test.
+    pub(super) fn dive_test() -> Self {
+        Self { manual_pitch: true, delta: Vec2::Y * 0.1, ..default() }
+    }
+
     /// Exercise the pilot hook and the independent slide axis together.
     pub(super) fn test(lift: f32, forward: f32, slide: f32) -> Self {
         Self { slide, hook: Controls { climb: lift, forward, turn: 0. }, ..default() }
@@ -74,7 +79,13 @@ impl Input<'_, '_> {
     }
 }
 
-/// Bounded flight attitude, in fractions of maximum lean. Positive pitch commands nose down.
+/// Rifle aim turns at 60% of the original yaw speed on all aircraft (Reloaded tuning).
+pub(super) const TURN_SCALE: f32 = 0.6;
+
+/// One unit of mouse pitch keeps the assisted response. Manual flight extends it to straight down.
+const DIVE_LIMIT: f32 = std::f32::consts::FRAC_PI_2 / 0.35;
+
+/// Bounded flight attitude. Positive pitch commands nose down.
 #[derive(Default, Clone, Copy)]
 pub(super) struct Aim {
     pub(super) pitch: f32,
@@ -102,7 +113,8 @@ impl Aim {
         }
         if d.y != 0. || p.hook.forward != 0. {
             self.still = 0.;
-            self.target_pitch = if p.hook.forward != 0. { p.hook.forward } else { self.target_pitch + d.y / 0.35 }.clamp(-1., 1.);
+            let limit = if p.manual_pitch { DIVE_LIMIT } else { 1. };
+            self.target_pitch = if p.hook.forward != 0. { p.hook.forward } else { self.target_pitch + d.y / 0.35 }.clamp(-1., limit);
         } else if p.manual_pitch {
             // Retain the last pitch through free look. A small neutral region lets the pilot
             // trim out a fraction of a mouse step without drifting indefinitely.
@@ -138,16 +150,31 @@ impl Aim {
                 self.rates[axis] = 0.;
             }
         }
-        self.pitch = next.x.clamp(-1., 1.);
+        self.pitch = next.x.clamp(-1., DIVE_LIMIT);
         self.turn = next.y.clamp(-1., 1.);
         self.slide = next.z.clamp(-1., 1.);
-        self.roll = (self.turn * 0.86 + self.slide * 0.65).clamp(-1., 1.);
-        Controls { forward: self.pitch, turn: self.turn, climb: (p.lift + p.hook.climb).clamp(-1., 1.) }
+        self.roll = (self.turn * 0.65 + self.slide * 0.65).clamp(-1., 1.);
+        // Transfer forward thrust into descent instead of flying horizontally at full pitch.
+        let forward = self.pitch.min(1.) * (self.dive() * std::f32::consts::FRAC_PI_2).cos().max(0.);
+        Controls { forward, turn: self.turn, climb: (p.lift + p.hook.climb).clamp(-1., 1.) }
+    }
+
+    /// Fraction of the extra manual travel beyond the assisted pitch stop.
+    pub(super) fn dive(&self) -> f32 {
+        ((self.pitch - 1.) / (DIVE_LIMIT - 1.)).clamp(0., 1.)
+    }
+
+    /// Fade the extra travel near terrain so the nose clears the ground before touchdown.
+    /// Clearance and response are Reloaded handling choices.
+    pub(super) fn nose(&self, shallow: f32, height: f32, span: f32) -> f32 {
+        let t = (height / span - 1.).clamp(0., 1.);
+        let deep = self.dive() * t * t * (3. - 2. * t);
+        self.pitch.min(1.) * shallow + deep * (std::f32::consts::FRAC_PI_2 - shallow)
     }
 
     /// Lift lost to tilt, expressed as vertical speed. At rest there is no downward bias.
     pub(super) fn sink(&self) -> f32 {
-        2.2 * self.pitch.max(0.).powi(2) + 1.4 * self.roll.powi(2)
+        2.2 * self.pitch.clamp(0., 1.).powi(2) + 1.4 * self.roll.powi(2)
     }
 }
 
@@ -181,6 +208,24 @@ mod tests {
             assert!(a.pitch > 0.75 && a.slide > 0.75);
             for _ in 1..fps { a.step(back, dt, 0.); }
             assert!(a.pitch < -0.99 && a.slide < -0.99);
+        }
+    }
+
+    /// A push past the assist stop points straight down at altitude without increasing ground speed.
+    #[test]
+    fn dive_stops_at_vertical() {
+        for fps in [15, 30, 60] {
+            let dt = 1. / fps as f32;
+            let mut a = Aim::default();
+            for _ in 0..fps * 3 {
+                let c = a.step(Push { manual_pitch: true, delta: Vec2::Y * dt, ..default() }, dt, 0.);
+                assert!((0. ..=1.).contains(&c.forward));
+            }
+            assert!(a.dive() > 0.999);
+            assert!(a.nose(0.35, 50., 12.).to_degrees() > 89.99);
+            assert_eq!(a.nose(0.35, 5., 12.), 0.35);
+            let c = a.step(Push { manual_pitch: true, ..default() }, dt, 0.);
+            assert!(c.forward.abs() < 0.001);
         }
     }
 
