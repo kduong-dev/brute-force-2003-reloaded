@@ -4834,7 +4834,49 @@ past its scripted progress (below, "Where it flies").
 
 #### What is Reloaded's own
 
-**The controls**, a modern arcade layout on the hummer's buttons (the ticket's brief):
+#### Rifle aim and Classic flight (#1006)
+
+OPTIONS / CONTROLS / Flight sets the layout for both helicopters and all four large aircraft.
+Rifle aim is the default. The setting persists as `gameplay.classic_flight`. The keyboard legend
+changes with the layout. Hummers keep their own steering and camera.
+
+| Keyboard and mouse | Controller | Rifle aim |
+|---|---|---|
+| Mouse down / up | Right stick down / up | Lower the nose to accelerate, raise it to brake and reverse. AIMING inversion swaps these. |
+| Mouse left / right | Right stick left / right | Yaw and bank together. |
+| W / S | Right / left trigger | Lift and descend. Add lift to compensate for pitch and bank. |
+| A / D | Left stick left / right | Slide in hover. At cruise a ship banks into the turn. |
+| Hold left Alt | Hold the right stick button | Look independently. Release to return to the chase view. |
+
+`play_flight_aim.rs` uses the rifle mouse scale and the profile's stick sensitivity. It reads the turret
+pad's calibrated sticks and test hooks. A 0.2 s pause lets the pilot reposition the mouse. With no
+more input the tilt decays and the craft brakes to a hover. Pitch and bank commands saturate at one.
+Helicopters retain #562's 0.35 and 0.45 rad limits, 29 m/s top speed, landing assist, collision sweep
+and spool. The gear's existing blend into the ground normal still applies at a slow landing.
+
+Reloaded gives large ships a continuous VTOL transition from 25% of their own forward cruise speed to 100%.
+At low speed they turn in place and slide easily. At cruise they hold momentum longer, sideslip less
+and follow a bank through the turn. Nose-down acceleration loses less height on the wings. The ship
+levels near the ground and on pilot exit. These are handling choices, independent of campaign scripts.
+The earlier timed flight recipes are for Classic (`BF_TEST_SETTINGS=classic_flight=true@0`).
+In Rifle aim the same `BF_TEST_PILOT` fields ask for lift, nose-down tilt and right turn.
+
+**Checks for #1006**. In private captures on sdm_e10 with `--test`, `BF_VEHICLE_LOG=1`,
+`BF_TEST_VEHICLE_ENTER=1.0,fv_chopper_2`, `BF_TEST_KEYS="2,w,4;9,d,1;13,s,7"` and
+`BF_TEST_RSTICK="6,0,-0.65,1;7,0.65,0,1"`, the helicopter banked, came to rest in the
+air and landed heading -47.3 degrees at 15, 30 and 60 fps. The landing times were 18.47,
+18.33 and 18.23 s. Horizontal positions differed by up to 1.06 m. The camera passes through
+leaves on this route. With `BF_TEST_KEYS="2,w,2;5,alt,3;10,s,5"`, no stick and
+`BF_TEST_MOUSE="6,12,0,1"`, the view swung out and back and the aircraft landed on the
+same pad at the original -29.3 degrees. Classic flew and landed with Space, W, D and Shift.
+
+For the ships the pilot used `BF_TEST_KEYS="3,w,3;9,a,1;13,s,4"` and
+`BF_TEST_MOUSE="6,0,8,1.8;7.6,13,0,1.4"`. Atlas and Phoenix on the flat test level,
+Ship-X on Deep Relay and the Dropship on Temple Bay all climbed, turned, slowed and descended.
+The VTOL test runs all four through a slide, cruise, turn, hands-off hover and descent at each
+of the three rates. Timings and lean are Reloaded tuning, without measured reference footage.
+
+**Classic controls** (#562):
 
 | Pad | Keys | Does |
 |---|---|---|
@@ -6205,7 +6247,7 @@ it is the left pilot seat. A Shrike aircraft has a teal boarding pad on the grou
 station, release, then hold again to fly. A tap at the station returns to the pad. The stations are small consoles at
 the bridge coordinates from #988 and #989. Full walkable Shrike interiors are separate work.
 
-Space climbs, Shift descends, W and S move forward and back, A and D turn. The pad uses the triggers and left stick.
+See [Rifle aim and Classic flight](#rifle-aim-and-classic-flight-1006) for the two layouts.
 Press E or X to leave the controls. A crew ship released in the air hovers with the player back beside the seat.
 A Shrike pilot returns to the boarding pad. The editor keeps the original placements. Campaign scenery ships stay scripted.
 

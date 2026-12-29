@@ -99,6 +99,10 @@ struct Ride {
     space: bool,
     velocity: Vec3,
     home_y: f32,
+    /// Aim and camera offsets for #1006. Classic leaves both at rest.
+    aim: flight_aim::Aim,
+    /// Rotation before applying pitch and bank, kept so a pilot can walk on the deck after leaving.
+    level: Option<Quat>,
 }
 
 /// The controlled ship and the use hold, cleared between maps.
@@ -108,6 +112,11 @@ pub(super) struct Pilot {
     target: Option<Entity>,
     wait_release: bool,
     held: f32,
+}
+
+impl Pilot {
+    /// A Shrike bridge visitor still has a boarding prompt until taking the controls.
+    pub(super) fn flying(&self) -> bool { self.ride.as_ref().is_some_and(|r| r.flying) }
 }
 
 /// A ground pad follows its ship's lifetime but stays at the base.
@@ -202,7 +211,7 @@ fn near(feet: Vec3, target: Vec3) -> bool {
 /// Offer the normal use hold beside the seat. The pad and its bridge take separate holds, with a release in between.
 #[allow(clippy::too_many_arguments)]
 fn station(mut pilot: ResMut<Pilot>, mut player: ResMut<Player>, mut panel: ResMut<UsePanel>, time: Res<Time>,
-           stations: Query<(Entity, &Station, &Transform)>, frames: Query<&GlobalTransform>,
+           mut stations: Query<(Entity, &Station, &mut Transform)>, frames: Query<&GlobalTransform>,
            keys: Res<ButtonInput<KeyCode>>, tr: Option<Res<triggers::Triggers>>, blocks: driving::Blocks,
            mut exit: vehicles::GetOut, ctl: Res<vehicles::VehicleControl>, mut targets: Option<ResMut<usables::Usables>>) {
     let dt = frame_dt(&time);
@@ -242,8 +251,12 @@ fn station(mut pilot: ResMut<Pilot>, mut player: ResMut<Player>, mut panel: ResM
             pilot.ride = Some(r);
             return;
         }
+        if let (Some(level), Ok((_, s, mut at))) = (r.level, stations.get_mut(r.root)) {
+            at.rotation = level;
+            arena.move_object(s.object, at.compute_matrix());
+        }
         if piloting(&player) && !player.absent {
-            let (to, yaw) = match ship {
+            let (to, yaw) = match stations.get(r.root).ok() {
                 Some((_, s, at)) if !s.craft.shrike() => (at.transform_point(r.back), heading(at) + r.yaw),
                 _ => (r.back, r.yaw),
             };
@@ -294,7 +307,7 @@ fn station(mut pilot: ResMut<Pilot>, mut player: ResMut<Player>, mut panel: ResM
         return;
     }
     let (back, yaw) = if bridge { (feet, player.yaw) } else { (at.compute_matrix().inverse().transform_point3(feet), player.yaw - heading(at)) };
-    pilot.ride = Some(Ride { root, back, yaw, flying: !bridge, released: false, velocity: Vec3::ZERO, space: false, home_y: at.translation.y });
+    pilot.ride = Some(Ride { root, back, yaw, flying: !bridge, released: false, velocity: Vec3::ZERO, space: false, home_y: at.translation.y, aim: default(), level: None });
     *PILOT.lock().unwrap() = Some(player.who());
     player.use_held = false;
     player.leave_scope();
@@ -329,6 +342,51 @@ fn steer(at: &mut Transform, r: &mut Ride, craft: Craft, c: chopper::Controls, d
     if at.translation.y == floor { r.velocity = Vec3::ZERO; }
 }
 
+/// #1006 adapted to VTOL. The wing share rises smoothly from a quarter to full cruise.
+/// At speed the bank turns the velocity with the fuselage, while slip and braking take longer.
+/// Near the ground reduce lean to keep the wing tips clear. These responses are Reloaded choices.
+fn vtol(at: &mut Transform, r: &mut Ride, craft: Craft, input: flight_aim::Push, dt: f32, floor: f32) {
+    let top = craft.top_speed();
+    // Only forward airspeed provides wing lift. Sliding or reversing stays in hover mode.
+    let old = heading(at);
+    let forward = Quat::from_rotation_y(old) * Vec3::NEG_Z;
+    let blend = ((r.velocity.dot(forward) / top - 0.25) / 0.75).clamp(0., 1.);
+    let wing = blend * blend * (3. - 2. * blend);
+    let c = r.aim.step(input, dt, wing);
+    let light = matches!(craft, Craft::ShipX | Craft::Phoenix);
+    let rate = if light { 0.86 } else { 0.58 };
+    let delta = -rate * dt * (c.turn * (1. - wing) + r.aim.roll * wing * 0.75);
+    let facing = Quat::from_rotation_y(old + delta);
+    let height = (at.translation.y - floor).max(0.);
+    let clear = (height / 10.).clamp(0., 1.);
+    let slide = r.aim.slide * (0.65 - 0.55 * wing);
+    let target = facing * Vec3::new(slide, 0., -c.forward).clamp_length_max(1.) * top;
+    let across = Quat::from_rotation_y(delta * wing) * r.velocity.with_y(0.);
+    let drift = across.lerp(target, 1. - (-(2.6 - 2.0 * wing) * dt).exp());
+    let vertical = c.climb * 8. - r.aim.sink() * clear * (0.6 - 0.4 * wing);
+    let vy = r.velocity.y + (vertical - r.velocity.y).clamp(-12. * dt, 12. * dt);
+    if !craft.shrike() && height <= 0.01 && vy <= 0. {
+        r.velocity = Vec3::ZERO;
+        return;
+    }
+    r.velocity = drift.with_y(vy);
+    if r.velocity.length_squared() < 0.0001 { r.velocity = Vec3::ZERO; }
+    let ceiling = floor.max(r.home_y + 90.);
+    at.translation += r.velocity * dt;
+    at.translation.y = at.translation.y.clamp(floor, ceiling);
+    if at.translation.y >= ceiling { r.velocity.y = r.velocity.y.min(0.); }
+    if at.translation.y <= floor {
+        r.velocity.y = 0.;
+        if !craft.shrike() { r.velocity = Vec3::ZERO; }
+    }
+    let level = Quat::from_rotation_y(delta) * r.level.unwrap_or(at.rotation);
+    r.level = Some(level.normalize());
+    let clearance = ((at.translation.y - floor) / 10.).clamp(0., 1.);
+    let pitch = -r.aim.pitch * (0.19 - 0.11 * wing) * clearance;
+    let roll = -r.aim.roll * (0.18 + 0.27 * wing) * clearance;
+    at.rotation = (level * Quat::from_rotation_x(pitch) * Quat::from_rotation_z(roll)).normalize();
+}
+
 /// Sweep the nose, tail, centre and wing tips through a step, including the arc of a turn.
 /// Half spans are conservative estimates from the exterior sizes in #974, #982 and #983.
 fn blocked(a: &world::Arena, s: &Station, from: Transform, to: Transform) -> bool {
@@ -351,7 +409,7 @@ fn blocked(a: &world::Arena, s: &Station, from: Transform, to: Transform) -> boo
 /// Move the arena object and its visible root together. Crew ships stand again on landing. The Shrike craft
 /// keep a hover gap, including over maps with no ground beneath their starting positions.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn fly(mut commands: Commands, mut pilot: ResMut<Pilot>, mut player: ResMut<Player>, time: Res<Time>,
+pub(super) fn fly(aim_input: flight_aim::Input, mut commands: Commands, mut pilot: ResMut<Pilot>, mut player: ResMut<Player>, time: Res<Time>,
        mut ships: Query<(Entity, &Station, &mut Transform, Has<Airborne>), Without<MainCamera>>,
        mut cameras: Query<&mut Transform, With<MainCamera>>, frames: Query<&GlobalTransform>, mut engines: Query<&mut Flight>,
        keys: Res<ButtonInput<KeyCode>>, mut pad: ResMut<turret_gun::Pad>, pads: Query<&Gamepad>, blocks: driving::Blocks,
@@ -369,10 +427,20 @@ pub(super) fn fly(mut commands: Commands, mut pilot: ResMut<Pilot>, mut player: 
     if r.flying && dt > 0.0 && held == driving::Held::None {
         r.space = chopper::space_climbs(r.space, &keys, true);
         let schedule = hook.get_or_insert_with(|| chopper::parse_fly(&std::env::var("BF_TEST_PILOT").unwrap_or_default()));
-        let c = chopper::controls(&mut pad, now, &keys, &pads, chopper::fly_hook(schedule, now), held, r.space);
+        let hook = chopper::fly_hook(schedule, now);
         let mut next = before;
-        steer(&mut next, r, s.craft, c, dt, floor);
+        let level = r.level;
+        if aim_input.settings.classic_flight {
+            let c = chopper::controls(&mut pad, now, &keys, &pads, hook, held, r.space);
+            if let Some(level) = r.level.take() { next.rotation = level; }
+            r.aim = default();
+            steer(&mut next, r, s.craft, c, dt, floor);
+        } else {
+            let input = aim_input.read(&mut pad, &keys, &pads, now, dt, held, hook, true);
+            vtol(&mut next, r, s.craft, input, dt, floor);
+        }
         if blocked(&arena, s, before, next) {
+            r.level = level;
             r.velocity = Vec3::ZERO;
         } else if next != before {
             *at = next;
@@ -400,7 +468,8 @@ pub(super) fn fly(mut commands: Commands, mut pilot: ResMut<Pilot>, mut player: 
         let forward = Quat::from_rotation_y(heading(&at)) * Vec3::NEG_Z;
         if r.flying {
             let focus = at.translation + Vec3::Y * 5.0;
-            let boom = (Vec3::Y * 0.36 - forward) * s.craft.distance();
+            let orbit = Quat::from_rotation_y(heading(&at) + r.aim.orbit.x) * Quat::from_rotation_x(-r.aim.orbit.y);
+            let boom = orbit * Vec3::new(0., 0.36, 1.) * s.craft.distance();
             let dir = boom.normalize();
             let reach = arena.ray_past_object(focus, dir, boom.length(), s.object).map_or(boom.length(), |d| (d - 0.3).max(1.0));
             *camera = Transform::from_translation(focus + dir * reach).looking_at(focus, Vec3::Y);
@@ -426,12 +495,40 @@ mod tests {
         }
     }
 
+    /// At each capture rate a slide holds heading, cruise banks into a turn, and release settles the ship.
+    #[test]
+    fn vtol_hover_cruise_and_landing() {
+        for craft in [Craft::Atlas, Craft::Phoenix, Craft::Dropship, Craft::ShipX] {
+            for fps in [15, 30, 60] {
+                let mut r = Ride { root: Entity::PLACEHOLDER, back: Vec3::ZERO, yaw: 0., flying: true, released: true,
+                    space: false, velocity: Vec3::ZERO, home_y: 0., aim: default(), level: None };
+                let mut at = Transform::IDENTITY;
+                let mut fly = |lift, forward, slide, seconds| {
+                    let input = flight_aim::Push::test(lift, forward, slide);
+                    for _ in 0..seconds * fps { vtol(&mut at, &mut r, craft, input, 1. / fps as f32, 0.); }
+                    (at, r.velocity)
+                };
+                fly(1., 0., 0., 4);
+                let (hover, v) = fly(0., 0., 1., 2);
+                assert!(v.x > 0.5 * craft.top_speed() && heading(&hover).abs() < 0.001);
+                let (cruise, v) = fly(0., 1., 0., 4);
+                assert!(-v.z > 0.9 * craft.top_speed() && cruise.translation.y < hover.translation.y);
+                let (bank, _) = fly(0., 1., 1., 1);
+                assert!(heading(&bank) < -0.1 && (bank.rotation * Vec3::X).y < -0.1);
+                let (level, v) = fly(0., 0., 0., 7);
+                assert_eq!(v, Vec3::ZERO);
+                assert!((level.rotation * Vec3::Y).distance(Vec3::Y) < 0.001);
+                assert_eq!(fly(-1., 0., 0., 6).0.translation.y, 0.);
+            }
+        }
+    }
+
     /// The four ships climb, steer, hover with the controls released and never descend below their limit.
     #[test]
     fn all_four_ships_respond_to_the_pilot() {
         for craft in [Craft::Atlas, Craft::Phoenix, Craft::Dropship, Craft::ShipX] {
             let mut r = Ride { root: Entity::PLACEHOLDER, back: Vec3::ZERO, yaw: 0.0, flying: true, released: true,
-                               space: false, velocity: Vec3::ZERO, home_y: 0.0 };
+                               space: false, velocity: Vec3::ZERO, home_y: 0.0, aim: default(), level: None };
             let mut at = Transform::IDENTITY;
             let mut push = |c: chopper::Controls, seconds: usize| {
                 for _ in 0..seconds * 30 { steer(&mut at, &mut r, craft, c, 1.0 / 30.0, 0.0); }

@@ -203,7 +203,45 @@ pub(super) enum Lines {
 
 /// The HUD's systems in the ride's schedule, after its view (play_vehicle_camera.rs `place_view`).
 pub fn plugin(app: &mut App) {
+    app.add_systems(vehicles::VehicleUpdate, pilot_keys.after(update).run_if(in_state(AppState::Playing)));
     app.add_systems(vehicles::VehicleUpdate, update.after(super::vehicle_camera::place_view).run_if(in_state(AppState::Playing)));
+}
+
+/// Additional pilot legend. The existing helicopter button prompts keep their own fade.
+#[derive(Component)]
+struct PilotKeys(bool, bool);
+
+/// Draw the live keyboard layout above the helicopter's button row, or below the large ship's view.
+/// Rebuild only when changing aircraft family or layout, including a change in the pause menu.
+fn pilot_keys(mut commands: Commands, ctl: Res<VehicleControl>, pilot: Res<ship_flight::Pilot>, settings: Res<Settings>,
+              mut rows: Query<(Entity, &PilotKeys, &mut Visibility)>, font: Option<Res<FontAtlas>>,
+              hidden: Res<HudHidden>, off: Res<hud::HudOff>, menu: Res<squad_menu::SquadMenu>) {
+    let ship = pilot.flying();
+    let classic = settings.classic_flight;
+    let showing = !off.0 && (ship || ctl.piloted().is_some());
+    let visibility = if menu.up() || hidden.off_screen() { Visibility::Hidden } else { Visibility::Inherited };
+    for (e, row, mut vis) in &mut rows {
+        if showing && (row.0, row.1) == (ship, classic) {
+            *vis = visibility;
+            return;
+        }
+        commands.entity(e).despawn();
+    }
+    let Some(font) = font.filter(|_| showing) else { return };
+    let root = commands.spawn((hud::HudRoot, PilotKeys(ship, classic), visibility, GlobalZIndex(super::turret_hud::HUD_Z),
+        Node { position_type: PositionType::Absolute, width: Val::Percent(100.), height: Val::Percent(100.),
+               justify_content: JustifyContent::Center, ..default() })).id();
+    let screen = commands.spawn((Node { height: Val::Percent(100.), aspect_ratio: Some(4. / 3.), ..default() }, ChildOf(root))).id();
+    let line = if classic { "W/S Move   A/D Turn   Space/Shift Height" }
+               else { "Aim Steer   W/S Height   A/D Slide   Alt Look" };
+    let (cells, width) = hints::text_line(line);
+    let scale = (420.0 / width).min(0.88);
+    let corner = Vec2::new(320.0 - width * scale * 0.5, if ship { 410. } else { 385. });
+    for c in cells {
+        let at = corner + c.at * scale;
+        commands.spawn((ImageNode { rect: Some(c.rect), color: c.colour, ..ImageNode::new(font.0.clone()) },
+            hud::at(at.x, at.y, c.size.x * scale, c.size.y * scale), ChildOf(screen)));
+    }
 }
 
 /// One frame of the fade (0xca980): from -1 (made) to 0 at the first update, then dt more each, to 1.

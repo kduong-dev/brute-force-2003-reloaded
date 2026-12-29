@@ -28,7 +28,8 @@
 //! h_1e053892, 7.25 at y 3.64) are the wings' and the hull's geosets.
 //!
 //! **What is Reloaded's own: the flight model, its controls and its numbers** (each const below marked **invented**):
-//!  - **The controls**, a modern arcade layout on the hummer's: the left stick forward and back flies forward and back, across turns
+//!  - #1006 defaults to rifle aim, W/S lift and A/D slide (play_flight_aim.rs). The settings screen offers the earlier layout.
+//!  - **Classic controls**, a modern arcade layout on the hummer's: the left stick forward and back flies forward and back, across turns
 //!    it (the craft banks into the turn by itself); the right trigger climbs, the left descends; the right stick and the mouse look
 //!    round (the ride's view, as in the hummer); X gets out, on the ground (#826: the button that gets the pilot in; A before it).
 //!    The keys: W and S forward and back, A and D turn, Space climbs (and lifts off), Shift descends, E gets out (#826, the product
@@ -742,6 +743,8 @@ struct Flight {
     origin: Vec3,
     yaw: f32,
     tilt: Quat,
+    /// Present only for the pilot using #1006. Classic keeps its original steering path.
+    aim: Option<flight_aim::Aim>,
     /// its velocity (m/s), its turn (radians a second, left positive) and the last step's pull across the ground (m/s^2)
     velocity: Vec3,
     yaw_rate: f32,
@@ -773,7 +776,7 @@ struct Flight {
 impl Flight {
     /// A flight of chopper `v` from where it is now (`Vehicle::place`), on its gear.
     fn new(v: Vehicle, gear: Gear) -> Flight {
-        let mut f = Flight { vehicle: v, gear, phase: Phase::Landed, origin: Vec3::ZERO, yaw: 0.0, tilt: Quat::IDENTITY, velocity: Vec3::ZERO, yaw_rate: 0.0,
+        let mut f = Flight { vehicle: v, gear, phase: Phase::Landed, aim: None, origin: Vec3::ZERO, yaw: 0.0, tilt: Quat::IDENTITY, velocity: Vec3::ZERO, yaw_rate: 0.0,
                              accel: Vec3::ZERO, spool: 0.0, pushed: None, height: 0.0, movable: false, refused: false, written: None, over: false, steep: false,
                              capped: false, edged: false, stall: None, engine: None, beacons: vec![] };
         f.take_up(f.vehicle.place());
@@ -851,6 +854,13 @@ impl Flight {
         // across the ground
         let heading = Vec3::new(-self.yaw.sin(), 0.0, -self.yaw.cos());
         let want = heading * if push.forward >= 0.0 { push.forward * TOP_SPEED } else { push.forward * BACK_SPEED };
+        // With rifle aim the tilted rotor supplies the horizontal pull. Turning banks right,
+        // while the pedals give a stronger independent side pull even without yaw.
+        let want = if let Some(aim) = self.aim {
+            let right = heading.cross(Vec3::Y);
+            let side = (aim.slide * 0.75 + aim.roll * 0.25).clamp(-1., 1.);
+            (want + right * side * BACK_SPEED).clamp_length_max(TOP_SPEED)
+        } else { want };
         let across = Vec3::new(self.velocity.x, 0.0, self.velocity.z);
         let rate = if want.length() > across.length() { ACCEL } else { BRAKE };
         let dv = (want - across).clamp_length_max(rate * dt);
@@ -861,6 +871,9 @@ impl Flight {
             Some(c) if c.climb >= 0.0 => c.climb * CLIMB_SPEED,
             Some(c) => c.climb * DESCENT_SPEED,
         };
+        if let Some(a) = self.aim {
+            want_vy -= a.sink() * (g.gear / LAND_ASSIST).clamp(0., 1.);
+        }
         if want_vy < 0.0 && g.gear < LAND_ASSIST {
             want_vy = want_vy.max(-(LAND_SPEED + (DESCENT_SPEED - LAND_SPEED) * g.gear.max(0.0) / LAND_ASSIST));
         }
@@ -876,6 +889,7 @@ impl Flight {
         let pitch = (-(along / TOP_SPEED) * PITCH_SPEED - (pull / ACCEL) * PITCH_ACCEL).clamp(-PITCH_MAX, PITCH_MAX);
         let speed = (self.across() / TOP_SPEED).min(1.0);
         let roll = ((self.yaw_rate / TURN_RATE) * ROLL_MAX * (ROLL_HOVER + (1.0 - ROLL_HOVER) * speed)).clamp(-ROLL_MAX, ROLL_MAX);
+        let (pitch, roll) = self.aim.map_or((pitch, roll), |a| (-a.pitch * PITCH_MAX, -a.roll * ROLL_MAX));
         let turn = Quat::from_rotation_y(self.yaw);
         let mut want_tilt = turn * Quat::from_rotation_x(pitch) * Quat::from_rotation_z(roll) * turn.inverse();
         // (near the ground and slow it comes level with the ground under it, where that is one it can land on)
@@ -1070,7 +1084,8 @@ impl Fleet {
     /// it (`fly` makes its flight in its pilot's first frame).
     pub(super) fn reading(&self, object: u32) -> Option<Reading> {
         let f = self.flights.iter().find(|f| f.object() == object)?;
-        let let_go = f.pushed.is_some_and(|c| c.climb == 0.0 && c.forward == 0.0);
+        let let_go = f.pushed.is_some_and(|c| c.climb == 0.0 && c.forward == 0.0)
+            && f.aim.is_none_or(|a| a.roll.abs() < 0.01 && a.slide == 0.);
         Some(Reading { speed: f.across(), height: f.height.is_finite().then_some(f.height.max(0.0)), hovers: f.phase == Phase::Flying && let_go })
     }
 
@@ -1131,7 +1146,7 @@ fn measure(mut fleet: ResMut<Fleet>, game: Option<Res<GameData>>, map: Option<Re
 /// the world, or fallen under its floor, is flown no more. Nothing under a pause. The choppers off their gear are noted for the prompt
 /// and the leave (`ALOFT`); the pilot its break would spare, for the break (`PILOTS`). BF_VEHICLE_LOG logs each step and each event.
 #[allow(clippy::too_many_arguments)]
-fn fly(mut fleet: ResMut<Fleet>, ctl: Res<VehicleControl>, time: Res<Time>, player: Res<Player>, mut pad: ResMut<Pad>, keys: Res<ButtonInput<KeyCode>>,
+fn fly(aim_input: flight_aim::Input, mut fleet: ResMut<Fleet>, ctl: Res<VehicleControl>, time: Res<Time>, player: Res<Player>, mut pad: ResMut<Pad>, keys: Res<ButtonInput<KeyCode>>,
        pads: Query<&Gamepad>, blocks: driving::Blocks, (game, map): (Res<GameData>, Res<MapLevel>), roots: driving::Roots,
        mut transforms: Query<&mut Transform>, mut scenery: ResMut<super::scenery::Scenery>) {
     let Some(arena) = world::arena() else { return };
@@ -1165,7 +1180,10 @@ fn fly(mut fleet: ResMut<Fleet>, ctl: Res<VehicleControl>, time: Res<Time>, play
     }
     let tops = fleet.tops.as_ref();
     // (the pilot's controls: the player's, with the player in the parked body: `parks`)
-    let pushed = piloted.as_ref().filter(|_| vehicles::parks(&player)).map(|_| controls(&mut pad, now, &keys, &pads, hook, blocks.held(), fleet.space));
+    let pilot = piloted.as_ref().filter(|_| vehicles::parks(&player));
+    let aimed = pilot.filter(|_| !aim_input.settings.classic_flight)
+        .map(|_| aim_input.read(&mut pad, &keys, &pads, now, dt, blocks.held(), hook, false));
+    let pushed = pilot.filter(|_| aimed.is_none()).map(|_| controls(&mut pad, now, &keys, &pads, hook, blocks.held(), fleet.space));
     for f in fleet.flights.iter_mut().filter(|f| !f.over && !f.refused) {
         let object = f.object();
         let name = vehicles::name_of(f.vehicle.name);
@@ -1183,7 +1201,13 @@ fn fly(mut fleet: ResMut<Fleet>, ctl: Res<VehicleControl>, time: Res<Time>, play
         let mine = piloted.as_ref().is_some_and(|v| v.object as u32 == object);
         // (whom its break would spare: its pilot while he is in it; one destroyed with him in it keeps him, above: `PILOTS`)
         set_pilot(f.vehicle.name, if mine { vehicles::driver() } else { None });
-        let c = if mine { pushed } else { None };
+        let c = if let Some(input) = aimed.filter(|_| mine) {
+            if f.phase == Phase::Landed { f.aim = None; }
+            Some(f.aim.get_or_insert_with(default).step(input, dt, 0.))
+        } else {
+            f.aim = None;
+            if mine { pushed } else { None }
+        };
         if f.pushed.is_some() && c.is_none() && f.phase == Phase::Flying && log {
             println!("t {now:.2}: {name} has nobody at its controls in the air at {:.2}: it comes down on its own", f.origin);
         }

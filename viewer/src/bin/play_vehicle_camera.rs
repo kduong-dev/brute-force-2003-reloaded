@@ -702,6 +702,7 @@ pub(super) fn place_view(mut ctl: ResMut<VehicleControl>, time: Res<Time>, playe
         s.chase.eyes.rest();
     }
     // (the craft's boom: a chopper's is longer and higher, #562)
+    let guided = s.craft == vehicles::Craft::Chopper && !settings.classic_flight;
     let boom = if s.craft == vehicles::Craft::Chopper { super::chopper::BOOM } else { HUMMER_BOOM };
     let v = &s.vehicle;
     let c = &mut s.chase;
@@ -729,7 +730,13 @@ pub(super) fn place_view(mut ctl: ResMut<VehicleControl>, time: Res<Time>, playe
     // pause or a cutscene); held while the Squad Command menu or its Move To cursor is up, whose cursor is on the view's centre ray
     if dt > 0.0 && !script::in_cutscene() && !super::score_board::is_open() {
         let captured = windows.single().is_ok_and(|w| w.cursor_options.grab_mode != CursorGrabMode::None);
-        let (stick, mouse) = pad.look(now, &keys, &buttons, &motion, captured, &pads);
+        let free = guided && flight_aim::free(&keys, &pads);
+        let (stick, mouse) = if guided && !free {
+            (Vec2::ZERO, Vec2::ZERO)
+        } else {
+            let (stick, mouse) = pad.look(now, &keys, &buttons, &motion, captured, &pads);
+            (stick * if guided { settings.pad_look().cbrt() } else { 1. }, mouse)
+        };
         let moved = stick != Vec2::ZERO || mouse != Vec2::ZERO;
         let sign = pause_menu::AimInvert(settings.profile.aim_invert).sign();
         if let Some(seat) = seat {
@@ -737,7 +744,7 @@ pub(super) fn place_view(mut ctl: ResMut<VehicleControl>, time: Res<Time>, playe
             (c.look, c.still) = (Vec2::ZERO, 0.0);
         } else {
             c.look = swung(c.look, base, stick, mouse, dt, settings.mouse_turn(), sign);
-            c.still = if moved || menu.up() { 0.0 } else { c.still + dt };
+            c.still = if free || moved || menu.up() { 0.0 } else if guided { 10.0 } else { c.still + dt };
             c.look = spring_back(c.look, c.still, dt);
         }
     }

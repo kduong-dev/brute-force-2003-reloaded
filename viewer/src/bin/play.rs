@@ -2000,6 +2000,8 @@ mod slots;
 mod pair_table;
 #[path = "play_ships.rs"]
 mod ships;
+#[path = "play_flight_aim.rs"]
+mod flight_aim;
 #[path = "play_ship_flight.rs"]
 mod ship_flight;
 #[path = "play_ship_kit.rs"]
