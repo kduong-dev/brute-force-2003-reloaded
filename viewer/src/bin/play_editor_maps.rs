@@ -2656,10 +2656,12 @@ mod tests {
         assert_eq!((ObjectKind::named("vehicle"), ObjectKind::Vehicle.word()), (Some(ObjectKind::Vehicle), "vehicle"));
         assert_eq!(VERSION, 1);
         // (#824: the attack chopper and the transport chopper are `vehicle` entries too, by their own types)
-        for (key, label) in [(super::super::chopper::CHOPPER, "Attack chopper"), (super::super::chopper::TRANSPORT, "Transport chopper")] {
+        use super::super::placed_vehicles::{DROPSHIP, SHIP_X};
+        for (key, label) in [(super::super::chopper::CHOPPER, "Attack chopper"), (super::super::chopper::TRANSPORT, "Transport chopper"),
+                             (DROPSHIP, "Shrike Dropship"), (SHIP_X, "Shrike Ship-X")] {
             let entry = FilePlacement { id: 3, thing: FileThing::Object { what: ObjectKind::Vehicle, key, team: None, label: label.into(),
                                                                                          light: LightUse::Level },
-                                         at: Vec3::new(32.25, -4.0, -197.75), yaw: 3.1416, air: false, sunk: 0.0 };
+                                         at: Vec3::new(32.25, -4.0, -197.75), yaw: 3.1416, air: matches!(key, DROPSHIP | SHIP_X), sunk: 0.0 };
             let map = MapFile { version: VERSION, level: "flat".into(), placed: vec![entry], ..default() };
             let text = map.to_json();
             assert!(text.contains("\"object\": \"vehicle\"") && text.contains(&format!("\"type\": \"h_{key:08x}\"")), "{text}");

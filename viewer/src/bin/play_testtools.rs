@@ -482,7 +482,7 @@ pub(super) enum Kind {
     /// e05's human turret (the type) on its base, the demo's own pairing (#614): a turret as `Turret`
     /// puts it and, at the same transform, a `Stand`, as the levels place the two; one placement
     OnStand(u32),
-    /// a vehicle type (the hummer, `vehicles::HUMMER`, or a chopper, play_chopper.rs `CHOPPER` and `TRANSPORT`, see VEHICLES, #662,
+    /// a vehicle type (a Shrike ship that hangs where placed, the hummer, `vehicles::HUMMER`, or a chopper, play_chopper.rs `CHOPPER` and `TRANSPORT`, see VEHICLES, #662,
     /// #824): made the drivable hummer or the flyable chopper a level places, by play_placed_vehicles.rs (`LateVehicle`) and drawn as a
     /// level draws its own; a hummer put in the air falls, a chopper hangs there
     Vehicle(u32),
@@ -551,8 +551,10 @@ const ON_STAND: &str = "Human turret on its stand";
 /// makeshift transport chopper (the original `xv_transport`, 40 hp, flown as the chopper is until #973 gives it its own flight). The
 /// types and their models come with the test session's data levels (play_testmap.rs `TEST_LEVELS`: mp8, mp6 and m01_a), with the names
 /// the demo gives them (the types' display names have no string). Last, so every entry before keeps its place in the list.
-const VEHICLES: [(&str, u32); 3] = [("Hummer", super::vehicles::HUMMER), ("Attack chopper", super::chopper::CHOPPER),
-                                    ("Transport chopper", super::chopper::TRANSPORT)];
+/// The Shrike ships (#974) follow them, from m14_b and m14_c.
+const VEHICLES: [(&str, u32); 5] = [("Hummer", super::vehicles::HUMMER), ("Attack chopper", super::chopper::CHOPPER),
+                                    ("Transport chopper", super::chopper::TRANSPORT), ("Shrike Dropship", super::placed_vehicles::DROPSHIP),
+                                    ("Shrike Ship-X", super::placed_vehicles::SHIP_X)];
 /// The vehicles group's name in the menu.
 const VEHICLES_GROUP: &str = "vehicles";
 
@@ -2699,7 +2701,7 @@ impl Spot {
 fn drops(k: Kind) -> bool {
     // (#824: a hummer put in the air falls; a chopper hangs there, as it flies where it is put)
     if let Kind::Vehicle(kind) = k {
-        return !super::placed_vehicles::is_chopper(kind);
+        return !super::placed_vehicles::is_chopper(kind) && !super::placed_vehicles::is_shrike(kind);
     }
     !matches!(k, Kind::Breakable(_) | Kind::Body(_) | Kind::Ale(_) | Kind::Effect(_) | Kind::Turret(_) | Kind::Stand(_) | Kind::OnStand(_) | Kind::Ship(_))
 }
@@ -3674,10 +3676,15 @@ mod tests {
     /// with its own type and a label a hook can ask for (`attack` and `transport` name them); a chopper hangs when put in the air, a
     /// hummer drops.
     #[test]
-    fn the_choppers_are_entries_of_the_vehicles_group() {
+    fn the_aircraft_are_entries_of_the_vehicles_group() {
         use super::super::chopper::{CHOPPER, TRANSPORT};
-        assert_eq!(VEHICLES.map(|v| v.1), [super::super::vehicles::HUMMER, CHOPPER, TRANSPORT]);
-        assert_eq!(VEHICLES.map(|v| v.0), ["Hummer", "Attack chopper", "Transport chopper"]);
+        use super::super::placed_vehicles::{DROPSHIP, SHIP_X};
+        assert_eq!(VEHICLES.map(|v| v.1), [super::super::vehicles::HUMMER, CHOPPER, TRANSPORT, DROPSHIP, SHIP_X]);
+        for key in [DROPSHIP, SHIP_X] {
+            assert!(!drops(Kind::Vehicle(key)));
+            assert!(!super::super::placed_vehicles::is_chopper(key));
+        }
+        assert_eq!(VEHICLES.map(|v| v.0), ["Hummer", "Attack chopper", "Transport chopper", "Shrike Dropship", "Shrike Ship-X"]);
         for (label, kind) in VEHICLES {
             assert!(!label.contains(',') && !label.contains(';'));
             assert_eq!(kind_key(Kind::Vehicle(kind)), kind);

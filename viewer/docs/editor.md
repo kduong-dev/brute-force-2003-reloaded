@@ -958,9 +958,20 @@ game's vehicles are all a level's placements, and the game has no editor.
   the light of a moved or driven hummer (#633), the editor's things in its bed as cargo, what play did to it saved with the map,
   blockers for the object tool's other placed objects.
 
+## Shrike aircraft (#974)
+
+The Vehicles group includes **Shrike Dropship** (h_efed0932, 600 hp) and **Shrike Ship-X** (h_e5684b16, 200 hp).
+The editor loads their types and models from m14_b and m14_c, the levels listed in scenery_groups.tsv. Each placement
+uses the ship's own collision, hit points and debris. In the free camera both hang where placed. A saved map keeps
+each as a vehicle object with its own type and air flag. Neither takes a driver or a chopper pilot. The campaign's
+scripted ships are unchanged.
+
+The catalogue test checks the labels, type keys and suspension in the air. The vehicle map test writes both aircraft
+in the air, reads them back and compares the saved map text.
+
 ## Ships (#1016)
 
-The group "vehicles" has two rows after the hummer: "Atlas troop ship", 54 m long, and "Phoenix", 35 m, each with its picture in the
+After the Shrike aircraft, the group "vehicles" has two ships with rooms: "Atlas troop ship", 54 m long, and "Phoenix", 35 m, each with its picture in the
 list and the grid. They are ships with rooms that people walk through, parked with their legs and their ramp down.
 [maps/troop-ship.md](maps/troop-ship.md) and [maps/phoenix.md](maps/phoenix.md) have what they are: how they are built from the
 player's own files, lit, and met by people, shots and cameras. Here is what the editor does with one (`src/bin/play_placed_ships.rs`;

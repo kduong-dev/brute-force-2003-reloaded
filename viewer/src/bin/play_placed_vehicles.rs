@@ -92,9 +92,17 @@ pub(super) const LIGHT_USAGE: u8 = LU_GEOSET;
 /// a placed transport leaves these two parts out of its collision: left in, they are invisible barriers across both doorways.
 const TRANSPORT_DOOR_SHELLS: [u32; 2] = [0x0D58_6BB8, 0x1697_AD1D];
 
-/// Whether `kind` is a chopper the object tool puts down (#824, `VEHICLES`): the attack chopper (`fv_chopper`, play_chopper.rs
-/// `CHOPPER`) or the makeshift transport chopper (the original `xv_transport`, `TRANSPORT`). Both are made a level's chopper is and
-/// flown by play_chopper.rs; a hummer is driven by play_driving.rs.
+/// The Shrike dropship type in m14_b (#974, scenery_groups.tsv).
+pub(super) const DROPSHIP: u32 = 0xEFED_0932;
+/// The lighter Ship X type in m14_c (#974, scenery_groups.tsv).
+pub(super) const SHIP_X: u32 = 0xE568_4B16;
+
+/// Both Shrike aircraft hang where the editor puts them. Neither takes the hummer or chopper controls.
+pub(super) fn is_shrike(kind: u32) -> bool {
+    matches!(kind, DROPSHIP | SHIP_X)
+}
+
+/// The two flyable choppers (#824).
 pub(super) fn is_chopper(kind: u32) -> bool {
     matches!(kind, super::chopper::CHOPPER | super::chopper::TRANSPORT)
 }
@@ -195,11 +203,12 @@ fn late_vehicles(mut commands: Commands, placed: Query<(Entity, &LateVehicle, &T
         (Some(_), Some(l)) => Lamps { lamps: l.0.clone(), ..default() },
         _ => book.no_lights.get_or_insert_with(|| lamps_of(None, &mut buffers)).clone(),
     };
+    let mut needs_sounds = false;
     for (e, late, &place) in &placed {
         commands.entity(e).remove::<LateVehicle>();
         let kind = late.kind;
         let chopper = is_chopper(kind);
-        let word = if chopper { "chopper" } else { "hummer" };
+        let word = if chopper { "chopper" } else if is_shrike(kind) { "Shrike aircraft" } else { "hummer" };
         let Some(arch) = game.0.object_meshes.get(&kind).copied() else {
             println!("placed {word}: type h_{kind:08x} has no model in the loaded data");
             continue;
@@ -244,6 +253,15 @@ fn late_vehicles(mut commands: Commands, placed: Query<(Entity, &LateVehicle, &T
         let (arena, object) = world::Arena::place_vehicle(&tris, &blocker, rest, GROUND, b);
         // (what the editor's selection moves it by: its number and where it was put, #623)
         commands.entity(e).insert(InArena { object, rest });
+        // #974: these ships keep their own collision and breakable, without a car, cockpit or use prompt.
+        if is_shrike(kind) {
+            if log {
+                println!("t {now:.2}: placed {word} vehicle:{n}, type h_{kind:08x}, at {:.2}, object {object}, breakable {b}, {} collision triangles",
+                         place.translation, tris.len());
+            }
+            continue;
+        }
+        needs_sounds = true;
         // (a hummer's wreck footprint: a chopper has no wreck of its own, it is flown as a level's is)
         let wreck = if chopper { None } else { super::vehicle_wreck::footprint(&game.0) };
         let Some(v) = Vehicle::made(name, object as usize, arch, rest, &game.0, wreck) else {
@@ -266,7 +284,7 @@ fn late_vehicles(mut commands: Commands, placed: Query<(Entity, &LateVehicle, &T
         }
     }
     // the sounds the map lacks, with the first hummer made on it
-    if book.made > 0 && matches!(book.sounds, Sounds::Unasked) {
+    if needs_sounds && matches!(book.sounds, Sounds::Unasked) {
         book.sounds = borrow_sounds(&mut game.0);
     }
 }
