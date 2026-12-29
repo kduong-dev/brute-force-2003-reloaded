@@ -24,7 +24,9 @@ The lift pairs beside the nose wheel, below the rear belly and under the wing ro
 idle. Their positions and the tail port are estimates from the hull. The rear camera check uses
 `BF_TROOP_SHIP=60,0` and the [engine check](../play/vehicles.md#large-aircraft-sound).
 
-Its door and ramp don't move, nobody sits in its
+The pilot can press G to raise the ramp, swing the nose wheels aft and draw up the skids.
+A second press lowers them again. See [pilot gear](../play/vehicles.md#pilot-ramp-and-landing-gear-1043)
+for the timing and flight checks. The inner door stays open. Nobody sits in its
 seats and the AI knows no way through it: "Not done", below.
 
 To look at it by hand, in the map editor (`-- --edit`, O, the group "vehicles") or with the hook, on the flat test
@@ -650,7 +652,7 @@ the walls for people at the walkway's ends and the tall console's turn to the ro
 
 ### Not done
 
-* The rest of #983: floors that move with whoever stands on them (#978), the door and the ramp
+* The rest of #983: floors that move with whoever stands on them (#978), the inner door
   moving, sitting in the seats, the gunner's guns, damage.
 * **The ship's lamps light a character outside it too**, one who stands close to the hull: he takes the light of every lamp in whose range he
   is, and a lamp knows no walls.

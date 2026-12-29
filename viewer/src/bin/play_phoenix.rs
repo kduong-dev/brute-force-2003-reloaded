@@ -153,7 +153,7 @@ pub(super) fn build(base: Game, dir: &Path, falls: bool) -> Result<Built, String
     said.push(format!("{name}: {} of {} props put down; read {}", furniture.count, props().len(), stock.props.summary()));
     // what is drawn: the outside, the guns, the rooms, the ramp, the glass, the furniture
     let mut looks = Looks::new(stock.props.materials, &[Room::Inside]);
-    looks.sheets(&ship.hull, None, |look| (look.cull_mode, look.double_sided) = (None, true));
+    ships::gear::hull(&mut looks, &ship.hull, Model::Phoenix);
     let (outside, rooms, ramp) = (looks.parts.len(), faces(&ship.faces), RampHalves::faces(ramp::MOST));
     // (its guns, each of their pieces about the point it turns on)
     let (aim, guns) = (Aim::from_env(), ship.turret.iter().flat_map(|t| &t.pieces));

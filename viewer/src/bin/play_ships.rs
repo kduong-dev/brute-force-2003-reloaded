@@ -51,6 +51,9 @@ use super::editor_lighting::LightingUpdate;
 use super::ship_kit::{in_short, Body, Built, Dress, Kit, Model, Stage, Stock, Stores, Wreck};
 use super::*;
 
+#[path = "play_ship_gear.rs"]
+pub(super) mod gear;
+
 /// The way toward the weak light of a ship's rooms (`Indoor::key`), in the ship's frame: from the left over the nose. Reloaded's own.
 const KEY: Vec3 = Vec3::new(-0.35, 0.8, -0.5);
 /// A ship that stands on the map, as the game asks for it.
@@ -330,6 +333,7 @@ pub fn plugin(app: &mut App) {
     app.add_systems(ShipsUpdate, (settle, follow_the_suns).chain().run_if(in_state(AppState::Playing).and(any_with_component::<Ship>)));
     placed_ships::plugin(app);
     ship_flight::plugin(app);
+    app.add_systems(ShipsUpdate, gear::animate.after(ship_flight::fly).run_if(in_state(AppState::Playing)));
     app.add_systems(ShipsUpdate, aboard_lights.after(ship_flight::fly).run_if(in_state(AppState::Playing)));
     ship_jets::plugin(app);
     ship_wreck::plugin(app);
@@ -514,6 +518,8 @@ pub(super) struct Ship {
     frame: Entity,
     /// its ramp's parts
     ramp: Vec<Entity>,
+    /// Pilot-operated undercarriage and ramp, separate on each placement.
+    gear: gear::Gear,
     /// its lamps where it stands, as the characters take them (`Body::for_characters`): play.rs `lamp_characters` adds them to the level's
     pub(super) lamps: Vec<LevelLamp>,
     /// which of its rooms each of those is in (`Body::lamps`)
@@ -531,6 +537,7 @@ impl Ship {
     /// Takes up how the ship stands now, as `stand` says where it lies as `lies` says: its lamps go there with it, and `settle` goes by it from here on.
     fn stands(&mut self, body: &Body, stand: &Stand, lies: Lying, arena: &world::Arena) {
         let terrain = body.terrain(Some(arena), stand);
+        self.gear.fitted(stand.down);
         self.lamps = body.for_characters(&stand.at);
         self.halls = body.lamps.iter().map(|l| l.room).collect();
         (self.lies, self.terrain, self.seen, self.fault) = (lies, terrain.clone(), (lies, terrain, 0), stand.faults.first().cloned());
@@ -692,8 +699,10 @@ impl Yard<'_, '_> {
             }
         };
         self.draw(&stock.parts, &rooms, frame);
+        let mut gear = gear::Gear::default();
         for piece in &stock.pieces {
             let own = self.commands.spawn((piece.at, Visibility::default(), Name::new(piece.name), ChildOf(frame))).id();
+            gear.attach(piece.name, own);
             self.draw(&piece.parts, &rooms, own);
         }
         for (mesh, pass) in stock.screens.iter().flat_map(|(mesh, passes)| passes.iter().map(move |p| (mesh, p))) {
@@ -707,7 +716,7 @@ impl Yard<'_, '_> {
             // (where its parts hang, so that they lean with it)
             self.commands.entity(frame).insert(ship_jets::Engines::new(jets, object));
         }
-        let mut ship = Ship { model, object, frame, ramp, lamps: vec![], halls: vec![], lies, terrain: vec![], seen: (lies, vec![], 0), fault: None };
+        let mut ship = Ship { model, object, frame, ramp, gear, lamps: vec![], halls: vec![], lies, terrain: vec![], seen: (lies, vec![], 0), fault: None };
         ship.stands(body, stand, lies, &arena);
         self.commands.entity(root).insert(ship_flight::Station::crew(model, object, frame, match lies { Lying::Root(_) => 0.0, Lying::Berth(_) => -body.sole }));
         self.commands.entity(root).insert((ship, Sunlit { rooms, suns, lifted: vec![], shade: Shade { glow: 0.0, taken: 1.0 }, daylight: Vec3::ZERO }));
@@ -1240,7 +1249,7 @@ mod tests {
         };
         let (mut world, dark) = (World::new(), [0.0; 2]);
         assert_eq!(lit(&mut world), [[0.0, 100.0], dark, dark]);
-        let mut ship = Ship { model: Model::Atlas, object: u32::MAX, frame: Entity::PLACEHOLDER, ramp: vec![], lamps: vec![], halls: vec![], lies: lies(0.0),
+        let mut ship = Ship { model: Model::Atlas, object: u32::MAX, frame: Entity::PLACEHOLDER, ramp: vec![], gear: default(), lamps: vec![], halls: vec![], lies: lies(0.0),
                               terrain: vec![], seen: (lies(0.0), vec![], 0), fault: None };
         stands(&mut ship, 100.0);
         let ship = world.spawn(ship).id();
@@ -1298,7 +1307,7 @@ mod tests {
         assert_eq!(lit(&mut world), (Vec3::ZERO, false));
         let lies = Lying::Root(Transform::IDENTITY);
         let lamp = LevelLamp { outdoor: true, ..level_lamp(&Lamp { at: chest, colour: [0.8, 0.6, 0.4], range: 4.0, room: 0 }, &Transform::IDENTITY, 1.0) };
-        let ship = world.spawn(Ship { model: Model::Atlas, object: u32::MAX, frame: Entity::PLACEHOLDER, ramp: vec![], lamps: vec![lamp], halls: vec![0], lies,
+        let ship = world.spawn(Ship { model: Model::Atlas, object: u32::MAX, frame: Entity::PLACEHOLDER, ramp: vec![], gear: default(), lamps: vec![lamp], halls: vec![0], lies,
                                       terrain: vec![], seen: (lies, vec![], 0), fault: None }).id();
         let (light, _) = lit(&mut world);
         assert!(light.abs_diff_eq(Vec3::new(0.8, 0.6, 0.4) * CHARACTER_LAMP, 1e-3), "beside a lamp he is lit by {light}");

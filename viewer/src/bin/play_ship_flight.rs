@@ -115,6 +115,11 @@ pub(super) struct Pilot {
 }
 
 impl Pilot {
+    /// Only a controlling pilot may operate equipment on this root.
+    pub(super) fn aircraft(&self) -> Option<Entity> {
+        self.ride.as_ref().filter(|r| r.flying).map(|r| r.root)
+    }
+
     /// A Shrike bridge visitor still has a boarding prompt until taking the controls.
     pub(super) fn flying(&self) -> bool { self.ride.as_ref().is_some_and(|r| r.flying) }
 }

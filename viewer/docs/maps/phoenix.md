@@ -16,7 +16,9 @@ The ship starts parked, its legs and its ramp down, and people walk through it. 
 as many as a map wants, and the map files keep it (#1016: [editor.md](../editor.md), "Ships"); the test hook `BF_PHOENIX` parks one on any
 map. The wrecks stay as the game has them, and a map without the ship is as it was: no file is read for it, and nothing of it is drawn, lit
 or solid. Hold E (pad X) at the left pilot seat to fly. Its engines respond to thrust and height.
-See [large aircraft](../play/vehicles.md#large-aircraft) for controls and checks. Its guns and its rockets are there and don't fire, its legs and its ramp don't move,
+See [large aircraft](../play/vehicles.md#large-aircraft) for controls and checks. G at the pilot seat raises the ramp and stows the nose wheels and both skids.
+Press again to deploy them. See [pilot gear](../play/vehicles.md#pilot-ramp-and-landing-gear-1043).
+Its guns and its rockets are there and don't fire,
 nobody sits in its seats, and the AI knows no way through it: "Not done", below.
 
 It is built with what was made for the troop ship's rooms (#983, [troop-ship.md](troop-ship.md)), so it can't be released before that.
@@ -382,7 +384,7 @@ ship was compared by ([editor.md](../editor.md), "Verified", "Ships").
 
 ### Not done
 
-* The rest of #982: legs and ramp that move (#1043), sitting in the seats, guns that turn and fire, rockets that fly,
+* The rest of #982: sitting in the seats, guns that turn and fire, rockets that fly,
   damage and the crash, sounds, lights outside.
 * **The wreck** just takes the ship's place: the blast that is to hide that, the fall, and what becomes of those aboard aren't there (they
   drop to the ground), and shots' holes in the hull stay in the air.

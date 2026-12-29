@@ -99,7 +99,7 @@ pub(super) fn build(base: Game, dir: &Path) -> Result<Built, String> {
     let ship = files.build()?;
     // what is drawn
     let mut looks = Looks::new(game, &[Room::Hold, Room::Main, Room::Upper]);
-    looks.sheets(&ship.hull, None, |_| ());
+    ships::gear::hull(&mut looks, &ship.hull, Model::Atlas);
     let ramp = files.ramp_sheets();
     looks.ramp = looks.of_sheets(&ramp, None, |_| ());
     looks.sheets(&ship.hold, Some(Room::Hold), |_| ());

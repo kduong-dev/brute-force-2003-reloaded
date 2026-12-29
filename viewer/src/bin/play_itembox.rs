@@ -429,7 +429,7 @@ fn item_input(keys: Res<ButtonInput<KeyCode>>, scroll: Res<AccumulatedMouseScrol
         && tools.as_ref().is_none_or(|t| t.freecam.is_none());
     if live {
         i.b = keys.pressed(KeyCode::Tab);
-        i.lt = keys.pressed(KeyCode::KeyG);
+        i.lt = keys.pressed(KeyCode::KeyG) && !ship_flight::piloting(&player);
         i.black = keys.pressed(KeyCode::KeyB);
         let next = keys.any_pressed([KeyCode::KeyW, KeyCode::KeyD]);
         let prev = keys.any_pressed([KeyCode::KeyS, KeyCode::KeyA]);

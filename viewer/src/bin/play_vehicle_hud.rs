@@ -209,32 +209,38 @@ pub fn plugin(app: &mut App) {
 
 /// Additional pilot legend. The existing helicopter button prompts keep their own fade.
 #[derive(Component)]
-struct PilotKeys(bool, bool);
+struct PilotKeys(bool, bool, Option<bool>);
 
 /// Draw the live keyboard layout above the helicopter's button row, or below the large ship's view.
 /// Rebuild only when changing aircraft family or layout, including a change in the pause menu.
-fn pilot_keys(mut commands: Commands, ctl: Res<VehicleControl>, pilot: Res<ship_flight::Pilot>, settings: Res<Settings>,
+fn pilot_keys(ships: Query<&ships::Ship>, mut commands: Commands, ctl: Res<VehicleControl>, pilot: Res<ship_flight::Pilot>, settings: Res<Settings>,
               mut rows: Query<(Entity, &PilotKeys, &mut Visibility)>, font: Option<Res<FontAtlas>>,
               hidden: Res<HudHidden>, off: Res<hud::HudOff>, menu: Res<squad_menu::SquadMenu>) {
     let ship = pilot.flying();
+    let gear = pilot.aircraft().and_then(|root| ships.get(root).ok()).map(ships::Ship::stowing);
     let classic = settings.classic_flight;
     let showing = !off.0 && (ship || ctl.piloted().is_some());
     let visibility = if menu.up() || hidden.off_screen() { Visibility::Hidden } else { Visibility::Inherited };
     for (e, row, mut vis) in &mut rows {
-        if showing && (row.0, row.1) == (ship, classic) {
+        if showing && (row.0, row.1, row.2) == (ship, classic, gear) {
             *vis = visibility;
             return;
         }
         commands.entity(e).despawn();
     }
     let Some(font) = font.filter(|_| showing) else { return };
-    let root = commands.spawn((hud::HudRoot, PilotKeys(ship, classic), visibility, GlobalZIndex(super::turret_hud::HUD_Z),
+    let root = commands.spawn((hud::HudRoot, PilotKeys(ship, classic, gear), visibility, GlobalZIndex(super::turret_hud::HUD_Z),
         Node { position_type: PositionType::Absolute, width: Val::Percent(100.), height: Val::Percent(100.),
                justify_content: JustifyContent::Center, ..default() })).id();
     let screen = commands.spawn((Node { height: Val::Percent(100.), aspect_ratio: Some(4. / 3.), ..default() }, ChildOf(root))).id();
     let line = if classic { "W/S Move   A/D Turn   Space/Shift Height" }
                else { "Aim Steer   W/S Height   A/D Slide   Alt Look" };
-    let (cells, width) = hints::text_line(line);
+    let gear_hint = match gear {
+        Some(false) => "   G Close Ramp / Gear Up",
+        Some(true) => "   G Open Ramp / Gear Down",
+        None => "",
+    };
+    let (cells, width) = hints::text_line(&format!("{line}{gear_hint}"));
     let scale = (420.0 / width).min(0.88);
     let corner = Vec2::new(320.0 - width * scale * 0.5, if ship { 410. } else { 385. });
     for c in cells {

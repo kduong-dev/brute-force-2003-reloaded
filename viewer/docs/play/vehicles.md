@@ -6317,6 +6317,30 @@ Load the saved map with `BF_TEST_MAP_FILE` and the matching walk above. With `BF
 `BF_TEST_PILOT=3,1,0,0;4,0,1,0.45;5,0,0,0;6,-1,0,0;7.6,0,0,0` both climbed, turned and landed.
 `BF_TEST_VB=6,9.5` returned the pilot to the cockpit at the new position. Run for 175 frames at 15 fps.
 
+### Pilot ramp and landing gear (#1043)
+
+In either flight layout the Atlas or Phoenix pilot presses G once to close the ramp and retract
+the nose wheels and both skids together. Press again to lower them. The HUD shows the next
+action. A press during travel reverses the motion. Each ship starts deployed and reopens when
+its pilot leaves. This setting is local to the flight. Shrike bridges, helicopters and scripted
+ships do not have this control.
+
+`play_ship_gear.rs` separates the legs from the exterior using the welded pieces and bounds
+from `phoenix/hull.rs`. The hinge and travel of the legs are estimates. The Atlas uses the
+original ramp hinge and 1.47 s from e10. The Phoenix rotates the existing ramp and its struts
+over 2.5 s. Both undercarriages take 3 s per #1043. The interior door and external controls
+are separate from the pilot toggle. Collision is refitted under the ship's existing arena
+number at the ends of travel. During motion the previous fit remains. This pilot control
+does not add obstacle detection for people on the ramp.
+
+Checked in private flat-map flights at 15 fps using the pilot seats above, with
+`BF_TEST_KEYS="3,w,3;4,alt,13;7,g,0.6;11,g;15,g;16,g"` and `BF_TEST_MOUSE="4.4,22,-15,1"`.
+A held G stowed each set once. The view from below showed the wheels and skids drawing up
+and the ramp closing. Both returned to their original positions, including after reversal.
+With Classic, `BF_TEST_KEYS="3,space,3;7,g;11,shift,4"` and `BF_TEST_VB="6,15"`, leaving
+the seat after landing reopened the Atlas ramp to 22.3 degrees and the Phoenix to 26.9 degrees.
+`BF_VEHICLE_LOG=1` reports each target and the final ramp and leg positions.
+
 ### Large aircraft sound
 
 The Atlas and Phoenix use the three m09_c effects from #983. The player's bank supplies
