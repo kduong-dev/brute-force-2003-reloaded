@@ -32,6 +32,7 @@ pub(super) struct Input<'w, 's> {
 pub(super) struct Push {
     delta: Vec2,
     mouse_x: f32,
+    manual_pitch: bool,
     slide: f32,
     lift: f32,
     look: bool,
@@ -68,7 +69,7 @@ impl Input<'_, '_> {
             delta = aim_delta(mouse, stick, look, self.settings.profile.aim_invert);
         }
         let key = |k| if keys.pressed(k) { 1.0 } else { 0.0 };
-        Push { delta, mouse_x, look, hook, slide: (left.x + key(KeyCode::KeyD) - key(KeyCode::KeyA)).clamp(-1., 1.),
+        Push { delta, mouse_x, look, hook, manual_pitch: !self.settings.hover_assist, slide: (left.x + key(KeyCode::KeyD) - key(KeyCode::KeyA)).clamp(-1., 1.),
             lift: (rt - lt + key(KeyCode::KeyW) - key(KeyCode::KeyS)).clamp(-1., 1.) }
     }
 }
@@ -102,6 +103,11 @@ impl Aim {
         if d.y != 0. || p.hook.forward != 0. {
             self.still = 0.;
             self.target_pitch = if p.hook.forward != 0. { p.hook.forward } else { self.target_pitch + d.y / 0.35 }.clamp(-1., 1.);
+        } else if p.manual_pitch {
+            // Retain the last pitch through free look. A small neutral region lets the pilot
+            // trim out a fraction of a mouse step without drifting indefinitely.
+            self.still = 0.;
+            if self.target_pitch.abs() < 0.025 { self.target_pitch = 0.; }
         } else {
             self.still += dt;
             let decay = (self.still - 0.20).clamp(0., dt);
@@ -175,6 +181,26 @@ mod tests {
             assert!(a.pitch > 0.75 && a.slide > 0.75);
             for _ in 1..fps { a.step(back, dt, 0.); }
             assert!(a.pitch < -0.99 && a.slide < -0.99);
+        }
+    }
+
+    /// Manual flight holds pitch until the pilot trims back or turns assistance on.
+    #[test]
+    fn manual_pitch_survives_release() {
+        for wing in [0., 1.] {
+            let mut a = Aim::default();
+            let hold = Push { manual_pitch: true, ..default() };
+            let dt = 1. / 30.;
+            a.step(Push { delta: Vec2::Y * 0.175, ..hold }, dt, wing);
+            for _ in 0..120 { a.step(hold, dt, wing); }
+            assert!((a.pitch - 0.5).abs() < 0.001);
+            let mut trim = a;
+            trim.step(Push { delta: Vec2::NEG_Y * 0.17, ..hold }, dt, wing);
+            for _ in 0..240 {
+                trim.step(hold, dt, wing);
+                a.step(default(), dt, wing);
+            }
+            assert_eq!((trim.pitch, a.pitch), (0., 0.));
         }
     }
 

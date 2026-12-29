@@ -348,6 +348,13 @@ const FLIGHT: Row = Row {
     about: &[Say::Demo("Mouse / RS to pitch and turn. W/S or triggers for height. A/D or LS to slide. Hold Alt or click and hold RS to look."),
              Say::Demo("W/S forward and back. A/D turn. Space climbs, Shift descends. On a pad use LS and the triggers.")],
 };
+/// #1006. Classic always keeps its original hover behavior.
+const HOVER_ASSIST: Row = Row {
+    label: Say::Demo("Hover Assist:"),
+    control: Control::Spinner { choices: ON_OFF, get: |s| on_off(s.hover_assist), set: |s, i| s.hover_assist = i == 0 },
+    about: &[Say::Demo("Rifle aim levels the nose and slows to a hover when you stop aiming. Classic always uses assist."),
+             Say::Demo("Rifle aim holds your pitch. Aim the other way to level the nose and slow down. Classic always uses assist.")],
+};
 /// HUD (the demo's own, #510): `Settings::hud`, what `BF_NO_HUD` turns off (which still wins):
 /// the HUD is on or off for a level as it starts (`hud::no_hud`, kept in `hud::HudOff`), so a change
 /// comes with the next level. Off hides what the description names, the widgets `no_hud` covers: the
@@ -483,7 +490,7 @@ pub(super) static TABS: [Tab; 6] = [
     Tab { name: "AUDIO", rows: &[MASTER, SOUND_EFFECTS, MUSIC, SPEECH] },
     Tab { name: "VIDEO", rows: &[WINDOW_MODE, RESOLUTION, MONITOR, VSYNC, FRAME_CAP, BRIGHTNESS] },
     Tab { name: "GAMEPLAY", rows: &[AIMING, LOOK_SENSITIVITY, MOUSE_SENSITIVITY, FIRST_PERSON, HUD, HELP_LINE] },
-    Tab { name: "CONTROLS", rows: &[FLIGHT] },
+    Tab { name: "CONTROLS", rows: &[FLIGHT, HOVER_ASSIST] },
     Tab { name: "LANGUAGE", rows: &[] },
     Tab { name: "GAME FILES", rows: &[GAME_FOLDER, CHECK_UPDATES] },
 ];
@@ -2542,6 +2549,11 @@ mod tests {
         set(&mut settings, 1);
         assert!(reset_tab(&settings, 2).classic_flight);
         assert!(!reset_tab(&settings, 3).classic_flight);
+        let Control::Spinner { get, set, .. } = HOVER_ASSIST.control else { panic!() };
+        assert_eq!(get(&settings), 0);
+        set(&mut settings, 1);
+        assert!(!settings.hover_assist && settings.classic_flight);
+        assert!(reset_tab(&settings, 3).hover_assist);
     }
 
     /// All visible tabs and gaps fit within the panel's right edge.

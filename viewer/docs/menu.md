@@ -1611,7 +1611,7 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       again for a change of row or value. The words are the demo's: AUDIO, VIDEO, GAMEPLAY, CONTROLS,
       LANGUAGE, and Reloaded's GAME FILES (#801). A tab without rows isn't shown, nor the strip with fewer
       than two: today AUDIO (four volumes), VIDEO (six rows, #509), GAMEPLAY (six rows, #510), CONTROLS
-      (Flight, Rifle aim or Classic, #1006) and GAME FILES
+      (Flight and Hover Assist, #1006) and GAME FILES
       (two rows: Game Folder, the folder the game's files are read from, and A to copy them from the disc
       into another through the first-run setup's pages, over the menu, [setup.md](setup.md) "OPTIONS' Game
       Folder"; and Check for Updates, ON / OFF, #770: "A newer release" below). The tab strip width test checks the fit with CONTROLS

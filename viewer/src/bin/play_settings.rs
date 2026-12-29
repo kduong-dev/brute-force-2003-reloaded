@@ -635,6 +635,8 @@ settings! {
         first_person: bool = false;
         /// #1006. Aim flies every aircraft by default. Classic restores the original hover controls.
         classic_flight: bool = false;
+        /// #1006. Return pitch to neutral when the pilot releases rifle aim.
+        hover_assist: bool = true;
         /// Whether the HUD is drawn: the demo's own; it is, unless `BF_NO_HUD`, which wins (#510).
         /// Read where `BF_NO_HUD` is, once for a level as it starts (`hud::no_hud`; `hud::HudOff` keeps
         /// the answer for what is made or drawn later in the level): the HUD's widgets aren't made
@@ -1643,7 +1645,7 @@ mod tests {
             assert!(key.name.chars().all(|c| c.is_ascii_lowercase() || c == '_'), "{}", key.name);
             assert!(key.hook.is_none_or(|h| h.starts_with("BF_")), "{}", key.name);
         }
-        assert_eq!(KEYS.len(), 20, "a key added or taken away: the docs' table and this count say so");
+        assert_eq!(KEYS.len(), 21, "a key added or taken away: the docs' table and this count say so");
         assert!(MOVED.iter().all(|m| find(m).is_none()), "a key that moved to the profiles isn't a key");
     }
 
@@ -1654,7 +1656,7 @@ mod tests {
         assert_eq!((s.master, s.sound_effects, s.music, s.speech), (1.0, 1.0, 1.0, 1.0));
         assert_eq!((s.window_mode, s.resolution, s.monitor, s.vsync, s.frame_cap, s.brightness), (WindowMode::Windowed, (1280, 720), None, true, 0, 1.0));
         assert_eq!(s.mouse_sensitivity, 1.0);
-        assert!(!s.classic_flight);
+        assert!(!s.classic_flight && s.hover_assist);
         assert_eq!((s.first_person, s.hud, s.help_line, s.subtitles), (false, true, false, false));
         // (the profile's options in force: DEFAULT's, the game's common/profiles/profile-default.xmb)
         let p = s.profile;
@@ -1694,7 +1696,7 @@ mod tests {
         let changed = Settings {
             master: 0.25, sound_effects: 0.5, music: 0.05, speech: 0.0, window_mode: WindowMode::Fullscreen, resolution: (1920, 1080), monitor: Some(1),
             window_position: Some((2700, -40)),
-            vsync: false, frame_cap: 144, brightness: 1.25, mouse_sensitivity: 2.5, first_person: true, classic_flight: true, hud: false,
+            vsync: false, frame_cap: 144, brightness: 1.25, mouse_sensitivity: 2.5, first_person: true, classic_flight: true, hover_assist: false, hud: false,
             help_line: true, subtitles: true, text_language: Language::German, voice_language: Language::Italian, check_updates: false,
             // (not a key: the file neither writes nor reads the profile's options)
             profile: ProfileOptions::default(),

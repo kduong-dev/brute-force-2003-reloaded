@@ -4851,7 +4851,19 @@ changes with the layout. Hummers keep their own steering and camera.
 `play_flight_aim.rs` uses the rifle mouse scale and the profile's stick sensitivity. It reads the turret
 pad's calibrated sticks and test hooks. In Standard, pushing the mouse toward the top of the desk
 dips the nose. Free look still follows the on-foot camera convention. A 0.2 s pause lets the pilot reposition the mouse. With no
-more input the tilt decays and the craft brakes to a hover. Pitch and bank commands saturate at one.
+more input the tilt decays and the craft brakes to a hover by default.
+
+OPTIONS / CONTROLS / Hover Assist is saved as `gameplay.hover_assist` and defaults to On.
+With it Off, release holds the commanded pitch on helicopters and large ships. Aim back toward
+level to slow down. A neutral zone of 2.5% of full pitch on release is Reloaded tuning to make
+leveling by mouse practical. Turn and slide still ease out, and lift, landing protection and the
+Classic layout are unchanged. Switching assist on in flight resumes automatic leveling.
+Pitch and bank commands saturate at one.
+
+Checked at 15 fps on sdm_e10 with `fv_chopper_2`, `BF_TEST_KEYS="2,w,3;13,s,6"` and
+`BF_TEST_MOUSE="5,0,-4,0.4"`. At 8 s the default had settled at 0 m/s. With
+`BF_TEST_SETTINGS="hover_assist=false@0;hover_assist=true@9"` the same push held the
+nose 5.5 degrees down at 7.95 m/s until the switch, then settled at 0 m/s by 12 s.
 
 In Rifle aim a critically damped spring carries pitch, turn and slide through changes of direction.
 A step input reaches 90% of the requested response in about 0.49 s in hover or 0.60 s at cruise,
