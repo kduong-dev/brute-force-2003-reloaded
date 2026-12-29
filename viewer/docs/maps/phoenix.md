@@ -153,17 +153,18 @@ these hang among.
 
 ### Its engines
 
-Nothing of this is seen on a parked ship. All of it goes by one small state on the entity that the ship's parts hang under, `Flight`: how hard its engines work
+The jets stay off until boarding. All of it goes by one small state on the entity that the ship's parts hang under, `Flight`: how hard its engines work
 (`thrust`: 0 is off, up to 0.01 they only run, 0.1 is hovering, 0.5 steady flight, 1 all they have), how fast it goes (m/s), and how high it is
-over where it would stand (m). What flies the ship (#975) is to write that each step, and nothing else; until then the hook
-`BF_TEST_SHIP_STATE` sets it. The rules are the same for every ship (`viewer/src/ship_rooms/jets.rs`), and where a ship's jets are and how
+over where it would stand (m). The pilot drives these values. The hook
+`BF_TEST_SHIP_STATE` can override them for a staged shot. The rules are the same for every ship (`viewer/src/ship_rooms/jets.rs`), and where a ship's jets are and how
 large is a table of its own (`Jets`; this one's in `viewer/src/phoenix/jets.rs`). The numbers are those of the drafts, Reloaded's own.
 
 * **The lift jets** carry it while it is slow: two under each side pod, one a side beside the keel, one under each engine, out of mouths 0.84 to
-  1.0 m wide. They blow in full up to 8 m/s, and from there to 24 less and less, as its wings do more. They take a second to come up, are
-  out half a second after its legs carry it, and their mouths glow for two seconds more. Their flames are about 3 m long.
-* **The main engines**: two flames in the port at the tail of each. While the engines only run the ports glow; hovering they burn a
-  little; in steady flight a flame is 3.6 m long behind the ship, at full thrust 8.3.
+  1.0 m wide. They blow in full up to 8 m/s, and from there to 24 less and less, as its wings do more. They take a second to come up,
+  drop to 30 percent at piloted ground idle and coast down after exit. The mouths keep glowing briefly. Their flames are about 3 m long.
+* **The main engines**: two flames in the port at the tail of each. At piloted idle there is a short flame and glow
+  (see the [engine check](../play/vehicles.md#large-aircraft-sound)). At the lowest test setting only the ports glow.
+  The flames reach 3.6 m behind the ship at cruise and 8.3 m at full thrust.
 * **The flames** are the game's effect `engines` (h_1c335b92 in common's library), which on m09_a, m09_b and m09_x comes out of the big round
   nozzles (object h_ea5cee37), one jet as wide as the nozzle, 3 m. Each flame here is a run of it that the ship carries, put so that its
   emitter is where the flame is to begin (`Compiled::mouth`), with factors on how wide and how long its cards are, how fast they go and how

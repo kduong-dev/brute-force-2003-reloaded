@@ -382,14 +382,13 @@ pub(super) fn fly(mut commands: Commands, mut pilot: ResMut<Pilot>, mut player: 
             let up = at.translation.y > floor + 0.01;
             if up && !airborne { commands.entity(root).insert(Airborne); }
             if !up && airborne { commands.entity(root).remove::<Airborne>(); }
-            if let Ok(mut engine) = engines.get_mut(s.frame) {
-                engine.speed = r.velocity.length();
-                engine.height = (at.translation.y - floor).max(0.0);
-                engine.thrust = if up { 0.1 + 0.4 * (engine.speed / 7.0).min(1.0) } else { 0.0 };
-            }
             if log() { println!("ship: {:?} at {:.2}, yaw {:.2}, speed {:.2}", s.craft, at.translation, heading(&at), r.velocity.length()); }
         }
     } else { r.space = false; }
+    // A Shrike can already be high above its pad before any input. Never raise dust far below the hull.
+    if let Ok(mut engine) = engines.get_mut(s.frame) {
+        engine.height = (at.translation.y - floor + if s.craft.shrike() { 3.0 } else { 0.0 }).max(0.0);
+    }
     let ship = at.compute_matrix();
     let frame = if root == s.frame { ship } else {
         ship * before.compute_matrix().inverse() * frames.get(s.frame).map_or(before.compute_matrix(), GlobalTransform::compute_matrix)

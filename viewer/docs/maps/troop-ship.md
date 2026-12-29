@@ -19,7 +19,12 @@ and people walk through it. The map editor places it, as many as a map wants, an
 (#1016: [editor.md](../editor.md), "Ships"); the test hook `BF_TROOP_SHIP` parks one on any map. The levels' own
 four ships stay as the game has them, and a map without the Atlas is as it was: no file is read for it, and
 nothing of it is drawn, lit or solid. Hold E (pad X) at the centre pilot seat to fly. See [large aircraft](../play/vehicles.md#large-aircraft)
-for controls and checks. Its door and ramp don't move, nobody sits in its
+for controls and checks. The pilot starts six lift jets and a single large blue tail exhaust (#983).
+The lift pairs beside the nose wheel, below the rear belly and under the wing roots keep blowing at
+idle. Their positions and the tail port are estimates from the hull. The rear camera check uses
+`BF_TROOP_SHIP=60,0` and the [engine check](../play/vehicles.md#large-aircraft-sound).
+
+Its door and ramp don't move, nobody sits in its
 seats and the AI knows no way through it: "Not done", below.
 
 To look at it by hand, in the map editor (`-- --edit`, O, the group "vehicles") or with the hook, on the flat test

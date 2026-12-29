@@ -6237,6 +6237,20 @@ to idle after landing and stops when the pilot exits, even in midair. Leaving al
 takeoff or landing cue. Boarding again in midair resumes the hover loop without replaying takeoff.
 The Phoenix plays the engines at 1.25 times the Atlas pitch.
 
+Boarding gives a short surge in sound, exhaust and fan wash. Reloaded peaks it at half a second
+and settles it over the next 1.5 s. On the ground the Atlas and Phoenix use the opening of the
+takeoff recording for the surge, fading into the idle mix. Actual lift-off interrupts that start.
+The Shrikes rev their campaign loop. The fans keep running at 30 percent on the ground, rising
+to 75 percent during startup. The existing jet effects draw glowing ports, short exhausts and
+dust moving outwards over nearby dry ground. The dust shows airflow without pushing characters.
+The engine sound stops on exit while the jets spin down and the last dust disperses.
+
+The Atlas follows #983's six lift jets and single tail exhaust. The Shrike Dropship uses one rear
+exhaust and Ship-X has two. Their locations are estimates from the pod views in #974 and rear
+captures. The Phoenix keeps its original nozzle layout. To compare the surge and idle, use the
+seat or boarding hooks above with `BF_SOUND_LOG=1`, delay the climb until 7 s and capture at
+3, 6 and 9 s. The startup test checks that the fans settle above zero and shut off on exit.
+
 `play_ship_tones.rs` follows the sixth recording in #983 (fly3.py). A 16,384-sample Hann window
 separates the engine peaks from the air. A phase vocoder advances eight times more slowly through
 the recording than through its phases, then comes back and crossfades the join over two seconds.
@@ -6248,7 +6262,7 @@ pitch drift, stores loops at 22.05 kHz and uses a 0.7 gain on the steady exterio
 
 The hovering Shrike Dropship and Ship-X share the e40 campaign dropship's attached engine loop
 (h_1f936150, also in e34 and e16). Only the Dropship has a confirmed attachment in e40.
-The first hold at a boarding pad starts the loop at the library's 0.9 volume. The second hold
+The first hold at a boarding pad starts the loop. Full speed uses the library's 0.9 volume. The second hold
 takes flight control. Returning to the pad from the bridge or from flight stops the engine.
 Unoccupied ships are silent. The Sound Effects slider covers all four. The campaign's own triggers
 are unchanged.

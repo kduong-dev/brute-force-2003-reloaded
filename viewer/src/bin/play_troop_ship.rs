@@ -127,7 +127,7 @@ pub(super) fn build(base: Game, dir: &Path) -> Result<Built, String> {
     let more = looks.parts.len() + looks.screens.len() - rooms_too;
     let body = Body {
         solid: [ship.solid, furniture.solid].concat(), blocker: [ship.blocker, furniture.blocker].concat(), feet: files.feet(), sole: SOLE,
-        lamps: looks.lamps(&lamps()), rooms: 3, indoor: INDOOR, shade: None, jets: None, hangs: 0.0,
+        lamps: looks.lamps(&lamps()), rooms: 3, indoor: INDOOR, shade: None, jets: Some(&super::ship_jets::ATLAS), hangs: 0.0,
         ramp: Box::new(RampHinge { rooms: corners(&ship.faces), files }),
     };
     said.push(format!("{name}: {} parts ({outside_and_hold} the hull, the ramp and the hold, {more} the furniture), triangles: hull {}, ramp {}, hold {}, lining {}, rooms {}, \

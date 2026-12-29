@@ -9,7 +9,7 @@ pub(super) fn plugin(app: &mut App) {
     app.init_resource::<Banks>()
         .add_systems(
             ships::ShipsUpdate,
-            engines.after(fly).run_if(in_state(AppState::Playing).and(any_with_component::<Station>)),
+            engines.after(fly).in_set(ship_jets::Power).run_if(in_state(AppState::Playing).and(any_with_component::<Station>)),
         )
         .add_systems(OnExit(AppState::Playing), clear);
 }
@@ -87,6 +87,9 @@ impl Bank {
 struct Motor {
     voices: [Option<Entity>; 9],
     running: bool,
+    /// Seconds since boarding. The start uses the front of the takeoff sound until flight takes over.
+    start: f32,
+    starting: bool,
     airborne: bool,
     inside: f32,
     last: f32,
@@ -99,17 +102,38 @@ impl Motor {
     /// keeps its flight state on exit, so taking its seat again must not replay takeoff.
     fn update(&mut self, running: bool, up: bool, shrike: bool) {
         if !running {
+            self.starting = false;
             self.transition = None;
             self.fade = 0.;
             self.inside = 0.;
         } else if !self.running {
+            self.start = 0.;
+            self.starting = !shrike && !up;
             self.last = 0.;
             self.inside = if !shrike && !up { 1. } else { 0. };
         } else if !shrike && self.airborne != up {
+            self.starting = false;
             self.transition = Some(if up { 0 } else { 1 });
         }
         self.airborne = up;
         self.running = running;
+    }
+}
+
+/// Reloaded's start surge. Peak at half a second, then settle smoothly over another 1.5 seconds.
+fn surge(age: f32) -> f32 {
+    let t = (age / 0.5).min((2.0 - age) / 1.5).clamp(0., 1.);
+    t * t * (3. - 2. * t)
+}
+
+/// Main exhaust and lift fan limit. Ground idle keeps the fans turning without lifting the ship.
+/// The levels are Reloaded tuning, with the existing 0.1 hover and 0.5 cruise settings.
+fn power(running: bool, flying: bool, speed: f32, surge: f32) -> (f32, f32) {
+    if !running { return (0., 0.); }
+    if flying {
+        (0.1 + 0.4 * speed + 0.16 * surge, 1.)
+    } else {
+        (0.07 + 0.21 * surge, 0.30 + 0.45 * surge)
     }
 }
 
@@ -146,6 +170,7 @@ fn engines(
     pilot: Res<Pilot>,
     mode: Res<State<editor::EditorMode>>,
     mut stations: Query<(Entity, &Station, Has<Airborne>, Option<&mut Motor>)>,
+    mut jets: Query<(&mut ship_jets::Engines, &mut Flight)>,
     mut voices: Query<(&mut Voice, Option<&AudioSink>)>,
 ) {
     let Some(arena) = world::arena() else { return };
@@ -168,6 +193,15 @@ fn engines(
         }
         let changed = m.airborne != up;
         m.update(running, up, shrike);
+        let speed = ride.map_or(0., |r| r.velocity.length());
+        let v = (speed / s.craft.top_speed()).min(1.);
+        let boost = if running { surge(m.start) } else { 0. };
+        let (thrust, fans) = power(running, up || (shrike && speed > 0.1), v, boost);
+        if let Ok((mut engine, mut flight)) = jets.get_mut(s.frame) {
+            engine.fan_limit = fans;
+            flight.speed = speed;
+            flight.thrust = thrust;
+        }
         // Stop even a long landing recording on exit. Clear pending cues before a late bank can start them.
         if !running || (changed && !shrike) {
             let count = if running { 2 } else { m.voices.len() };
@@ -178,6 +212,11 @@ fn engines(
             }
         }
         if !running { continue; }
+        m.start += dt;
+        if m.starting && m.start >= 2.0 {
+            m.starting = false;
+            if let Some(e) = m.voices[0].take() { commands.entity(e).try_despawn(); }
+        }
         // Reloaded fades between idle and flight over a quarter second and starts the loops over a third.
         m.inside = (m.inside + if !shrike && !up { dt * 4. } else { -dt * 4. }).clamp(0., 1.);
         if shrike || bank.handles.len() > 2 {
@@ -187,21 +226,30 @@ fn engines(
         if handles.is_empty() {
             continue;
         }
-        let v = ride.map_or(0., |r| (r.velocity.length() / s.craft.top_speed()).min(1.));
-        let layers = mix(s.craft, v, m.inside);
+        let layers = mix(s.craft, v, m.inside * (1.0 - 0.55 * boost));
         if log && (m.transition.is_some() || player.sim_time >= m.last) {
             println!(
-                "ship sound: {:?} up={up} transition={:?} speed={v:.2} pitch={:.3} idle={:.2}",
+                "ship sound: {:?} up={up} transition={:?} speed={v:.2} pitch={:.3} idle={:.2} surge={boost:.2} thrust={thrust:.2} fans={fans:.2}",
                 s.craft,
                 m.transition,
-                if shrike { 1. } else { layers[2].0 },
+                if shrike { 1. + 0.08 * boost } else { layers[2].0 * (1. + 0.05 * boost) },
                 m.inside
             );
             m.last = player.sim_time + 0.5;
         }
         for (i, h) in handles.iter().enumerate() {
             let once = !shrike && i < 2;
-            let (pitch, level) = if shrike { (1., 0.9) } else { layers[i] };
+            let startup = i == 0 && m.starting;
+            let (pitch, level) = if shrike {
+                // Leave the campaign loop at its normal level in flight. Rev it once on boarding.
+                (1. + 0.08 * boost, 0.9 * (0.75 + 0.25 * v + 0.4 * boost))
+            } else if startup {
+                (layers[0].0 * (0.84 + 0.16 * boost), 0.85 * boost)
+            } else if once {
+                layers[i]
+            } else {
+                (layers[i].0 * (1. + 0.05 * boost), layers[i].1 * (1. + 0.45 * boost))
+            };
             // Leave headroom beneath the long take-off and landing recordings.
             let own = level
                 * if once {
@@ -227,7 +275,7 @@ fn engines(
                 }
                 m.voices[i] = None;
             }
-            if mute || stop || (once && m.transition != Some(i)) {
+            if mute || stop || (once && !startup && m.transition != Some(i)) {
                 continue;
             }
             let mut settings = if once { PlaybackSettings::DESPAWN } else { PlaybackSettings::LOOP };
@@ -251,6 +299,17 @@ fn engines(
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// The start settles to steady positive fan wash and a smaller tail flame. Exit removes both.
+    #[test]
+    fn startup_settles_to_idle() {
+        let idle = power(true, false, 0., surge(3.));
+        let peak = power(true, false, 0., surge(0.5));
+        assert!(idle.0 > 0.01 && idle.0 < peak.0 && idle.1 > 0. && idle.1 < peak.1);
+        assert!(peak.1 < power(true, true, 0., 0.).1);
+        assert_eq!(power(false, true, 1., 1.), (0., 0.));
+        assert_eq!(surge(0.), 0.);
+    }
+
     /// An exit cancels queued takeoff and landing audio even if the bank is still loading.
     #[test]
     fn engine_follows_boarding() {

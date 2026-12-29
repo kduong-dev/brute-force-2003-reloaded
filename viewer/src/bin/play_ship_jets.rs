@@ -22,10 +22,62 @@ use bf_viewer::bf::character::Address;
 use bf_viewer::bf::hash::h;
 use bf_viewer::level_scene::lamp_light;
 use bf_viewer::scene::{mip_image, OffscreenView};
-use bf_viewer::ship_rooms::jets::{Blow, Dust, Flame, Flight, Jets, DUST_PICTURE, FLAME, GLOW_PICTURE, LIGHT};
+use bf_viewer::ship_rooms::jets::{Nozzle, Spot, Blow, Dust, Flame, Flight, Jets, DUST_PICTURE, FLAME, GLOW_PICTURE, LIGHT};
 
 use super::ships::{numbers, settle, ShipsUpdate};
 use super::*;
+
+/// The pilot's engine start and stop are applied before the flames and dust, even in muted runs.
+#[derive(SystemSet, Debug, Hash, PartialEq, Eq, Clone)]
+pub(super) struct Power;
+
+/// Lift mouth for the ships without modelled collars. Reloaded's plume size is based on the Phoenix's.
+const fn lift(x: f32, y: f32, z: f32, radius: f32) -> Nozzle {
+    Nozzle { at: Vec3::new(x, y, z), radius, top: y + 0.4 }
+}
+
+/// Round blue halo across a tail port. Reloaded's choice of tint and brightness.
+const fn halo(at: Vec3, diameter: f32) -> Spot {
+    Spot { at, size: Vec2::splat(diameter), white: 0.25, strong: 0.85 }
+}
+
+/// Atlas tail port, estimated from the side and rear views with the ship in its own frame.
+const TAIL: Vec3 = Vec3::new(0.0, 10.95, 26.7);
+
+/// #983 puts a pair beside the nose wheel, another under the rear belly and a third at the
+/// wing roots. Mouth positions are estimates. The tail is one large blue jet.
+pub(super) const ATLAS: Jets = Jets {
+    lift: &[lift(1.25, 2.04, -16.0, 0.54), lift(2.8, 2.35, 7.2, 0.62), lift(6.6, 6.25, 1.6, 0.72)],
+    main: &[TAIL],
+    cruise: Factors { wide: 1.18, long: 1.38, fast: 1.25, strong: 1.1 },
+    full: Factors { wide: 1.28, long: 2.0, fast: 2.3, strong: 1.4 },
+    spots: &[halo(TAIL, 5.0)],
+    lamps: &[(Vec3::new(0.0, 10.95, 27.5), 7.0)],
+};
+
+/// The Dropship's single pod and Ship-X's twin pods in #974. Port and vent positions are guesses
+/// from the rear views. Only editor vehicles receive these effects, never a scripted campaign model.
+pub(super) fn shrike(dropship: bool) -> &'static Jets {
+    /// The rear edge of the Dropship's troop pod.
+    const POD: Vec3 = Vec3::new(0., -4.2, 19.25);
+    /// The backs of Ship-X's smaller pods.
+    const PAIR: [Vec3; 2] = [Vec3::new(-11.6, -0.35, 16.1), Vec3::new(11.6, -0.35, 16.1)];
+    /// The broad single jet below the pod's lip.
+    const DROP: Jets = Jets {
+        lift: &[lift(3.0, -6.4, 11.5, 0.8), lift(3.5, -5.4, -15.0, 0.65)],
+        main: &[POD], spots: &[halo(POD, 4.0)], lamps: &[(POD, 6.)],
+        cruise: Factors { wide: 1.0, long: 1.4, fast: 1.2, strong: 1.0 },
+        full: ATLAS.full,
+    };
+    /// The twin jets and the lift vents below the two pods.
+    const X: Jets = Jets {
+        lift: &[lift(11.6, -2.5, 10.5, 0.65), lift(2.2, -2.1, -9.6, 0.5)],
+        main: &PAIR, spots: &[halo(PAIR[0], 2.9), halo(PAIR[1], 2.9)], lamps: &[(PAIR[0], 5.), (PAIR[1], 5.)],
+        cruise: Factors { wide: 0.8, long: 1.1, fast: 1.2, strong: 1.0 },
+        full: DROP.cruise,
+    };
+    if dropship { &DROP } else { &X }
+}
 
 /// BF_TEST_SHIP_STATE=<thrust>,<speed>,<height>[;<s>,<thrust>,<speed>]...: the ships on the map do as if they flew so (`Flight`: the thrust 0 to
 /// 1, the speed in m/s), for pictures of their jets. They hang so high (m) over the place where they would stand, with all they stop
@@ -87,6 +139,8 @@ pub(super) struct Engines {
     /// the ship's number in the arena, which it keeps when it stands anew (`Arena::stand`): its dust doesn't lie on the ship
     object: u32,
     blow: Blow,
+    /// Fraction of the lift fans available while idling. The flight hook always has full authority.
+    pub(super) fan_limit: f32,
     dust: Dust,
     /// how long it has been there (s), for the test hook
     age: f32,
@@ -97,7 +151,7 @@ pub(super) struct Engines {
 impl Engines {
     /// The engines of the ship that is `object` in the arena, off.
     pub(super) fn new(jets: &'static Jets, object: u32) -> Engines {
-        Engines { jets, object, blow: Blow::default(), dust: Dust::new(0x5EED ^ object), age: 0.0, was: Vec3::ZERO }
+        Engines { jets, object, blow: Blow::default(), fan_limit: 1.0, dust: Dust::new(0x5EED ^ object), age: 0.0, was: Vec3::ZERO }
     }
 }
 
@@ -128,7 +182,7 @@ pub(super) fn plugin(app: &mut App) {
     if let Some(stage) = Stage::from_env() {
         app.insert_resource(stage);
     }
-    app.add_systems(ShipsUpdate, (fit, burn).chain().after(settle).run_if(in_state(AppState::Playing).and(any_with_component::<Engines>)))
+    app.add_systems(ShipsUpdate, (fit, burn).chain().after(settle).after(Power).run_if(in_state(AppState::Playing).and(any_with_component::<Engines>)))
         .add_systems(ShipsUpdate, shine.after(burn).run_if(in_state(AppState::Playing).and(any_with_component::<Cards>)));
 }
 
@@ -184,14 +238,19 @@ fn burn(time: Res<Time>, stage: Option<Res<Stage>>, mut ships: Query<(&mut Engin
         mut lamps: Query<(&Shines, &mut PointLight, &mut Visibility)>) {
     let (dt, arena) = (time.delta_secs(), world::arena());
     for (mut engines, mut flight, at) in &mut ships {
-        let Engines { jets, object, blow, dust, age, was } = &mut *engines;
+        let Engines { jets, object, blow, fan_limit, dust, age, was } = &mut *engines;
         // (one that has come this frame has no place yet in what its parts go by, and raises nothing)
         let here = *age > 0.0;
         *age += dt;
         if let Some(stage) = &stage {
             *flight = stage.at(*age);
         }
+        let previous = blow.lift;
         blow.step(*flight, dt);
+        if stage.is_none() {
+            // The fans run at reduced power on the ground. Let them coast down at the usual half-second rate.
+            blow.lift = blow.lift.min(fan_limit.max(previous - dt * 2.0));
+        }
         if here && at.translation().distance(*was) > LEAP {
             *dust = Dust::new(0x5EED ^ *object);
         }
