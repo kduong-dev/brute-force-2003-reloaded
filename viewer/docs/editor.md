@@ -969,6 +969,11 @@ scripted ships are unchanged.
 The catalogue test checks the labels, type keys and suspension in the air. The vehicle map test writes both aircraft
 in the air, reads them back and compares the saved map text.
 
+For a conquest layout, run `python tools/map_shrike_ships.py MAP.json GUIDE.json OUTPUT.json` with the map's
+`vehicles.json` or `points.json` as the guide. The output must be a new file. The tool adds only the two Shrike
+types marked for hovering, at the recorded heights and headings, skipping existing copies at those coordinates.
+It reproduced the five updated maps byte for byte. A second pass added nothing, and six other layouts stayed unchanged.
+
 ## Ships (#1016)
 
 After the Shrike aircraft, the group "vehicles" has two ships with rooms: "Atlas troop ship", 54 m long, and "Phoenix", 35 m, each with its picture in the
