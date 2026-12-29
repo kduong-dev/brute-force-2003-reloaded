@@ -6301,8 +6301,11 @@ Load the saved map with `BF_TEST_MAP_FILE` and the matching walk above. With `BF
 The Atlas and Phoenix use the three m09_c effects from #983. The player's bank supplies
 `dropship_takeoff_1` and `dropship_land_1` for leaving the ground and touching down. The next
 transition cuts the previous one short. Taking the pilot seat starts the engine at idle. It returns
-to idle after landing and stops when the pilot exits, even in midair. Leaving also cuts off any
-takeoff or landing cue. Boarding again in midair resumes the hover loop without replaying takeoff.
+to idle after landing. On exit any playing takeoff or landing recording runs to its end.
+The repeating engine layers fade from their current levels over two seconds, matching the
+boarding surge duration. Pending cues are canceled. Reboarding supersedes the old cue and
+resumes the loops, skipping takeoff if already airborne. Destruction, editor mode and
+cutscenes still silence the engine immediately.
 The Phoenix plays the engines at 1.25 times the Atlas pitch.
 
 Boarding gives a short surge in sound, exhaust and fan wash. Reloaded peaks it at half a second
@@ -6311,7 +6314,7 @@ takeoff recording for the surge, fading into the idle mix. Actual lift-off inter
 The Shrikes rev their campaign loop. The fans keep running at 30 percent on the ground, rising
 to 75 percent during startup. The existing jet effects draw glowing ports, short exhausts and
 dust moving outwards over nearby dry ground. The dust shows airflow without pushing characters.
-The engine sound stops on exit while the jets spin down and the last dust disperses.
+The sound winds down on exit while the jets spin down and the last dust disperses.
 
 The Atlas follows #983's six lift jets and single tail exhaust. The Shrike Dropship uses one rear
 exhaust and Ship-X has two. Their locations are estimates from the pod views in #974 and rear
@@ -6331,7 +6334,7 @@ pitch drift, stores loops at 22.05 kHz and uses a 0.7 gain on the steady exterio
 The hovering Shrike Dropship and Ship-X share the e40 campaign dropship's attached engine loop
 (h_1f936150, also in e34 and e16). Only the Dropship has a confirmed attachment in e40.
 The first hold at a boarding pad starts the loop. Full speed uses the library's 0.9 volume. The second hold
-takes flight control. Returning to the pad from the bridge or from flight stops the engine.
+takes flight control. Returning to the pad starts the same two-second loop fade.
 Unoccupied ships are silent. The Sound Effects slider covers all four. The campaign's own triggers
 are unchanged.
 
@@ -6344,8 +6347,9 @@ Checked in bounded private flights at 15 fps. In one Atlas run the two transitio
 were ready after 47 ms and the seven loops after 2.83 s on the worker. Together the WAVs take
 16,791,780 bytes, shared with Phoenix. The e40 loop took 87 ms and 176,556 bytes. These counts
 exclude temporary processing buffers and playback overhead. The pilot's full-speed pitch reached
-1.05 on Atlas and 1.3125 on Phoenix. Check the engine start and stop messages against boarding
+1.05 on Atlas and 1.3125 on Phoenix. Check the engine start, wind-down and fade completion messages against boarding
 and release on Atlas after touchdown, Phoenix in midair and the Shrikes on Deep Relay and Temple Bay.
-The engine test checks that a late bank cannot restart a cue and that boarding in midair skips takeoff.
+The engine tests cover gain during release, reboarding, canceling queued cues and skipping
+takeoff when boarding in midair.
 The pitch test stretches a 300 Hz tone and checks its loop join. The mix test checks the speed
 crossfade, Phoenix pitch and idle selection. The private runs checked the log with output muted.

@@ -95,18 +95,33 @@ struct Motor {
     last: f32,
     fade: f32,
     transition: Option<usize>,
+    /// Seconds remaining in the loop release after the pilot leaves.
+    tail: f32,
 }
 
+/// Reloaded tuning, matching the duration of the boarding surge. One-shots play to their own end.
+const RELEASE: f32 = 2.;
+
 impl Motor {
+    /// Relative gain for this frame of the loop release. Start from the live mix, even mid-surge.
+    fn release(&mut self, dt: f32) -> f32 {
+        let before = self.tail;
+        self.tail = (before - dt).max(0.);
+        if before > 0. { self.tail / before } else { 0. }
+    }
+
     /// Boarding powers the engine even before the Shrike pilot's second hold. A hovering hull
     /// keeps its flight state on exit, so taking its seat again must not replay takeoff.
     fn update(&mut self, running: bool, up: bool, shrike: bool) {
         if !running {
+            if self.running { self.tail = RELEASE; }
             self.starting = false;
             self.transition = None;
             self.fade = 0.;
             self.inside = 0.;
         } else if !self.running {
+            if self.tail > 0. { self.fade = self.tail / RELEASE; }
+            self.tail = 0.;
             self.start = 0.;
             self.starting = !shrike && !up;
             self.last = 0.;
@@ -158,7 +173,7 @@ fn mix(craft: Craft, v: f32, inside: f32) -> [(f32, f32); 9] {
     ]
 }
 
-/// Only the occupied pilot station plays. On the ground the crew ships idle on the damped engine and rumble.
+/// Only the occupied pilot station starts voices. On exit the playing sounds wind down. On the ground the crew ships idle on the damped engine and rumble.
 #[allow(clippy::too_many_arguments)]
 fn engines(
     mut commands: Commands,
@@ -187,9 +202,11 @@ fn engines(
             continue;
         };
         let ride = pilot.ride.as_ref().filter(|r| r.root == root);
-        let running = ride.is_some() && !quiet && !s.lost(&arena);
+        let cut = quiet || s.lost(&arena);
+        let running = ride.is_some() && !cut;
+        let boarding = running && !m.running;
         if log && running != m.running {
-            println!("ship sound: {:?} engine {}", s.craft, if running { "started" } else { "stopped" });
+            println!("ship sound: {:?} engine {}", s.craft, if running { "started" } else if cut { "stopped" } else { "winding down" });
         }
         let changed = m.airborne != up;
         m.update(running, up, shrike);
@@ -202,16 +219,35 @@ fn engines(
             flight.speed = speed;
             flight.thrust = thrust;
         }
-        // Stop even a long landing recording on exit. Clear pending cues before a late bank can start them.
-        if !running || (changed && !shrike) {
-            let count = if running { 2 } else { m.voices.len() };
-            for id in &mut m.voices[..count] {
-                if let Some(e) = id.take() {
-                    commands.entity(e).try_despawn();
+        if !running {
+            // Crew voices 0 and 1 use DESPAWN and finish naturally. The Shrike's only
+            // voice is a loop at index 0. Never start another sound during the release.
+            let fading = m.tail > 0.;
+            if cut { m.tail = 0.; }
+            let gain = m.release(dt);
+            for (i, id) in m.voices.iter_mut().enumerate() {
+                let Some(e) = *id else { continue };
+                if !cut && !shrike && i < 2 { continue; }
+                if gain > 0. {
+                    if let Ok((mut voice, _)) = voices.get_mut(e) {
+                        voice.own *= gain;
+                        continue;
+                    }
                 }
+                commands.entity(e).try_despawn();
+                *id = None;
+            }
+            if log && fading && m.tail == 0. && !cut {
+                println!("ship sound: {:?} loops faded out", s.craft);
+            }
+            continue;
+        }
+        if !shrike && (boarding || changed) {
+            // A new flight or transition supersedes any previous takeoff or landing.
+            for id in &mut m.voices[..2] {
+                if let Some(e) = id.take() { commands.entity(e).try_despawn(); }
             }
         }
-        if !running { continue; }
         m.start += dt;
         if m.starting && m.start >= 2.0 {
             m.starting = false;
@@ -308,6 +344,27 @@ mod tests {
         assert!(peak.1 < power(true, true, 0., 0.).1);
         assert_eq!(power(false, true, 1., 1.), (0., 0.));
         assert_eq!(surge(0.), 0.);
+    }
+
+    /// An exit fades the current mix over two seconds. Reboarding cancels the tail.
+    #[test]
+    fn loop_release_follows_the_last_gain() {
+        for shrike in [false, true] {
+            let mut m = Motor::default();
+            m.update(true, true, shrike);
+            m.update(false, true, shrike);
+            let mut gain = 0.8;
+            for _ in 0..4 {
+                m.update(false, true, shrike);
+                gain *= m.release(0.25);
+            }
+            assert!((gain - 0.4).abs() < 0.001);
+            m.update(true, true, shrike);
+            assert_eq!((m.tail, m.fade), (0., 0.5));
+            m.update(false, true, shrike);
+            assert_eq!(m.release(RELEASE), 0.);
+            assert_eq!(m.release(0.1), 0.);
+        }
     }
 
     /// An exit cancels queued takeoff and landing audio even if the bank is still loading.
