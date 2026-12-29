@@ -18,6 +18,7 @@ def place_ships(text, guide):
     placed = world["placed"]
     last = max((obj["id"] for group in ("placed", "lights", "walls") for obj in world.get(group, [])), default=0)
     additions = []
+    pads = list(world.get("ship_pads", []))
     for pad in guide["vehicle_pads"]:
         if pad["kind"] not in SHIPS:
             continue
@@ -25,10 +26,28 @@ def place_ships(text, guide):
         at = [pad["x"], pad["height"], pad["z"]]
         if not pad.get("hovers") or not all(map(math.isfinite, at + [pad["facing"]])):
             raise ValueError(f"Invalid hover position for {pad['id']}")
-        if any(p.get("type") == key and p["at"] == at for p in placed + additions):
+        existing = next((p for p in placed + additions if p.get("object") == "vehicle" and p["type"] == key and p["at"] == at), None)
+        number = existing["id"] if existing else last + len(additions) + 1
+        if "boarding_pad" in pad and not any(p["id"] == number for p in pads):
+            point = pad["boarding_pad"]
+            if len(point) != 3 or not all(map(math.isfinite, point)):
+                raise ValueError(f"Invalid boarding pad for {pad['id']}")
+            pads.append(dict(id=number, at=point))
+        if existing:
             continue
         additions.append(dict(id=last + len(additions) + 1, kind="object", object="vehicle",
                               type=key, label=label, at=at, yaw=pad["facing"], air=True))
+    if pads != world.get("ship_pads", []):
+        if "ship_pads" in world:
+            start = re.search(r'"ship_pads"\s*:\s*\[', text).end() - 1
+            _, end = json.JSONDecoder().raw_decode(text, start)
+            text = text[:start] + json.dumps(pads) + text[end:]
+        else:
+            end = text.rindex("}")
+            text = text[:end] + ', "ship_pads": ' + json.dumps(pads) + text[end:]
+        world["ship_pads"] = pads
+        if json.loads(text) != world:
+            raise ValueError("Unexpected edits outside the boarding pads")
     if not additions:
         return text
 
