@@ -253,8 +253,9 @@ fn late_vehicles(mut commands: Commands, placed: Query<(Entity, &LateVehicle, &T
         let (arena, object) = world::Arena::place_vehicle(&tris, &blocker, rest, GROUND, b);
         // (what the editor's selection moves it by: its number and where it was put, #623)
         commands.entity(e).insert(InArena { object, rest });
-        // #974: these ships keep their own collision and breakable, without a car, cockpit or use prompt.
+        // The Shrike bridge uses its own station and the same moving collision as the rest of the fleet.
         if is_shrike(kind) {
+            commands.entity(e).insert(super::ship_flight::Station::shrike(kind, object, e, tris.iter().flat_map(|(t, _)| t).map(|p| -p.y).fold(0.0, f32::max)));
             if log {
                 println!("t {now:.2}: placed {word} vehicle:{n}, type h_{kind:08x}, at {:.2}, object {object}, breakable {b}, {} collision triangles",
                          place.translation, tris.len());

@@ -2000,6 +2000,8 @@ mod slots;
 mod pair_table;
 #[path = "play_ships.rs"]
 mod ships;
+#[path = "play_ship_flight.rs"]
+mod ship_flight;
 #[path = "play_ship_kit.rs"]
 mod ship_kit;
 #[path = "play_placed_ships.rs"]
@@ -6933,12 +6935,7 @@ fn read_input(
     player.next_surface = keys.just_pressed(KeyCode::KeyM);
     // test hook: BF_TEST_USE=<s>[,<hold s>][;<s>[,<hold s>]...] holds use (E) from each time for its
     // hold, a second without one (the takes of #262: a 0.2 s tap, then a 1.2 s hold; three holds)
-    player.use_held = std::env::var("BF_TEST_USE").ok().is_some_and(|v| {
-        v.split(';').filter_map(|e| {
-            let mut it = e.split(',').map(|x| x.trim().parse::<f32>().ok());
-            Some((it.next()??, it.next().flatten().unwrap_or(1.0)))
-        }).any(|(at, hold)| player.sim_time >= at && player.sim_time - at < hold)
-    });
+    player.use_held = ship_flight::test_use(player.sim_time);
     // test hook: BF_TEST_SELECT=<character>[,<s>] picks that member at 1 s (or s): control
     // passes SELECT_TIME later. Also under BF_TEST_GOTO's autopilot
     if let Some(v) = std::env::var("BF_TEST_SELECT").ok() {
@@ -8023,7 +8020,7 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     // a hummer, #668: its ragdoll has it, play_vehicle_seated.rs `lying`; and so is a body a chopper's climb in or out is playing for
     // (#985, play_chopper_board.rs `moving_who`): its place is the move's, its pose on the steps through the hull's own collision;
     // `player_first` is false for it too, so the head of `units` (then the first free squad mate) is no one's player)
-    let player_first = !player.dead && !vehicle_riders::rides(&player) && !vehicle_seated::lying(&player) && !chopper_board::moving_who(player.who());
+    let player_first = !player.dead && !ship_flight::piloting(&player) && !vehicle_riders::rides(&player) && !vehicle_seated::lying(&player) && !chopper_board::moving_who(player.who());
     let mut units: Vec<&mut Player> = std::iter::once(&mut *player).chain(squad.0.iter_mut())
         .filter(|u| !u.dead && !vehicle_riders::rides(u) && !vehicle_seated::lying(u) && !chopper_board::moving_who(u.who())).collect();
     collide(&mut units, player_first);

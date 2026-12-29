@@ -1,0 +1,440 @@
+//! Large-ship pilot stations (#974, #975, #982). The two crewed ships use their cockpit furniture.
+//! A Shrike pad takes the player straight to its bridge console (#988, #989). Hold use again to fly.
+//! Controls are the chopper's. The hull moves as one arena object, with a chase view outside it.
+use super::*;
+use super::ship_kit::Model;
+use bf_viewer::ship_rooms::jets::Flight;
+use std::sync::Mutex;
+
+/// The four pilot stations, distinct from scenery with the same meshes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Craft { Atlas, Phoenix, Dropship, ShipX }
+
+impl Craft {
+    /// Feet of the pilot, in the ship's frame. The chairs are from troop_ship/props.rs and phoenix/props.rs.
+    /// The two Shrike console locations come from #988 and #989.
+    fn seat(self) -> Vec3 {
+        use bf_viewer::phoenix::rooms::{COCKPIT_DECK, PILOTS};
+        match self {
+            Self::Atlas => Vec3::new(0.0, bf_viewer::troop_ship::rooms::COCKPIT_DECK, -10.7),
+            Self::Phoenix => Vec3::new(-PILOTS.0, COCKPIT_DECK, PILOTS.1),
+            Self::Dropship => Vec3::new(0.0, -4.72, -17.95),
+            Self::ShipX => Vec3::new(0.0, -0.82, -9.35),
+        }
+    }
+
+    /// Which bridges have a ground teleporter instead of a walk up the ramp.
+    fn shrike(self) -> bool { matches!(self, Self::Dropship | Self::ShipX) }
+
+    /// The pilot's use line in the editor's English.
+    fn prompt(self) -> &'static str {
+        match self {
+            Self::Atlas => "to fly the Atlas.",
+            Self::Phoenix => "to fly the Phoenix.",
+            Self::Dropship => "to fly the Shrike Dropship.",
+            Self::ShipX => "to fly the Shrike Ship-X.",
+        }
+    }
+
+    /// Chase distance from the hull lengths in #974, #982 and #983. Reloaded's choice of framing.
+    fn distance(self) -> f32 {
+        if matches!(self, Self::Atlas | Self::Dropship) { 62.0 } else { 45.0 }
+    }
+}
+
+/// The moving root carries its own frame (a child on ships that stand on uneven ground).
+#[derive(Component, Clone, Copy)]
+pub(super) struct Station {
+    craft: Craft,
+    object: u32,
+    frame: Entity,
+    bottom: f32,
+    pad: Option<Vec3>,
+}
+
+impl Station {
+    /// The ready room and the pilot's chair come with the ship kit.
+    pub(super) fn crew(model: Model, object: u32, frame: Entity, bottom: f32) -> Self {
+        let craft = match model { Model::Atlas => Craft::Atlas, Model::Phoenix => Craft::Phoenix };
+        Self { craft, object, frame, bottom, pad: None }
+    }
+
+    /// A Shrike bridge is only fitted on an editor vehicle. Campaign copies remain scripted.
+    pub(super) fn shrike(kind: u32, object: u32, frame: Entity, bottom: f32) -> Self {
+        let craft = if kind == placed_vehicles::DROPSHIP { Craft::Dropship } else { Craft::ShipX };
+        Self { craft, object, frame, bottom, pad: None }
+    }
+
+    /// A shot-down ship loses its boarding pad and its controls.
+    fn lost(&self, a: &world::Arena) -> bool {
+        a.breakable(self.object as usize).is_some_and(|b| a.is_dead(b) || a.is_broken(b) || a.is_gone(b))
+    }
+}
+
+/// Keep the editor's terrain fitting from putting a flying ship back on its legs.
+#[derive(Component)]
+pub(super) struct Airborne;
+
+/// The body whose walking, weapons and visibility are held by the pilot seat.
+static PILOT: Mutex<Option<Who>> = Mutex::new(None);
+
+/// The same identity test as the hummer's parked driver, including on a change of character.
+pub(super) fn piloting(p: &Player) -> bool { PILOT.lock().is_ok_and(|w| *w == Some(p.who())) }
+
+/// A ride keeps the walkable spot where the player took control, in the ship's frame or at the fixed ground pad.
+struct Ride {
+    root: Entity,
+    back: Vec3,
+    yaw: f32,
+    flying: bool,
+    released: bool,
+    space: bool,
+    velocity: Vec3,
+    home_y: f32,
+}
+
+/// The controlled ship and the use hold, cleared between maps.
+#[derive(Resource, Default)]
+pub(super) struct Pilot {
+    ride: Option<Ride>,
+    target: Option<Entity>,
+    wait_release: bool,
+    held: f32,
+}
+
+/// A ground pad follows its ship's lifetime but stays at the base.
+#[derive(Component)]
+struct PadMark(Entity);
+
+/// The use prompt follows the other targets. Flight follows the editor's ship fitting.
+pub(super) fn plugin(app: &mut App) {
+    app.init_resource::<Pilot>()
+        .add_systems(OnExit(AppState::Playing), reset)
+        .add_systems(Update, station.after(weapon_pickups::use_target).before(triggers::hints::prompt_set)
+            .run_if(in_state(AppState::Playing)))
+        .add_systems(ships::ShipsUpdate, (bridges, fly).chain().after(ships::settle).run_if(in_state(AppState::Playing)));
+}
+
+/// No pilot or pending hold carries into another session.
+fn reset(mut pilot: ResMut<Pilot>) {
+    *pilot = default();
+    *PILOT.lock().unwrap() = None;
+}
+
+/// BF_TEST_USE holds the use button for each span. The bridge also reads it while on-foot input is blocked.
+pub(super) fn test_use(now: f32) -> bool {
+    std::env::var("BF_TEST_USE").ok().is_some_and(|v| v.split(';').filter_map(|e| {
+        let mut it = e.split(',').map(|x| x.trim().parse::<f32>().ok());
+        Some((it.next()??, it.next().flatten().unwrap_or(1.0)))
+    }).any(|(at, hold)| now >= at && now - at < hold))
+}
+
+/// A compact pilot console inside the hull and a luminous pad on the ground. Dimensions and colours are
+/// Reloaded's own. Conquest maps carry their pad positions, other placements use ground under the ship.
+fn bridges(mut commands: Commands, mut stations: Query<(Entity, &mut Station, &Transform, Option<&editor::PlacedId>)>,
+           marks: Query<(Entity, &PadMark)>, files: Option<Res<editor_maps::MapFiles>>,
+           mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
+    let Some(a) = world::arena() else { return };
+    for (e, mark) in &marks {
+        if stations.get(mark.0).map_or(true, |(_, s, _, _)| s.lost(&a)) {
+            commands.entity(e).despawn();
+        }
+    }
+    for (root, mut s, at, id) in &mut stations {
+        if !s.craft.shrike() || s.pad.is_some() || s.lost(&a) { continue; }
+        let p = at.translation;
+        let pad = id.and_then(|i| files.as_ref()?.ship_pad(i.0)).or_else(||
+            a.floor_below_except(p.x, p.z, p.y + 0.5, world::Body::Player, &[s.object]).map(|(y, _)| Vec3::new(p.x, y, p.z)));
+        let Some(pad) = pad else { continue };
+        s.pad = Some(pad);
+        let glow = materials.add(StandardMaterial { base_color: Color::srgb(0.12, 0.96, 0.8), unlit: true, ..default() });
+        let dark = materials.add(StandardMaterial { base_color: Color::srgb(0.08, 0.14, 0.19), unlit: true, ..default() });
+        commands.spawn((PadMark(root), Mesh3d(meshes.add(Cylinder::new(1.15, 0.08))), MeshMaterial3d(glow.clone()),
+                        Transform::from_translation(pad + Vec3::Y * 0.05)));
+        let seat = s.craft.seat();
+        // The bridge's two rows of backlit keys and side gauges are Reloaded's own.
+        for side in [-1.0, 1.0] {
+            for i in 0..7 {
+                let x = side * (0.12 + 0.12 * i as f32);
+                for z in [-0.95, -0.76] {
+                    commands.spawn((Mesh3d(meshes.add(Cuboid::new(0.08, 0.022, 0.09))), MeshMaterial3d(glow.clone()),
+                                    Transform::from_translation(seat + Vec3::new(x, 1.11, z)), ChildOf(root)));
+                }
+                commands.spawn((Mesh3d(meshes.add(Cuboid::new(0.15, 0.018, 0.02))), MeshMaterial3d(glow.clone()),
+                                Transform::from_translation(seat + Vec3::new(side * 0.75, 1.17 + i as f32 * 0.072, -1.45)), ChildOf(root)));
+            }
+        }
+        for (size, offset, lit) in [
+            ((3.8, 0.1, 3.6), (0., -0.05, 0.), false),
+            ((2.8, 1.05, 0.6), (0., 0.53, -0.86), false),
+            ((2.7, 0.04, 0.54), (0., 1.08, -0.86), false),
+            ((3.5, 2.5, 0.15), (0., 1.26, -1.55), false),
+            ((0.34, 0.018, 0.04), (0., 1.43, -1.46), true),
+            ((0.018, 0.19, 0.04), (0., 1.43, -1.46), true),
+            ((0.7, 0.5, 0.6), (0., 0.25, 0.1), false),
+            ((0.7, 1.1, 0.1), (0., 0.9, 0.42), false),
+        ] {
+            commands.spawn((Mesh3d(meshes.add(Cuboid::new(size.0, size.1, size.2))),
+                MeshMaterial3d(if lit { glow.clone() } else { dark.clone() }),
+                Transform::from_translation(seat + Vec3::from(offset)), ChildOf(root)));
+        }
+        if log() { println!("ship: {:?} boarding pad at {pad:.2}", s.craft); }
+    }
+}
+
+/// The existing vehicle log covers the large ships as well.
+fn log() -> bool { std::env::var_os("BF_VEHICLE_LOG").is_some() }
+
+/// The actual point of use. Reloaded allows room to stand behind a fixed cockpit chair.
+fn near(feet: Vec3, target: Vec3) -> bool {
+    feet.xz().distance(target.xz()) <= 1.9 && (feet.y - target.y).abs() <= 1.0
+}
+
+/// Offer the normal use hold beside the seat. The pad and its bridge take separate holds, with a release in between.
+#[allow(clippy::too_many_arguments)]
+fn station(mut pilot: ResMut<Pilot>, mut player: ResMut<Player>, mut panel: ResMut<UsePanel>, time: Res<Time>,
+           stations: Query<(Entity, &Station, &Transform)>, frames: Query<&GlobalTransform>,
+           keys: Res<ButtonInput<KeyCode>>, tr: Option<Res<triggers::Triggers>>, blocks: driving::Blocks,
+           mut exit: vehicles::GetOut, ctl: Res<vehicles::VehicleControl>, mut targets: Option<ResMut<usables::Usables>>) {
+    let dt = frame_dt(&time);
+    let pressed = exit.key(paused()) || (!exit.cursor_up() && tr.as_ref().is_some_and(|t| t.pad_press(vehicles::VB_X)));
+    let down = keys.pressed(KeyCode::KeyE) || tr.as_ref().is_some_and(|t| t.button(vehicles::VB_X)) || test_use(player.sim_time);
+    let active = dt > 0.0 && blocks.held() == driving::Held::None;
+    let Some(arena) = world::arena() else { return };
+    if let Some(mut r) = pilot.ride.take() {
+        let ship = stations.get(r.root).ok();
+        let lost = ship.is_none_or(|(_, s, _)| s.lost(&arena));
+        let ended = lost || player.dead || player.absent || !piloting(&player) || script::in_cutscene();
+        let mut leave = ended;
+        if active && !ended {
+            if r.flying {
+                leave = r.released && pressed;
+            } else {
+                let (_, s, _) = ship.unwrap();
+                panel.prompt = Some(Prompt::Special { glyph: true, text: format!("{} Tap to return.", s.craft.prompt()) });
+                if r.released && down {
+                    pilot.held += dt;
+                    panel.held = pilot.held;
+                    if pilot.held >= weapon_pickups::HOLD {
+                        r.flying = true;
+                        r.released = false;
+                        pilot.held = 0.0;
+                        player.rig.cut = true;
+                        if log() { println!("ship: {:?} has the controls", s.craft); }
+                    }
+                } else if !down && pilot.held > 0.0 {
+                    // A tap on the bridge returns to the pad.
+                    leave = true;
+                }
+            }
+            if !down { r.released = true; }
+        }
+        if !leave {
+            pilot.ride = Some(r);
+            return;
+        }
+        if piloting(&player) && !player.absent {
+            let (to, yaw) = match ship {
+                Some((_, s, at)) if !s.craft.shrike() => (at.transform_point(r.back), heading(at) + r.yaw),
+                _ => (r.back, r.yaw),
+            };
+            if !player.dead { testtools::teleport(&mut player, to, yaw); }
+        }
+        if let Some(u) = targets.as_mut() { u.hold_over(); }
+        *PILOT.lock().unwrap() = None;
+        *pilot = Pilot { wait_release: down, ..default() };
+        if log() { println!("ship: pilot released at {:.2}", player.position); }
+        return;
+    }
+    // The E/X that released the controls must come up before a new boarding hold can start.
+    pilot.wait_release &= down;
+    if pilot.wait_release || stations.is_empty() { return; }
+    let feet = player.position + Vec3::Y * GROUND;
+    let offer = active && !player.dead && !player.absent && player.loaded.is_some() && !script::blocks_input(&player)
+        && player.scope < 0.5 && player.special.is_none() && ctl.driver().is_none() && panel.prompt.is_none() && panel.target.is_none();
+    let candidate = offer.then(|| stations.iter().find_map(|(e, s, at)| {
+        let point = if s.craft.shrike() { s.pad? } else { frames.get(s.frame).ok()?.transform_point(s.craft.seat()) };
+        (near(feet, point) && !s.lost(&arena)).then_some((e, s, at, point))
+    })).flatten();
+    let Some((root, s, at, point)) = candidate else {
+        pilot.target = None;
+        pilot.held = 0.0;
+        return;
+    };
+    let bridge = s.craft.shrike();
+    let text = if bridge { "to board the Shrike bridge." } else { s.craft.prompt() };
+    panel.prompt = Some(Prompt::Special { glyph: true, text: text.into() });
+    panel.target = Some(point + Vec3::Y * 0.8);
+    panel.ring.colour = RingColour::Usable;
+    if pilot.target != Some(root) {
+        pilot.target = Some(root);
+        pilot.held = 0.0;
+        if log() { println!("ship: {:?} prompt at {point:.2}", s.craft); }
+    }
+    if !player.use_held || !skills::lets_act(&player) {
+        pilot.held = 0.0;
+        return;
+    }
+    pilot.held += dt;
+    panel.held = pilot.held;
+    if pilot.held < weapon_pickups::HOLD { return; }
+    pilot.held = 0.0;
+    if let Err(why) = arena.movable(s.object, at.compute_matrix()) {
+        panel.message = Some(("Ship collision unavailable.".into(), 2.0));
+        warn!("ship: can't fly {:?}: {why:?}", s.craft);
+        return;
+    }
+    let (back, yaw) = if bridge { (feet, player.yaw) } else { (at.compute_matrix().inverse().transform_point3(feet), player.yaw - heading(at)) };
+    pilot.ride = Some(Ride { root, back, yaw, flying: !bridge, released: false, velocity: Vec3::ZERO, space: false, home_y: at.translation.y });
+    *PILOT.lock().unwrap() = Some(player.who());
+    player.use_held = false;
+    player.leave_scope();
+    player.rig.cut = true;
+    if log() { println!("ship: pilot aboard {:?} at {:.2}", s.craft, at.translation); }
+}
+
+/// The pilot looks down the local negative z axis.
+fn heading(at: &Transform) -> f32 {
+    let nose = at.rotation * Vec3::NEG_Z;
+    (-nose.x).atan2(-nose.z)
+}
+
+/// Reloaded's arcade handling. The 7 m/s cruise comes from e40 (#974). Ship X is lighter and faster.
+/// Climb and descent use the chopper's 8 m/s. The turn rates, response and 90 m ceiling are tuning choices.
+fn steer(at: &mut Transform, r: &mut Ride, craft: Craft, c: chopper::Controls, dt: f32, floor: f32) {
+    let light = matches!(craft, Craft::ShipX | Craft::Phoenix);
+    let speed = if light { 14.0 } else { 7.0 };
+    let turn = if light { 0.65 } else { 0.4 };
+    let yaw = heading(at) - c.turn * turn * dt;
+    let forward = Quat::from_rotation_y(yaw) * Vec3::NEG_Z;
+    let want = forward * (speed * c.forward) + Vec3::Y * (8.0 * c.climb);
+    r.velocity = r.velocity.lerp(want, 1.0 - (-4.0 * dt).exp());
+    if r.velocity.length_squared() < 0.0001 { r.velocity = Vec3::ZERO; }
+    if !craft.shrike() && at.translation.y <= floor + 0.01 && r.velocity.y <= 0.0 {
+        r.velocity = Vec3::ZERO;
+        return;
+    }
+    at.rotate_y(-c.turn * turn * dt);
+    at.translation += r.velocity * dt;
+    at.translation.y = at.translation.y.clamp(floor, floor.max(r.home_y + 90.0));
+    if at.translation.y == floor { r.velocity = Vec3::ZERO; }
+}
+
+/// Sweep the nose, tail, centre and wing tips through a step, including the arc of a turn.
+/// Half spans are conservative estimates from the exterior sizes in #974, #982 and #983.
+fn blocked(a: &world::Arena, s: &Station, from: Transform, to: Transform) -> bool {
+    if from == to { return false; }
+    let (width, length) = match s.craft {
+        Craft::Atlas => (19.0, 26.0),
+        Craft::Phoenix => (14.0, 17.0),
+        Craft::Dropship => (16.0, 26.0),
+        Craft::ShipX => (16.0, 17.0),
+    };
+    let y = if s.craft.shrike() { 0.0 } else { 3.0 - s.bottom };
+    [(0.0, 0.0), (width, 0.0), (-width, 0.0), (0.0, length), (0.0, -length)].into_iter().any(|(x, z)| {
+        let p = Vec3::new(x, y, z);
+        let start = from.transform_point(p);
+        let step = to.transform_point(p) - start;
+        step.length() > 0.0001 && a.ray_past_object(start, step.normalize(), step.length(), s.object).is_some()
+    })
+}
+
+/// Move the arena object and its visible root together. Crew ships stand again on landing. The Shrike craft
+/// keep a hover gap, including over maps with no ground beneath their starting positions.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn fly(mut commands: Commands, mut pilot: ResMut<Pilot>, mut player: ResMut<Player>, time: Res<Time>,
+       mut ships: Query<(Entity, &Station, &mut Transform, Has<Airborne>), Without<MainCamera>>,
+       mut cameras: Query<&mut Transform, With<MainCamera>>, frames: Query<&GlobalTransform>, mut engines: Query<&mut Flight>,
+       keys: Res<ButtonInput<KeyCode>>, mut pad: ResMut<turret_gun::Pad>, pads: Query<&Gamepad>, blocks: driving::Blocks,
+       mut hook: Local<Option<Vec<(f32, chopper::Controls)>>>) {
+    let Some(r) = pilot.ride.as_mut() else { return };
+    let Ok((root, s, mut at, airborne)) = ships.get_mut(r.root) else { return };
+    let Some(arena) = world::arena() else { return };
+    let dt = frame_dt(&time);
+    let held = blocks.held();
+    let now = player.sim_time;
+    let before = *at;
+    let p = at.translation;
+    let ground = arena.floor_below_except(p.x, p.z, p.y + 0.5, world::Body::Player, &[s.object]).map(|a| a.0);
+    let floor = ground.map_or(r.home_y - 30.0, |y| y + s.bottom + if s.craft.shrike() { 3.0 } else { 0.0 });
+    if r.flying && dt > 0.0 && held == driving::Held::None {
+        r.space = chopper::space_climbs(r.space, &keys, true);
+        let schedule = hook.get_or_insert_with(|| chopper::parse_fly(&std::env::var("BF_TEST_PILOT").unwrap_or_default()));
+        let c = chopper::controls(&mut pad, now, &keys, &pads, chopper::fly_hook(schedule, now), held, r.space);
+        let mut next = before;
+        steer(&mut next, r, s.craft, c, dt, floor);
+        if blocked(&arena, s, before, next) {
+            r.velocity = Vec3::ZERO;
+        } else if next != before {
+            *at = next;
+        }
+        if *at != before {
+            arena.move_object(s.object, at.compute_matrix());
+            let up = at.translation.y > floor + 0.01;
+            if up && !airborne { commands.entity(root).insert(Airborne); }
+            if !up && airborne { commands.entity(root).remove::<Airborne>(); }
+            if let Ok(mut engine) = engines.get_mut(s.frame) {
+                engine.speed = r.velocity.length();
+                engine.height = (at.translation.y - floor).max(0.0);
+                engine.thrust = if up { 0.1 + 0.4 * (engine.speed / 7.0).min(1.0) } else { 0.0 };
+            }
+            if log() { println!("ship: {:?} at {:.2}, yaw {:.2}, speed {:.2}", s.craft, at.translation, heading(&at), r.velocity.length()); }
+        }
+    } else { r.space = false; }
+    let ship = at.compute_matrix();
+    let frame = if root == s.frame { ship } else {
+        ship * before.compute_matrix().inverse() * frames.get(s.frame).map_or(before.compute_matrix(), GlobalTransform::compute_matrix)
+    };
+    let seat = frame.transform_point3(s.craft.seat());
+    testtools::teleport(&mut player, seat, heading(&at));
+    if blocks.flying() || script::in_cutscene() { return; }
+    if let Ok(mut camera) = cameras.single_mut() {
+        let forward = Quat::from_rotation_y(heading(&at)) * Vec3::NEG_Z;
+        if r.flying {
+            let focus = at.translation + Vec3::Y * 5.0;
+            let boom = (Vec3::Y * 0.36 - forward) * s.craft.distance();
+            let dir = boom.normalize();
+            let reach = arena.ray_past_object(focus, dir, boom.length(), s.object).map_or(boom.length(), |d| (d - 0.3).max(1.0));
+            *camera = Transform::from_translation(focus + dir * reach).looking_at(focus, Vec3::Y);
+        } else {
+            let eye = seat + Vec3::Y * 1.49;
+            *camera = Transform::from_translation(eye).looking_at(eye + forward - Vec3::Y * 0.16, Vec3::Y);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A pilot behind either crew ship's chair can board. Feet on another deck cannot.
+    #[test]
+    fn the_prompt_is_on_the_pilots_deck() {
+        for craft in [Craft::Atlas, Craft::Phoenix] {
+            let seat = craft.seat();
+            assert!(near(seat + Vec3::Z * 1.2, seat));
+            assert!(!near(seat - Vec3::Y * 3.0, seat));
+            assert!(!near(seat + Vec3::Z * 3.0, seat));
+        }
+    }
+
+    /// The four ships climb, steer, hover with the controls released and never descend below their limit.
+    #[test]
+    fn all_four_ships_respond_to_the_pilot() {
+        for craft in [Craft::Atlas, Craft::Phoenix, Craft::Dropship, Craft::ShipX] {
+            let mut r = Ride { root: Entity::PLACEHOLDER, back: Vec3::ZERO, yaw: 0.0, flying: true, released: true,
+                               space: false, velocity: Vec3::ZERO, home_y: 0.0 };
+            let mut at = Transform::IDENTITY;
+            let mut push = |c: chopper::Controls, seconds: usize| {
+                for _ in 0..seconds * 30 { steer(&mut at, &mut r, craft, c, 1.0 / 30.0, 0.0); }
+                at
+            };
+            assert!(push(chopper::Controls { climb: 1.0, ..default() }, 1).translation.y > 5.0);
+            let moved = push(chopper::Controls { forward: 1.0, turn: 0.5, ..default() }, 1);
+            assert!(moved.translation.z < -4.0 && heading(&moved) < -0.1);
+            let hover = push(default(), 3);
+            assert_eq!(push(default(), 1), hover);
+            assert_eq!(push(chopper::Controls { climb: -1.0, ..default() }, 3).translation.y, 0.0);
+        }
+    }
+}

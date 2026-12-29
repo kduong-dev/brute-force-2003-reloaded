@@ -412,17 +412,17 @@ pub(super) fn thrown_out(v: &Vehicle, now: f32) -> Option<Exit> {
 /// down: #826), `forward` forward positive (the left stick forward, W; back and S negative), `turn` right positive (the left stick right, D;
 /// A left).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct Controls {
-    climb: f32,
-    forward: f32,
-    turn: f32,
+pub(super) struct Controls {
+    pub(super) climb: f32,
+    pub(super) forward: f32,
+    pub(super) turn: f32,
 }
 
 /// What the pilot pushes this frame: the pad's left stick (its tracker's dead zone, `Pad::drive`: its y down positive) and triggers, the
 /// keys and BF_TEST_PILOT's entry `hook`, added and held to -1..1; as `held` says (play_driving.rs `Blocks::held`, the driving's rule):
 /// nothing under a cutscene or the Squad Command menu, the hook alone under the test tools' free camera or the map editor's flight.
 /// The climb's key is Space as `space` says (`Fleet::space`: held since a press in the chopper), the descent's Shift (`DESCEND_KEYS`).
-fn controls(pad: &mut Pad, now: f32, keys: &ButtonInput<KeyCode>, pads: &Query<&Gamepad>, hook: Controls, held: Held, space: bool) -> Controls {
+pub(super) fn controls(pad: &mut Pad, now: f32, keys: &ButtonInput<KeyCode>, pads: &Query<&Gamepad>, hook: Controls, held: Held, space: bool) -> Controls {
     if held == Held::All {
         return Controls::default();
     }
@@ -438,7 +438,7 @@ fn controls(pad: &mut Pad, now: f32, keys: &ButtonInput<KeyCode>, pads: &Query<&
 
 /// BF_TEST_PILOT's entries: `<s>,<climb>,<forward>,<turn>` split by `;`, each value held to -1..1. An entry that doesn't read is skipped
 /// with a warning; an empty one (a `;` at the end) quietly.
-fn parse_fly(v: &str) -> Vec<(f32, Controls)> {
+pub(super) fn parse_fly(v: &str) -> Vec<(f32, Controls)> {
     v.split(';').filter(|e| !e.trim().is_empty()).filter_map(|e| {
         let n: Option<Vec<f32>> = e.split(',').map(|x| x.trim().parse::<f32>().ok().filter(|f| f.is_finite())).collect();
         let entry = n.filter(|n| n.len() == 4)
@@ -451,7 +451,7 @@ fn parse_fly(v: &str) -> Vec<(f32, Controls)> {
 }
 
 /// What BF_TEST_PILOT's `entries` push at sim time `now`: the last one begun; nothing before the first.
-fn fly_hook(entries: &[(f32, Controls)], now: f32) -> Controls {
+pub(super) fn fly_hook(entries: &[(f32, Controls)], now: f32) -> Controls {
     entries.iter().rev().find(|e| now >= e.0 - HOOK_SLACK).map_or_else(Controls::default, |e| e.1)
 }
 
@@ -467,7 +467,7 @@ const DESCEND_KEYS: [KeyCode; 2] = [KeyCode::ShiftLeft, KeyCode::ShiftRight];
 /// objectives' close, whose press the menu takes, and whose key is still down in the first frames after it; a jump on foot before the
 /// ride) climbs nothing until it is let go and pressed again, so the press that resumes the game doesn't lift a landed chopper off.
 /// Reloaded's own.
-fn space_climbs(was: bool, keys: &ButtonInput<KeyCode>, at_controls: bool) -> bool {
+pub(super) fn space_climbs(was: bool, keys: &ButtonInput<KeyCode>, at_controls: bool) -> bool {
     at_controls && keys.pressed(CLIMB_KEY) && (was || keys.just_pressed(CLIMB_KEY))
 }
 

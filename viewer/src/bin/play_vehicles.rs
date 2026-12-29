@@ -234,7 +234,7 @@ static PARKED: Mutex<Option<(Who, Craft)>> = Mutex::new(None);
 
 /// Whether `p` is the body parked in a vehicle (see PARKED).
 pub fn parks(p: &Player) -> bool {
-    PARKED.lock().is_ok_and(|w| w.is_some_and(|(who, _)| who == p.who()))
+    super::ship_flight::piloting(p) || PARKED.lock().is_ok_and(|w| w.is_some_and(|(who, _)| who == p.who()))
 }
 
 /// Whether `p` is the driver of the player's hummer (PARKED), who is drawn sitting at its wheel (#984: play_vehicle_seated.rs).

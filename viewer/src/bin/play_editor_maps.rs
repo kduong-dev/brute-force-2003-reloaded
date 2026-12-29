@@ -1458,6 +1458,15 @@ impl Default for MapFiles {
 }
 
 impl MapFiles {
+    /// A conquest boarding pad keyed by the hovering ship's placement id. The map keeps the optional table on save.
+    pub(super) fn ship_pad(&self, id: u32) -> Option<Vec3> {
+        // Vehicles can be ready before the final scenery archive. Use the incoming map until it is handed over.
+        let kept = self.pending.as_ref().map_or(&self.kept, |p| &p.file.kept);
+        let (_, pads) = kept.members.iter().find(|(key, _)| key == "ship_pads")?;
+        let row = pads.items()?.iter().find(|p| id_at(p, "id", "ship").ok() == Some(id))?;
+        vec3_at(row, "at").ok().filter(|p| p.is_finite())
+    }
+
     /// The folder's maps, by name.
     pub(super) fn saved(&self) -> &[Saved] {
         &self.saved
@@ -2441,7 +2450,7 @@ fn load_done(p: &mut Pending, input: &Input, making: &mut Making, reading: &Read
     if p.problems.len() > MAX_PROBLEM_LINES {
         println!("map file: ... and {} more problems", p.problems.len() - MAX_PROBLEM_LINES);
     }
-    let kept = p.file.kept.len();
+    let kept = p.file.kept.len() - p.file.kept.members.iter().filter(|(k, _)| k == "ship_pads").count();
     if kept > 0 {
         println!("map file: {kept} of its entries and sections this demo didn't load are kept with the map: a save writes them back");
     }

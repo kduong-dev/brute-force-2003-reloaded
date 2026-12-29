@@ -6196,3 +6196,34 @@ word "climb") over the whole move at the HUD's place (play_chopper_board.rs). **
   `BF_TEST_USE`), with captures of the climb, the seat, the doors sliding and the get-out. These captures predate the
   attack chopper's hold. To repeat the approach now, hold use at the steps with `BF_TEST_USE`. Unit tests cover the
   turned ladder's reach and ring, the climb durations, the order of the door and ladder, and the folded tread spacing.
+
+## Large aircraft
+
+The Atlas, Phoenix, Shrike Dropship and Shrike Ship-X use the chopper controls in play_ship_flight.rs (#975, #982, #974).
+The pilot holds E (X on the controller) for 0.3 s. At the Atlas it is the centre seat under the windscreen. At the Phoenix
+it is the left pilot seat. A Shrike aircraft has a teal boarding pad on the ground. Hold use there to reach its pilot
+station, release, then hold again to fly. A tap at the station returns to the pad. The stations are small consoles at
+the bridge coordinates from #988 and #989. Full walkable Shrike interiors are separate work.
+
+Space climbs, Shift descends, W and S move forward and back, A and D turn. The pad uses the triggers and left stick.
+Press E or X to leave the controls. A crew ship released in the air hovers with the player back beside the seat.
+A Shrike pilot returns to the boarding pad. The editor keeps the original placements. Campaign scenery ships stay scripted.
+
+The dropship and Atlas cruise at 7 m/s (the e40 reference in #974). Reloaded gives the lighter ships 14 m/s and
+turn rates of 0.65 rather than 0.4 radians per second. The climb rate is the chopper's 8 m/s. The 90 m ceiling
+above the starting height, the Shrike hover gap of 3 m and the chase view are Reloaded's choices. Five moving
+points check the centre, nose, tail and wing tips for obstacles. They can miss narrow obstructions between samples.
+The ship's collision moves with its hull. Ramps and legs keep their parked pose. No guns, crew AI or passenger
+transport are added here.
+
+Checked the seat prompts, movement and exit with BF_VEHICLE_LOG and captures at 15 fps. For the flat floor, use
+`BF_TROOP_SHIP=60,0 BF_TEST_SHIP_WALK=0,-9.5,8.8` or `BF_PHOENIX=60,0 BF_TEST_SHIP_WALK=-0.95,-7.65,-2.3`.
+For the Shrike pads use `BF_TEST_MAP_FILE` with Deep Relay and `BF_TEST_GOTO=179.75,-32.25,179.75,-33,-8.4`,
+or Temple Bay and `BF_TEST_GOTO=177.75,-39.75,177.75,-40,-2`. Set `BF_TEST_GO_AT=99` to stay there.
+The two holds are `BF_TEST_USE=1,0.5;2,0.5`. Fly with `BF_TEST_PILOT=2.6,1,0,0;3.6,0,1,0.45;4.6,0,0,0`.
+The exit uses `BF_TEST_VB=6,5.5`.
+
+For the editor placement check, put one Atlas or Phoenix at [60, -1.05, 0] with yaw 0.45 on flat ground.
+Load the saved map with `BF_TEST_MAP_FILE` and the matching walk above. With `BF_TEST_USE=2,0.6` and
+`BF_TEST_PILOT=3,1,0,0;4,0,1,0.45;5,0,0,0;6,-1,0,0;7.6,0,0,0` both climbed, turned and landed.
+`BF_TEST_VB=6,9.5` returned the pilot to the cockpit at the new position. Run for 175 frames at 15 fps.

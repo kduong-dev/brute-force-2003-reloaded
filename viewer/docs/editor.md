@@ -963,7 +963,9 @@ game's vehicles are all a level's placements, and the game has no editor.
 The Vehicles group includes **Shrike Dropship** (h_efed0932, 600 hp) and **Shrike Ship-X** (h_e5684b16, 200 hp).
 The editor loads their types and models from m14_b and m14_c, the levels listed in scenery_groups.tsv. Each placement
 uses the ship's own collision, hit points and debris. In the free camera both hang where placed. A saved map keeps
-each as a vehicle object with its own type and air flag. Neither takes a driver or a chopper pilot. The campaign's
+each as a vehicle object with its own type and air flag. A teal pad takes the pilot to the bridge. See [large aircraft](play/vehicles.md#large-aircraft).
+The optional `ship_pads` array records the vehicle placement `id` and ground position `at` for each boarding pad.
+The editor preserves it on save. A ship without a guide uses ground below the placement. The campaign's
 scripted ships are unchanged.
 
 The catalogue test checks the labels, type keys and suspension in the air. The vehicle map test writes both aircraft

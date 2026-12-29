@@ -18,7 +18,8 @@ This is the ticket's first part: the ship stands parked, its legs and its ramp d
 and people walk through it. The map editor places it, as many as a map wants, and the map files keep it
 (#1016: [editor.md](../editor.md), "Ships"); the test hook `BF_TROOP_SHIP` parks one on any map. The levels' own
 four ships stay as the game has them, and a map without the Atlas is as it was: no file is read for it, and
-nothing of it is drawn, lit or solid. It doesn't fly, its door and ramp don't move, nobody sits in its
+nothing of it is drawn, lit or solid. Hold E (pad X) at the centre pilot seat to fly. See [large aircraft](../play/vehicles.md#large-aircraft)
+for controls and checks. Its door and ramp don't move, nobody sits in its
 seats and the AI knows no way through it: "Not done", below.
 
 To look at it by hand, in the map editor (`-- --edit`, O, the group "vehicles") or with the hook, on the flat test
@@ -644,7 +645,7 @@ the walls for people at the walkway's ends and the tall console's turn to the ro
 
 ### Not done
 
-* The rest of #983: flight and landing, floors that move with whoever stands on them (#978), the door and the ramp
+* The rest of #983: floors that move with whoever stands on them (#978), the door and the ramp
   moving, sitting in the seats, the gunner's guns, damage.
 * **The ship's lamps light a character outside it too**, one who stands close to the hull: he takes the light of every lamp in whose range he
   is, and a lamp knows no walls.

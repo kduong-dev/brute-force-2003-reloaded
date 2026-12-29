@@ -329,6 +329,8 @@ pub fn plugin(app: &mut App) {
     app.world_mut().resource_mut::<MainScheduleOrder>().insert_after(LightingUpdate, ShipsUpdate);
     app.add_systems(ShipsUpdate, (settle, follow_the_suns).chain().run_if(in_state(AppState::Playing).and(any_with_component::<Ship>)));
     placed_ships::plugin(app);
+    ship_flight::plugin(app);
+    app.add_systems(ShipsUpdate, aboard_lights.after(ship_flight::fly).run_if(in_state(AppState::Playing)));
     ship_jets::plugin(app);
     ship_wreck::plugin(app);
     let hooks = [(Model::Atlas, troop_ship::HOOK), (Model::Phoenix, phoenix::HOOK)];
@@ -707,6 +709,7 @@ impl Yard<'_, '_> {
         }
         let mut ship = Ship { model, object, frame, ramp, lamps: vec![], halls: vec![], lies, terrain: vec![], seen: (lies, vec![], 0), fault: None };
         ship.stands(body, stand, lies, &arena);
+        self.commands.entity(root).insert(ship_flight::Station::crew(model, object, frame, match lies { Lying::Root(_) => 0.0, Lying::Berth(_) => -body.sole }));
         self.commands.entity(root).insert((ship, Sunlit { rooms, suns, lifted: vec![], shade: Shade { glow: 0.0, taken: 1.0 }, daylight: Vec3::ZERO }));
         if let Lying::Root(at) = lies {
             self.commands.entity(root).insert(InArena { object, rest: at.compute_matrix() });
@@ -789,6 +792,32 @@ fn touch(materials: &mut Assets<LevelMaterial>, buffers: &[Handle<ShaderStorageB
     }
 }
 
+/// Carry a moving cabin's lights, ceiling checks and ramp along with the hull. Landing hands them back to settle.
+fn aboard_lights(mut ships: Query<(&mut Ship, &Sunlit, &Transform), (With<ship_flight::Airborne>, Changed<Transform>)>,
+                 frames: Query<&Transform>, kits: Query<&Kit>, mut buffers: ResMut<Assets<ShaderStorageBuffer>>,
+                 mut materials: ResMut<Assets<LevelMaterial>>) {
+    for (mut ship, lit, at) in &mut ships {
+        let Some(stock) = kits.iter().find(|k| k.model == ship.model).and_then(Kit::ready) else { continue };
+        let Ok(frame) = frames.get(ship.frame) else { continue };
+        let place = match ship.lies {
+            Lying::Root(_) => at.mul_transform(*frame),
+            Lying::Berth(_) => *at,
+        };
+        ship.lamps = stock.body.for_characters(&place);
+        for (i, handle) in lit.rooms.iter().enumerate() {
+            if let Some(buffer) = buffers.get_mut(handle) {
+                *buffer = stock.body.room(i, &place, &lit.suns);
+            }
+        }
+        touch(&mut materials, &lit.rooms);
+        let mut parked = SHIPS.write().unwrap_or_else(|e| e.into_inner());
+        if let Some(entry) = parked.iter_mut().find(|x| x.object == ship.object) {
+            entry.middle = place.translation;
+            entry.ramp = None;
+        }
+    }
+}
+
 /// How many frames a ship has to lie still before it stands anew where it is, a third of a second at 60 a second: the editor's keys move it a
 /// step at a time and its brushes take the ground up bit by bit, and standing it takes some hundredths of a second. Reloaded's own.
 const STILL_FRAMES: u32 = 20;
@@ -798,12 +827,18 @@ const LOOK_EVERY: u32 = 8;
 /// Stands a ship anew that no longer lies as it was stood: the editor has moved or turned it, or its ground has changed, by the editor's brushes or
 /// because a made map's own ground came in after the ship. Not before it has been let go of (`pickups::Held`, a drag's mark) and has lain still for
 /// STILL_FRAMES. The status line says what is wrong with its new place, if the editor moved it there.
-pub(super) fn settle(mut yard: Yard, mut ships: Query<(Entity, &mut Ship, &Sunlit, &Transform, Has<pickups::Held>)>, kits: Query<&Kit>, mut status: ResMut<UsePanel>,
+pub(super) fn settle(airborne: Query<(), With<ship_flight::Airborne>>, mut yard: Yard, mut ships: Query<(Entity, &mut Ship, &Sunlit, &Transform, Has<pickups::Held>)>, kits: Query<&Kit>, mut status: ResMut<UsePanel>,
           mut frame: Local<u32>) {
     *frame = frame.wrapping_add(1);
     for (k, (root, mut ship, lit, at, held)) in (0..).zip(&mut ships) {
+        if airborne.contains(root) { continue; }
         let ship = &mut *ship;
-        let lies = if let Lying::Root(_) = ship.lies { Lying::Root(*at) } else { ship.lies };
+        let lies = match ship.lies {
+            Lying::Root(_) => Lying::Root(*at),
+            Lying::Berth(b) if b.at.distance(at.translation.xz()) > 0.01 || (b.yaw - turned(at)).sin().abs() > 0.001 =>
+                Lying::Berth(Berth { at: at.translation.xz(), yaw: turned(at) }),
+            _ => ship.lies,
+        };
         let calm = ship.seen.2 == 0 && lies == ship.lies;
         if held || (calm && (*frame + k) % LOOK_EVERY != 0) {
             ship.seen.2 = 0;
