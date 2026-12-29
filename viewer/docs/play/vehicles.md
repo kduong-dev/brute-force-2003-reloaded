@@ -6129,19 +6129,18 @@ The body now gets in and out of the chopper and the transport by the design's ow
 vehicle's frame, with the game's own countdown ring (`play_special_use.rs` `ring_hud`: h_05626ad2 with the fill h_079bdeb6, and the
 word "climb") over the whole move at the HUD's place (play_chopper_board.rs). **Reloaded's own**: the real game has no walk in or out.
 
-* **The attack chopper.** On foot, walking at the foot of its steps on the left side (`STEP_START`, within 1.6 m, the wing and gear keeping a body about 1.2 m
-  from the foot, moving toward the way up them within 60 degrees: running past the side does not board) starts `chop_in` (3.10 s: up the steps onto the sill, down onto the turned seat and the swing to the controls).
-  Near a grounded attack chopper, the HUD says "Walk to the steps on the chopper's left to board." If the player is already
-  inside the steps' reach without starting the climb, it says "Back away, then walk toward the steps." The hint uses the vehicle's
-  usual reach and leaves other prompts and targets alone. Boarding is automatic, so there is no button icon or use ring.
-  The unit test `boarding_directions_follow_the_steps_without_claiming_use` checks both lines on a turned chopper and prompt priority.
-  The steps' reach is entered from outside it (`Board::near`): a body let go at the foot stands in the reach facing the steps, and its first step as
-  it turns to walk away goes along that facing, into them, so it boards again only once it has left the reach. The body is drawn all the way (its
-  input is off while it moves) and is left out of the on-foot collision and floor loop for the whole move (`moving_who`, play.rs `units`): its place
-  is the animation's (the hull's collision kept it pinned beside the steps before). The side door opens on its arms and the seat slides and turns with
-  the move (the cockpit's `cockpit door` and `cockpit seat` nodes), and the yellow steps appear and fold away with it. At the end the pilot is at
-  the sticks (`enter`, the body parked where it stood on foot). **E landed** plays `chop_out` (3.60 s: the seat back and turned, up from it, down
-  the steps) and the ride is left at once: through the move's closing 0.8 s (`close`) the steps fold away and the side door shuts while the body, its stand pose sliding back, eases
+* **The attack chopper.** A parked, empty chopper starts with its left door up, its ladder down and the seat turned
+  toward the door. At the foot of the ladder (within 1.6 m across and 0.7 m vertically), the use ring sits on the
+  middle tread. The HUD says "Hold [X] to fly the chopper." Hold E on the keyboard or X on the pad for 0.3 s.
+  Walking past or standing at the ladder does not start the climb. The normal vehicle tracker in play_usables.rs
+  takes the hold, and play_vehicles.rs passes the completed hold to `ladder_ride`.
+  The order follows the supplied attack-chopper.mp4. Reloaded keeps the short climb and seat moves. Each mechanism
+  takes about a second, estimated from the ladder at 7.8 to 8.8 s and the door at 10 to 11 s. The seven rigid treads stack
+  at one sixth of their extended spacing (a visual estimate). The rails telescope as they move.
+  On entry (`chop_in`, 5.9 s), the body eases to the foot over 0.8 s, climbs, sits and swings to the controls.
+  The ladder retracts, then the door shuts before flight control starts. On exit (E when landed, `chop_out`, 5.6 s),
+  the door opens first, the ladder extends, then the pilot turns, stands and descends. The door and ladder stay open.
+  The animation controls the body throughout, outside on-foot collision. Over the last 0.8 s the body eases
   from the foot of the steps back to ground clear of the hull (`chopper_rest`: along the chopper's -x from the foot up to `REST_REACH` 2.5 m, level
   with the foot's ground, a standing body fits (`Arena::clear`) and can walk on out (`REST_OPEN` 0.6 m, `Arena::move_body`: not the closed pocket
   between the skid and the gear)), 1.15 m back on the flat map; it is let go there (`testtools::teleport`: the body set down at (15.60, -1.05,
@@ -6194,4 +6193,6 @@ word "climb") over the whole move at the HUD's place (play_chopper_board.rs). **
 * **Hooks**: `BF_BOARD_LOG=1` logs each move's start and end, the door cut, each door's toggle, who boards the transport's cabin chairs and
   who stays out and why, and the body set down after `chop_out` and `trans_out` with its camera yaw. Run on the flat test map
   (`BF_TEST_PLACE=1.0,Attack chopper,4,0` with `BF_TEST_GOTO` walking at the steps and `BF_TEST_VEHICLE_LEAVE`; the transport with
-  `BF_TEST_USE`), with captures of the climb, the seat, the doors sliding and the get-out.
+  `BF_TEST_USE`), with captures of the climb, the seat, the doors sliding and the get-out. These captures predate the
+  attack chopper's hold. To repeat the approach now, hold use at the steps with `BF_TEST_USE`. Unit tests cover the
+  turned ladder's reach and ring, the climb durations, the order of the door and ladder, and the folded tread spacing.

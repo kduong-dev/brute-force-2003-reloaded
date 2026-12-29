@@ -1776,7 +1776,7 @@ pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::
     let rides: Vec<u32> = usables.as_mut().map(|u| u.take_rides()).unwrap_or_default();
     for name in rides {
         if let Some((v, craft)) = usables.as_ref().and_then(|u| u.ride(name)).map(|(v, c)| (v.clone(), c)) {
-            // (#973: the transport's ladder hold starts its climb, play_chopper_board.rs; a hanging chopper still enters at once)
+            // (#973: the ladder hold starts either chopper's climb, play_chopper_board.rs; a hanging chopper still enters at once)
             if craft == Craft::Chopper && super::chopper_board::ladder_ride(&v, &mut player) {
                 continue;
             }

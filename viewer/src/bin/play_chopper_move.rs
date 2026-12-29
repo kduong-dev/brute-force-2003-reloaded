@@ -3,12 +3,8 @@
 //!
 //! **What the real game does: nothing like it.** The pilot is put in the chopper's seat at once (#985, play_chopper.rs) and
 //! there are no in-between poses to follow, so every frame of these motions is **Reloaded's own design**, approved by the
-//! product owner: the attack chopper's climb up its steps on the left side to the pilot's seat (`chop_in`, 3.10 s, and its
-//! reverse `chop_out`, 3.60 s) and the transport's climb up its ladder to the pilot's seat (`trans_in`, 5.40 s, `trans_out`,
-//! 5.20 s). **Cut to the climbs and the seat** (the product owner's choice): the design's walks to and from the steps,
-//! through the aisle and out of the door are left out, so each move is the climb, the sit and the swing alone; the chopper's
-//! exit then holds its last pose at the foot of the steps through a closing wait (`close`) while the door shuts and the steps
-//! fold away.
+//! product owner. The attack chopper follows attack-chopper.mp4: the ladder is down on approach and retracts before
+//! the door closes. On exit the door opens before the ladder extends. The transport keeps its own moves.
 //!
 //! **The rig** (`Rig`) is the design's procedural rig on the engine's `Character`: the idle grip (`Sc_w1_idle`, the walk clip's
 //! where a model lacks it), the design's arm poses (stand, sit, ride) from it, two-bone reach (IK) for feet and hands, and the
@@ -39,6 +35,13 @@ pub(super) const FL: f32 = 2.5;
 pub(super) const SEAT_Z: f32 = -5.0;
 pub(super) const BACK_Z: f32 = -4.45;
 pub(super) const TURN: f32 = 115.0;
+/// Reloaded uses the exit's step-back duration for the approach from the hold point.
+pub(super) const APPROACH: f32 = 0.8;
+/// Roughly a second each for the ladder and the door in attack-chopper.mp4 (7.8 to 8.8 and 10 to 11 s).
+const PART_TIME: f32 = 1.0;
+/// The folded stack stays visible under the sill (attack-chopper.mp4 at 9 s). One sixth is a visual estimate.
+pub(super) const STACK: f32 = 1.0 / 6.0;
+
 /// The chopper's steps and door (moves.py, chopint.py): the foot of the steps at `ZZ`, their top on the sill.
 pub(super) const ZZ: f32 = -2.2;
 pub(super) const STEP_A: [f32; 2] = [-2.02, 2.47];
@@ -444,7 +447,7 @@ impl Swing {
 }
 
 /// Standing at the end of a climb (**Reloaded's own**: the design has no hold here): the exit's last phase, the pose at the foot
-/// of the chopper's steps held while the steps fold away and the side door shuts; play_chopper_board.rs `step` eases the body from
+/// of the chopper's steps held with the door and steps open. play_chopper_board.rs `step` eases the body from
 /// the foot back to the ground clear of the hull (`rest`) over it.
 pub(super) struct Wait {
     pub(super) t: f32,
@@ -548,28 +551,28 @@ impl Move {
             Kind::ChopperOut => (
                 vec![Seg::Swing(Swing::new(0.75)).rev(), Seg::Sit(Sit::new(0.45)).rev(), csteps(1.6).rev(),
                      Seg::Wait(Wait::after(0.8, csteps_climb(1.6)))],
-                vec!["swing", "sit", "steps", "close"],
+                vec!["swing", "sit", "steps", "back"],
             ),
             Kind::TransportIn => (vec![ladder(4.0), Seg::Sit(Sit::new(0.55)), Seg::Swing(Swing::new(0.85))], vec!["ladder", "sit", "swing"]),
             Kind::TransportOut => (vec![Seg::Swing(Swing::new(0.75)).rev(), Seg::Sit(Sit::new(0.45)).rev(), ladder(4.0).rev()], vec!["swing", "sit", "ladder"]),
         };
         let mut starts = Vec::with_capacity(segs.len());
-        let mut t = 0.0;
+        // Hold the first pose during the approach or while the exit opens, and the last seated pose while closing.
+        let mut t = match kind { Kind::ChopperIn => APPROACH, Kind::ChopperOut => 2.0 * PART_TIME, _ => 0.0 };
         for (i, m) in segs.iter().enumerate() {
             starts.push(t);
             t += m.t();
             let _ = i;
         }
+        if matches!(kind, Kind::ChopperIn) {
+            t += 2.0 * PART_TIME;
+        }
         Move { kind, segs: names.into_iter().zip(segs).collect(), starts, total: t }
     }
 
-    fn start_of(&self, name: &str) -> f32 {
-        self.segs.iter().position(|(n, _)| *n == name).map_or(0.0, |i| self.starts[i])
-    }
-
-    /// The exit's closing wait: when it starts in the move and how long it lasts (None for a move without one).
-    pub(super) fn closing(&self) -> Option<(f32, f32)> {
-        self.segs.iter().position(|(n, _)| *n == "close").map(|i| (self.starts[i], self.segs[i].1.t()))
+    /// The exit's step back: when it starts in the move and how long it lasts (None for a move without one).
+    pub(super) fn step_back(&self) -> Option<(f32, f32)> {
+        self.segs.iter().position(|(n, _)| *n == "back").map(|i| (self.starts[i], self.segs[i].1.t()))
     }
 
     /// The move at time `t` seconds into it (clamped).
@@ -601,9 +604,9 @@ impl Move {
         } else {
             (BACK_Z, TURN)
         };
-        let (d, e) = self.door(t, name);
+        let (d, e) = self.door(t);
         let (door_out, door_swing) = (DOOR_OUT * ease(d / 0.3), DOOR_SWING * ease((d - 0.2) / 0.8));
-        let steps = ease(e).max(0.02);
+        let steps = STACK + (1.0 - STACK) * ease(e);
         let world = Rig::to_local(model, &w);
         let (_, rq, rt) = w[rig.root].to_scale_rotation_translation();
         let facing = rq * Vec3::NEG_Z;
@@ -613,31 +616,14 @@ impl Move {
         Frame { local, root_pos: rt, root_yaw, seat, door_out, door_swing, steps }
     }
 
-    /// The chopper's door and steps' open share (chopint.py `craft`): opening as the pilot climbs in, shut and folded once he is in;
-    /// opening as he gets up from the seat, shut and folded again over the exit's last 0.8 s (`close`); zero for the transport (its
-    /// doors are its own parts).
-    fn door(&self, t: f32, name: &str) -> (f32, f32) {
-        match self.kind {
-            Kind::ChopperIn => {
-                let (d, e) = if name == "steps" {
-                    ((t - 0.25) / 0.8, (t - 0.25) / 0.6)
-                } else {
-                    let sit0 = self.start_of("sit");
-                    (1.0 - (t - sit0) / 0.8, 1.0 - (t - sit0 - 0.2) / 0.6)
-                };
-                (d.clamp(0.0, 1.0), e.clamp(0.0, 1.0))
-            }
-            Kind::ChopperOut => {
-                let (d, e) = if name != "close" {
-                    ((t - 0.1) / 0.8, (t - 0.1) / 0.6)
-                } else {
-                    let k = 1.0 - (t - self.start_of("close")) / 0.8;
-                    (k, k)
-                };
-                (d.clamp(0.0, 1.0), e.clamp(0.0, 1.0))
-            }
-            _ => (0.0, 0.0),
-        }
+    /// Read the same two stages backwards on boarding. The ladder moves only with the door fully raised.
+    fn door(&self, t: f32) -> (f32, f32) {
+        let open = match self.kind {
+            Kind::ChopperIn => self.total - t,
+            Kind::ChopperOut => t,
+            _ => return (0.0, 0.0),
+        } / PART_TIME;
+        (open.clamp(0.0, 1.0), (open - 1.0).clamp(0.0, 1.0))
     }
 }
 
@@ -656,10 +642,10 @@ mod tests {
 
     #[test]
     fn the_cut_moves_have_their_times() {
-        // (the climbs and the seat alone: the walks are cut; the chopper's exit ends with its closing wait)
+        // (the climbs and the seat alone: the walks are cut; the chopper's exit ends with its step back)
         for (kind, total, names) in [
-            (Kind::ChopperIn, 3.10, vec!["steps", "sit", "swing"]),
-            (Kind::ChopperOut, 3.60, vec!["swing", "sit", "steps", "close"]),
+            (Kind::ChopperIn, 5.90, vec!["steps", "sit", "swing"]),
+            (Kind::ChopperOut, 5.60, vec!["swing", "sit", "steps", "back"]),
             (Kind::TransportIn, 5.40, vec!["ladder", "sit", "swing"]),
             (Kind::TransportOut, 5.20, vec!["swing", "sit", "ladder"]),
         ] {
@@ -669,39 +655,23 @@ mod tests {
         }
     }
 
+    /// No movement under the climber. The two mechanisms run in reverse order on exit.
     #[test]
-    fn the_door_opens_and_closes_over_the_chopper_moves() {
+    fn the_ladder_retracts_before_the_door_shuts() {
         let m = Move::new(Kind::ChopperIn);
-        let (d, e) = m.door(0.0, "steps");
-        assert_eq!((d, e), (0.0, 0.0));
-        // (open 1.05 s into the climb, the steps out at 0.85 s; both still before the sit at 1.7 s)
-        assert!((m.door(1.05, "steps").0 - 1.0).abs() < 1e-6);
-        assert_eq!(m.door(1.2, "steps").1, 1.0);
-        let sit0 = m.start_of("sit");
-        assert_eq!(m.door(sit0, "sit"), (1.0, 1.0));
-        // (shut and folded 0.8 s later, before the swing to the controls ends)
-        let (d, e) = m.door(sit0 + 0.8, "sit");
-        assert!(d < 1e-4 && e < 1e-4, "{d} {e}");
-        let (d, e) = m.door(m.start_of("swing") + 0.4, "swing");
-        assert!(d < 1e-4 && e < 1e-4, "{d} {e}");
         let o = Move::new(Kind::ChopperOut);
-        // (open and out before the climb down starts, at 1.2 s)
-        assert_eq!((o.door(0.0, "swing").0, o.door(0.0, "swing").1), (0.0, 0.0));
-        let steps0 = o.start_of("steps");
-        assert_eq!(o.door(steps0, "steps"), (1.0, 1.0));
-        // (shut and folded over the last 0.8 s: at the move's end both at nought)
-        let close0 = o.start_of("close");
-        assert!((close0 + 0.8 - o.total).abs() < 1e-5);
-        assert_eq!(o.door(close0, "close"), (1.0, 1.0));
-        let (d, e) = o.door(close0 + 0.4, "close");
-        assert!((d - 0.5).abs() < 1e-5 && (e - 0.5).abs() < 1e-5, "{d} {e}");
-        let (d, e) = o.door(o.total, "close");
-        assert!(d < 1e-5 && e < 1e-5, "{d} {e}");
-        // (the closing wait the body eases back over: the exit's last 0.8 s, and only the chopper's exit has one)
-        let (s, t) = o.closing().expect("the chopper's exit closes");
-        assert!((s - close0).abs() < 1e-6 && (t - 0.8).abs() < 1e-6, "{s} {t}");
+        assert_eq!(m.door(0.0), (1.0, 1.0));
+        assert_eq!(m.door(m.starts[2]), (1.0, 1.0));
+        assert_eq!(m.door(m.total), (0.0, 0.0));
+        for (t, expected) in [(0.0, (0.0, 0.0)), (0.5, (0.5, 0.0)), (1.5, (1.0, 0.5)), (2.0, (1.0, 1.0))] {
+            assert_eq!(o.door(t), expected);
+            assert_eq!(m.door(m.total - t), expected);
+        }
+        assert_eq!(o.door(o.total), (1.0, 1.0));
+        let (start, length) = o.step_back().unwrap();
+        assert!((start + length - o.total).abs() < 1e-5);
         for kind in [Kind::ChopperIn, Kind::TransportIn, Kind::TransportOut] {
-            assert!(Move::new(kind).closing().is_none(), "{kind:?}");
+            assert!(Move::new(kind).step_back().is_none(), "{kind:?}");
         }
     }
 

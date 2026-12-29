@@ -1,17 +1,9 @@
 //! Vehicles (#985, #973): getting in and out of the attack chopper and the transport as the design has it
 //! (todo/chopper-interior/anim/, todo/973-transport-interior/anim/), with the game's own countdown ring over the move.
 //!
-//! **The attack chopper (#985).** On foot, walking at the foot of its steps on its left side (`STEP_START`) boards it when the
-//! body moves toward the way up them (within 60 degrees of it): `chop_in` plays (3.10 s: up the steps onto the sill, down onto the turned seat, the seat swung to the controls), the body
-//! animated by `chopper_move.rs`, the side door opening on its arms and the seat sliding back and turning with the move's
-//! formulas, and the game's countdown ring (the widget of play_special_use.rs: h_05626ad2 and h_079bdeb6, at the HUD's own
-//! place) counting the move down. At its end the pilot is at the sticks (play_vehicles.rs `enter`, which parks the body
-//! where he started). E landed plays `chop_out` (3.60 s: the seat swung back and turned, up from it, down the steps) and the
-//! ride is left at once: through the move's closing wait (`close`, 0.8 s) the steps fold away and the side door shuts while the
-//! body, its stand pose sliding back, eases from the foot of the steps to the ground clear of the hull's collision (`chopper_rest`),
-//! where it is let go.
-//! The steps' reach is entered from outside it (`Board::near`): the body let go at the foot stands in the reach facing the steps,
-//! and its first step as it turns to walk away goes into them, so it boards again only once it has left the reach.
+//! **The attack chopper (#985).** Hold E (pad X) at the extended steps to climb in. The steps retract and the door
+//! closes after seating. E on the ground opens the door and lowers the steps for the climb out. Both stay open when
+//! parked without a pilot, as in attack-chopper.mp4. The body eases back onto clear ground beside the steps.
 //! While a move plays the body is left out of the on-foot collision and floor loop (play.rs `units`, `moving_who`): its place is
 //! the animation's. A chopper hanging clear of the ground (#824) keeps the prompt
 //! and goes in at once (there are no steps to climb). **Cut to the climbs and the seat** (the product owner's choice): the
@@ -46,7 +38,7 @@
 //! chopper's steps (the transport's mates into its chairs), keep the transport's sitters on its chairs where it is now (putting out any
 //! that died, left the world, a script took or that were ordered to Move To), move the door and
 //! seat nodes (the cockpit's `cockpit door`, `cockpit seat`), cut and slide the transport's doors, draw the ladder, steps and chairs, and
-//! update the ring. `play_vehicles.rs` calls `ladder_ride` (the transport's hold's take-over) and `begin_out` (the get-out).
+//! update the ring. `play_vehicles.rs` calls `ladder_ride` (either craft's completed hold) and `begin_out` (the get-out).
 //!
 //! **Hooks.** BF_BOARD_LOG=1: each move's start and end, the transport's door cut, each door toggle, who boards its chairs and stays out.
 
@@ -76,14 +68,22 @@ const LABEL_AT: Vec2 = Vec2::new(84.0, 209.0);
 const LABEL_COLOUR: [u8; 3] = [0xC0, 0xD7, 0xFF];
 const LABEL_WORD: &str = "climb";
 
-/// The foot of the attack chopper's steps in its frame (moves.py `csteps`: the first hold, (-3.25, 0, ZZ)): walking at it, on
-/// foot, boards (`chop_in` starts there). The hull's wing and gear keep a body about 1.2 m from the foot, so `STEP_RADIUS` is
-/// wider than a step's length.
+/// The foot of the attack chopper's steps (moves.py csteps). The original 1.6 m reach allows for the wing and gear.
 const STEP_START: Vec3 = Vec3::new(-3.25, 0.0, mv::ZZ);
+/// The wing keeps a standing body about 1.2 m away, measured on the flat map.
 const STEP_RADIUS: f32 = 1.6;
-/// Across the foot of the steps, the way up them: the ground under their top tread (x STEP_A[0]) at their z, what "moving
-/// toward the steps" is measured along.
-const STEP_UP_AT: Vec3 = Vec3::new(mv::STEP_A[0], 0.0, mv::ZZ);
+
+/// The use ring on the middle tread of a parked attack chopper.
+pub(super) fn step_ring(place: Mat4) -> Vec3 {
+    place.transform_point3(Vec3::new((mv::STEP_A[0] + mv::STEP_B[0]) * 0.5, (mv::STEP_A[1] + mv::STEP_B[1]) * 0.5, mv::ZZ))
+}
+
+/// The climb's original horizontal and vertical limits, measured from the character's feet.
+pub(super) fn at_steps(place: Mat4, feet: Vec3) -> bool {
+    let start = place.transform_point3(STEP_START);
+    Vec2::new(feet.x - start.x, feet.z - start.z).length() <= STEP_RADIUS && (feet.y - start.y).abs() <= 0.7
+}
+
 /// The transport's ladder's foot in its frame (the first hold of moves.py `ladder`), and how near the prompt is offered.
 const LADDER_FOOT: Vec3 = Vec3::new(0.0, CF, LZ + 0.42);
 /// How near the ladder's foot the climb prompt is offered (**Reloaded's own**): 1.8 m, the forward compartment and the forward
@@ -137,14 +137,17 @@ static DOORS: Mutex<Vec<DoorSet>> = Mutex::new(Vec::new());
 /// Where the transport's ladder's foot is, in the world, for the usable's reach (play_usables.rs `Usable::in_front`).
 pub(super) fn ladder_foot(v: &Vehicle) -> Vec3 { v.place().transform_point3(LADDER_FOOT) }
 
-/// The transport's ladder ride: starts `trans_in` (the prompt's hold has completed), true when started. False for every
-/// other chopper (the hanging chopper's prompt still enters at once, play_vehicles.rs `enter`).
+/// A completed vehicle hold starts the climb. A hanging attack chopper still uses the immediate ride (#824).
 pub(super) fn ladder_ride(v: &Vehicle, player: &mut Player) -> bool {
-    if v.arch != super::chopper::TRANSPORT {
+    let kind = if v.arch == super::chopper::TRANSPORT {
+        Kind::TransportIn
+    } else if v.hanging() {
         return false;
-    }
+    } else {
+        Kind::ChopperIn
+    };
     let feet = player.position + Vec3::Y * GROUND;
-    begin(Kind::TransportIn, v, player, feet, player.yaw, None, 0.0, log());
+    begin(kind, v, player, feet, player.yaw, None, 0.0, log());
     player.use_held = false;
     true
 }
@@ -162,7 +165,7 @@ struct Active {
     home: Vec3,
     /// entry: the facing it had; exit: the exit's yaw (radians)
     yaw: f32,
-    /// exit of an attack chopper: the ground beside the foot of the steps the closing wait eases the body to and `finish` lets it go
+    /// exit of an attack chopper: the ground beside the foot of the steps the step back eases the body to and `finish` lets it go
     /// on (`chopper_rest`); None: no such ground found, the wait holds the foot and the body is let go at the ride's exit spot, `home`
     rest: Option<Vec3>,
     log: bool,
@@ -301,7 +304,7 @@ const REST_STEP: f32 = 0.05;
 /// collision, closed in on every side (between its skid and gear), is no place to let it go.
 const REST_OPEN: f32 = 0.6;
 
-/// The ground clear of the hull beside the foot of the attack chopper's steps, in the world: where the exit's closing wait eases the body
+/// The ground clear of the hull beside the foot of the attack chopper's steps, in the world: where the exit's step back eases the body
 /// to and `finish` lets it go. The design's foot is inside the hull's collision (its wing and gear), which threw a body let go there
 /// 1.17 m in one frame. The first spot along the chopper's -x from the foot (`REST_REACH`, in `REST_STEP` steps) with the ground level
 /// with the foot's (within 0.3 m: a chopper on its gear) where a standing body fits (`Arena::clear`, as the transport's spot outside
@@ -344,13 +347,20 @@ pub(super) fn step(p: &mut Player, model: &Character, game: &Game, pose: &mut Ve
     let place = a.vehicle.place();
     let frame = with_rig(p.who(), model, game, |rig| move_.frame(rig, model, game, t));
     let Some(mut f) = frame else { return false };
-    // (#985) the exit's closing wait: the body eases from the foot of the steps back to the clear ground beside them (`rest`), where
+    // Ease from the actual hold point onto the foot before taking the first rung, mirroring the step back on exit.
+    if matches!(a.kind, Kind::ChopperIn) && t < mv::APPROACH {
+        let remaining = 1.0 - mv::ease(t / mv::APPROACH);
+        f.root_pos += (place.inverse().transform_point3(a.home) - STEP_START) * remaining;
+        let delta = a.yaw - (world_yaw_deg(place) + f.root_yaw).to_radians();
+        f.root_yaw += delta.sin().atan2(delta.cos()).to_degrees() * remaining;
+    }
+    // (#985) the exit's step back: the body eases from the foot of the steps back to the clear ground beside them (`rest`), where
     // `finish` lets it go: the foot is inside the hull's collision (its wing and gear), which threw a body let go there out 1.17 m in
     // one frame
-    if let (Kind::ChopperOut, Some(rest), Some((close0, close_t))) = (a.kind, a.rest, move_.closing()) {
-        if t > close0 {
+    if let (Kind::ChopperOut, Some(rest), Some((back0, back_t))) = (a.kind, a.rest, move_.step_back()) {
+        if t > back0 {
             let to = place.inverse().transform_point3(rest) - Vec3::new(STEP_START.x, 0.0, STEP_START.z);
-            f.root_pos += to * mv::ease((t - close0) / close_t);
+            f.root_pos += to * mv::ease((t - back0) / back_t);
         }
     }
     let root_world = place.transform_point3(f.root_pos);
@@ -382,7 +392,7 @@ fn finish(a: &Active, player: &mut Player, seen: Option<Seen>, game: &Game) {
     if a.kind.out() {
         match a.kind {
             Kind::ChopperOut => {
-                // (the closing wait's last frame: the steps folded and the side door shut; the body is let go on the ground clear of the
+                // (the step back's last frame: the steps and side door still open; the body is let go on the ground clear of the
                 // hull beside the steps' foot (`rest`: `teleport`, a standing start, as a ride's end, the foot being inside the hull's
                 // collision), facing as the wait's last frame did; no rest: at the ride's exit spot, `home`, as a hummer's rider's)
                 let (feet, yaw) = match a.rest {
@@ -431,8 +441,6 @@ pub(super) struct Board {
     hold: f32,
     target: Option<(u32, usize)>,
     latch: bool,
-    /// whether the player was within an attack chopper's steps' reach last frame (the trigger is entered from outside the reach)
-    near: bool,
 }
 
 /// The move systems in `CockpitUpdate`: before the cockpit's own (`fit`).
@@ -455,9 +463,9 @@ fn reset(mut board: ResMut<Board>) {
     if let Ok(mut r) = RIGS.lock() { r.clear(); }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn finish_or_board(mut ctl: ResMut<VehicleControl>, usables: Option<Res<Usables>>, mut player: ResMut<Player>, mut squad: ResMut<Squad>,
-                   mut vis: Query<&mut Visibility>, game: Res<GameData>, mut board: ResMut<Board>) {
+/// Hand control to the pilot after the climb, or set the departing pilot down clear of the hull.
+fn finish_or_board(mut ctl: ResMut<VehicleControl>, mut player: ResMut<Player>, mut squad: ResMut<Squad>,
+                   mut vis: Query<&mut Visibility>, game: Res<GameData>) {
     let active = ACTIVE.lock().ok().and_then(|a| a.clone());
     if let Some(a) = active {
         let t = player.sim_time - a.started;
@@ -484,47 +492,6 @@ fn finish_or_board(mut ctl: ResMut<VehicleControl>, usables: Option<Res<Usables>
                 }
             }
         }
-        return;
-    }
-    // (walking at an attack chopper's steps boards it; the steps' reach is entered from outside it: a body let go at the foot after the
-    // climb out stands in the reach facing the steps, and its first step as it turns to walk away goes along that facing, into them: it
-    // boards again only once it has left the reach)
-    let Some(usables) = usables else { return };
-    let feet = player.position + Vec3::Y * GROUND;
-    let reach = |v: &Vehicle| at_steps(v.place(), feet);
-    let near = usables.choppers().filter(|v| v.arch != super::chopper::TRANSPORT).any(|v| reach(v));
-    let armed = !std::mem::replace(&mut board.near, near);
-    if !armed || ctl.session.is_some() || player.dead || player.absent || player.loaded.is_none() || script::blocks_input(&player)
-        || player.scope >= 0.5 || player.height.abs() > 0.02 {
-        return;
-    }
-    let vel = Vec2::new(player.last_velocity.x, player.last_velocity.z);
-    if vel.length() < 0.35 {
-        return;
-    }
-    for v in usables.choppers().filter(|v| v.arch != super::chopper::TRANSPORT && !v.hanging() && v.usable() && !v.rolling()) {
-        if !reach(v) {
-            continue;
-        }
-        let place = v.place();
-        let up = place.transform_point3(STEP_UP_AT);
-        // (aimed at the steps: within 60 degrees of the way up them; running along the side past them does not board)
-        let toward = Vec2::new(up.x - feet.x, up.z - feet.z);
-        if toward.length() < 0.01 || vel.dot(toward) < 0.5 * vel.length() * toward.length() {
-            continue;
-        }
-        let kind = Kind::ChopperIn;
-        let player_now = &mut *player;
-        let Some(l) = player_now.loaded.as_ref() else { continue };
-        let Some(f0) = with_rig(player_now.who(), &l.model, &game.0, |rig| Move::new(kind).frame(rig, &l.model, &game.0, 0.0)) else { continue };
-        let root_world = place.transform_point3(f0.root_pos);
-        let yaw_deg = world_yaw_deg(place) + f0.root_yaw;
-        let (home, yaw) = (feet, player_now.yaw);
-        // (from its first frame: the body is where the move starts)
-        player_now.position = root_world;
-        player_now.yaw = yaw_deg.to_radians();
-        begin(kind, v, player_now, home, yaw, None, 0.0, log());
-        return;
     }
 }
 
@@ -729,18 +696,17 @@ fn chairs_mesh() -> Mesh {
     b.mesh()
 }
 
-/// The attack chopper's steps, relative to their top corner (`STEP_TOP`): seven treads from the sill down to the skid, and a rail
-/// each side (moves.py `csteps`, chopint.py `steps`).
-fn steps_mesh() -> Mesh {
+/// A rigid yellow tread with the design's original half-extents. All seven share this mesh.
+fn tread_mesh() -> Mesh {
     let mut b = Boxes::default();
-    let a = Vec3::new(mv::STEP_A[0], mv::STEP_A[1], 0.0);
-    let e = Vec3::new(mv::STEP_B[0], mv::STEP_B[1], 0.0);
+    b.axes(Vec3::ZERO, Vec3::X * 0.17, Vec3::Y * 0.025, Vec3::Z * 0.29);
+    b.mesh()
+}
+
+/// The side rails telescope toward the sill. Their top corner stays at STEP_A.
+fn rails_mesh() -> Mesh {
+    let mut b = Boxes::default();
     let top = Vec3::new(mv::STEP_A[0], mv::STEP_A[1], mv::ZZ);
-    for k in 0..7 {
-        let f = k as f32 / 6.0;
-        let p = a.lerp(e, f);
-        b.axes(Vec3::new(p.x - 0.05, p.y - 0.03, mv::ZZ) - top, Vec3::X * 0.17, Vec3::Y * 0.025, Vec3::Z * 0.29);
-    }
     let slope = (mv::STEP_A[0] - mv::STEP_B[0]) / (mv::STEP_A[1] - mv::STEP_B[1]);
     for sd in [-1.0f32, 1.0] {
         let lo = 0.95f32;
@@ -762,7 +728,19 @@ fn steps_mesh() -> Mesh {
 struct TransportDoor;
 /// The attack chopper's steps node (ours, under the chopper root that `root` is).
 #[derive(Component)]
-struct CockpitSteps { root: Entity }
+struct CockpitSteps { root: Entity, tread: Option<u8> }
+
+/// Stack the seven treads under the sill as in attack-chopper.mp4. Only their spacing changes.
+fn ladder_part(tread: Option<u8>, extension: f32) -> Transform {
+    let top = Vec3::new(mv::STEP_A[0], mv::STEP_A[1], mv::ZZ);
+    if let Some(k) = tread {
+        let bottom = Vec3::new(mv::STEP_B[0], mv::STEP_B[1], mv::ZZ);
+        Transform::from_translation(top.lerp(bottom, extension * k as f32 / 6.0) - Vec3::new(0.05, 0.03, 0.0))
+    } else {
+        Transform::from_translation(top).with_scale(Vec3::new(extension, extension, 1.0))
+    }
+}
+
 /// The transport's ladder and chairs (ours, under the transport root that `root` is).
 #[derive(Component)]
 struct TransportDecor { root: Entity }
@@ -787,43 +765,51 @@ fn find_node(children: &Query<&Children>, names: &Query<(Entity, &Name)>, root: 
 /// Moves the attack chopper's door and seat nodes and our steps, cuts and slides the transport's doors and hangs its ladder and
 /// chairs. Every part is put where the design has it when no move plays.
 #[allow(clippy::too_many_arguments)]
-fn part_motion(mut commands: Commands, time: Res<Time>, usables: Option<Res<Usables>>, roots: Roots, player: Option<Res<Player>>,
+fn part_motion(mut commands: Commands, ctl: Res<VehicleControl>, time: Res<Time>, usables: Option<Res<Usables>>, roots: Roots, player: Option<Res<Player>>,
                children: Query<&Children>, names: Query<(Entity, &Name)>, mut transforms: Query<&mut Transform>, parts_q: PartQuery,
                steps_q: Query<(Entity, &CockpitSteps)>, decor_q: Query<&TransportDecor>,
                mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<StandardMaterial>>) {
     let seen = SEEN.lock().ok().and_then(|s| s.clone());
     let dt = frame_dt(&time);
     let Some(usables) = usables else { return };
+    // The exit can start before its first animated frame. Keep the seated pose until that frame arrives.
+    let leaving = ACTIVE.lock().ok().and_then(|a| a.as_ref().filter(|a| matches!(a.kind, Kind::ChopperOut)).map(|a| a.vehicle.object));
     // ---- the attack choppers: cockpit door, seat, steps
     for v in usables.choppers().filter(|v| v.arch != super::chopper::TRANSPORT) {
         let Some(root) = root_of(&roots, v.object as u32) else { continue };
         let live = seen.as_ref().filter(|s| s.object == v.object as u32 && !s.kind.transport() && s.t < s.total);
+        let parked = ctl.piloted().is_none_or(|p| p.object != v.object) && leaving != Some(v.object)
+            && !super::chopper::aloft(v.object as u32) && !v.hanging();
+        let s = live.map_or(if parked { 1.0 } else { mv::STACK }, |s| s.steps);
         if let Some(e) = find_node(&children, &names, root, "cockpit door") {
             if let Ok(mut tr) = transforms.get_mut(e) {
-                let m = live.map_or(Mat4::IDENTITY, |s| mv::door_transform(s.door_out, s.door_swing));
+                let m = live.map_or_else(|| if parked { mv::door_transform(mv::DOOR_OUT, mv::DOOR_SWING) } else { Mat4::IDENTITY }, |s| mv::door_transform(s.door_out, s.door_swing));
                 *tr = Transform::from_matrix(m);
             }
         }
         if let Some(e) = find_node(&children, &names, root, "cockpit seat") {
             if let Ok(mut tr) = transforms.get_mut(e) {
-                let (z, a) = live.map_or((SEAT_Z, 0.0), |s| s.seat);
+                let (z, a) = live.map_or(if parked { (mv::BACK_Z, mv::TURN) } else { (SEAT_Z, 0.0) }, |s| s.seat);
                 *tr = Transform::from_translation(COCKPIT_SEAT + Vec3::new(0.0, 0.0, z - SEAT_Z))
                     .with_rotation(Quat::from_rotation_y(a.to_radians()));
             }
         }
         if !steps_q.iter().any(|(_, s)| s.root == root) {
-            let mesh = meshes.add(steps_mesh());
-            let mat = mats.add(plain([0.55, 0.44, 0.10], 0.75));
-            commands.spawn((Mesh3d(mesh), MeshMaterial3d(mat), Transform::from_translation(Vec3::new(mv::STEP_A[0], mv::STEP_A[1], mv::ZZ)).with_scale(Vec3::new(0.02, 0.02, 1.0)),
-                            NotShadowCaster, Name::new("chopper steps"), CockpitSteps { root }, ChildOf(root)));
+            let tread_mesh = meshes.add(tread_mesh());
+            let rails = meshes.add(rails_mesh());
+            let yellow = mats.add(plain([0.55, 0.44, 0.10], 0.75));
+            // Reloaded's visual estimate of the dark rails in attack-chopper.mp4.
+            let metal = mats.add(plain([0.16, 0.16, 0.16], 0.75));
+            for tread in std::iter::once(None).chain((0..7).map(Some)) {
+                let (mesh, mat) = if tread.is_some() { (&tread_mesh, &yellow) } else { (&rails, &metal) };
+                commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(mat.clone()), ladder_part(tread, s),
+                                NotShadowCaster, Name::new("chopper steps"), CockpitSteps { root, tread }, ChildOf(root)));
+            }
         }
-        let s = live.map_or(0.02, |s| s.steps);
         for (e, mark) in &steps_q {
             if mark.root == root {
                 if let Ok(mut tr) = transforms.get_mut(e) {
-                    tr.translation = Vec3::new(mv::STEP_A[0], mv::STEP_A[1], mv::ZZ);
-                    tr.rotation = Quat::IDENTITY;
-                    tr.scale = Vec3::new(s, s, 1.0);
+                    *tr = ladder_part(mark.tread, s);
                 }
             }
         }
@@ -943,22 +929,7 @@ fn part_motion(mut commands: Commands, time: Res<Time>, usables: Option<Res<Usab
     }
 }
 
-/// The same step trigger for boarding and its hint, including the climb's 0.7 m allowance for uneven ground.
-fn at_steps(place: Mat4, feet: Vec3) -> bool {
-    let start = place.transform_point3(STEP_START);
-    Vec2::new(feet.x - start.x, feet.z - start.z).length() <= STEP_RADIUS && (feet.y - start.y).abs() <= 0.7
-}
-
-/// Reloaded's directions for boarding without a button. Once inside the trigger a fresh approach is needed.
-fn boarding_hint(panel: &mut UsePanel, inside: bool) {
-    if panel.prompt.is_none() && panel.target.is_none() {
-        let text = if inside { "Back away, then walk toward the steps." } else { "Walk to the steps on the chopper's left to board." };
-        panel.prompt = Some(Prompt::Special { glyph: false, text: text.into() });
-    }
-}
-
-/// The prompt at a transport's passenger door and the hold that opens or closes it. With no door in reach, a grounded
-/// attack chopper offers directions in the old vehicle prompt's reach. The climb itself takes no hold or target ring.
+/// The prompt at a transport's passenger door and the hold that opens or closes it.
 fn door_prompt(usables: Option<Res<Usables>>, ctl: Res<VehicleControl>, player: Res<Player>, time: Res<Time>, mut board: ResMut<Board>, mut use_panel: ResMut<UsePanel>) {
     let reset = |b: &mut Board| { b.hold = 0.0; b.target = None; };
     if player.dead || player.loaded.is_none() || player.absent || ctl.session.is_some() || script::blocks_input(&player) || player.scope >= 0.5 {
@@ -978,17 +949,7 @@ fn door_prompt(usables: Option<Res<Usables>>, ctl: Res<VehicleControl>, player: 
             }
         }
     }
-    let Some((name, side, _, at)) = best else {
-        reset(&mut board);
-        for v in usables.choppers().filter(|v| v.arch != super::chopper::TRANSPORT) {
-            let place = v.place();
-            if v.reach(place, player.position, false).is_some() && v.usable() && !v.rolling() && !v.hanging() && v.exit_anywhere().is_some() {
-                boarding_hint(&mut use_panel, board.near && at_steps(place, feet));
-                break;
-            }
-        }
-        return;
-    };
+    let Some((name, side, _, at)) = best else { reset(&mut board); return };
     let want_open = DOORS.lock().ok().and_then(|d| d.iter().find(|s| s.name == name).map(|s| s.want[side])).unwrap_or(true);
     let text = if want_open { DOOR_PROMPT_SHUT } else { DOOR_PROMPT_OPEN };
     let ours = match &use_panel.prompt {
@@ -1118,25 +1079,16 @@ fn ring_hud(mut commands: Commands, mut game: ResMut<GameData>, mut images: ResM
 mod tests {
     use super::*;
 
-    /// The hint follows the steps on a turned craft and leaves a real use prompt or target alone.
+    /// The hold zone and ring follow the left ladder even on a turned chopper.
     #[test]
-    fn boarding_directions_follow_the_steps_without_claiming_use() {
+    fn the_hold_is_at_the_left_steps() {
         let place = Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2);
         let foot = place.transform_point3(STEP_START);
-        let mut panel = UsePanel::default();
-        boarding_hint(&mut panel, at_steps(place, foot + Vec3::Z * (STEP_RADIUS + 0.1)));
-        assert!(matches!(&panel.prompt, Some(Prompt::Special { glyph: false, text }) if text.contains("left")));
-        assert!(panel.target.is_none());
-        let first = panel.prompt.clone();
-        boarding_hint(&mut panel, true);
-        assert_eq!(panel.prompt, first);
-        panel.prompt = None;
-        panel.target = Some(foot);
-        boarding_hint(&mut panel, true);
-        assert!(panel.prompt.is_none());
-        panel.target = None;
-        boarding_hint(&mut panel, at_steps(place, foot));
-        assert!(matches!(&panel.prompt, Some(Prompt::Special { glyph: false, text }) if text.starts_with("Back away")));
+        assert!(at_steps(place, foot + Vec3::Z * 1.2));
+        assert!(!at_steps(place, foot + Vec3::Z * (STEP_RADIUS + 0.1)));
+        assert!(!at_steps(place, foot + Vec3::Y));
+        assert!(!at_steps(place, place.transform_point3(STEP_START * Vec3::new(-1.0, 1.0, 1.0))));
+        assert!(step_ring(place).distance(foot + Vec3::Y) < 1.0);
     }
 
     #[test]
@@ -1175,9 +1127,22 @@ mod tests {
         }
     }
 
+    /// Even the folded treads have room for their full 5 cm thickness.
+    #[test]
+    fn the_steps_stack_without_shrinking_or_overlapping() {
+        for extension in [mv::STACK, 0.5, 1.0] {
+            for k in 1..7 {
+                let above = ladder_part(Some(k - 1), extension);
+                let below = ladder_part(Some(k), extension);
+                assert_eq!(below.scale, Vec3::ONE);
+                assert!(above.translation.y - below.translation.y >= 0.05);
+            }
+        }
+    }
+
     #[test]
     fn our_meshes_are_closed_boxes() {
-        for m in [ladder_mesh(), chairs_mesh(), steps_mesh()] {
+        for m in [ladder_mesh(), chairs_mesh(), tread_mesh(), rails_mesh()] {
             let Some(VertexAttributeValues::Float32x3(_)) = m.attribute(Mesh::ATTRIBUTE_POSITION) else { panic!("positions") };
             let Some(VertexAttributeValues::Float32x3(n)) = m.attribute(Mesh::ATTRIBUTE_NORMAL) else { panic!("normals") };
             assert!(!n.is_empty());

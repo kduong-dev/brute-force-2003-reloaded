@@ -250,11 +250,6 @@ impl Usable {
             }
             let chopper = self.craft == vehicles::Craft::Chopper;
             let transport = chopper && v.arch == super::chopper::TRANSPORT;
-            // (#985: a chopper on its gear is boarded by walking at its steps, play_chopper_board.rs: no hold prompt; one hanging
-            // clear of the ground, #824, keeps it and goes in at once)
-            if chopper && !transport && !v.hanging() {
-                return None;
-            }
             // (#973: the transport's ladder, in its cabin at the ladder's foot: the prompt is offered there, and the transport
             // must be down; the doorways are open to walk through, so the climb needs no door open)
             let button = if transport {
@@ -270,9 +265,17 @@ impl Usable {
                     return None;
                 }
                 b
+            } else if chopper && !v.hanging() {
+                // The attack chopper's deployed steps take the normal E / X hold, even from a standstill.
+                let place = v.place();
+                if !super::chopper_board::at_steps(place, at + Vec3::Y * GROUND) {
+                    return None;
+                }
+                v.exit_anywhere()?;
+                super::chopper_board::step_ring(place)
             } else {
                 let b = v.reach(v.place(), at, held)?;
-                if !(chopper && v.hanging()) {
+                if !chopper {
                     v.exit_anywhere()?;
                 }
                 b
@@ -341,6 +344,8 @@ impl Usable {
     /// character at the door's height, where it is now (`Vehicle::approach`).
     fn ring_at(&self, at: Vec3) -> Vec3 {
         match &self.vehicle {
+            Some(v) if self.craft == vehicles::Craft::Chopper && v.arch != super::chopper::TRANSPORT && !v.hanging() =>
+                super::chopper_board::step_ring(v.place()),
             Some(v) => v.approach(v.place(), at).0,
             None => self.button,
         }
@@ -379,7 +384,7 @@ impl Usable {
                  used: false, hold: HOLD, special: None, turret: None, vehicle: Some(v), craft: vehicles::Craft::Hummer }
     }
 
-    /// The usable of a chopper (#562, play_chopper.rs): a hummer's (`of_vehicle`: the reach from its hull, any side, the console's hold), its
+    /// The usable of a chopper (#562, play_chopper.rs): the console's hold at the ladder (the hull when hanging), its
     /// prompt `chopper::PROMPT` ("Hold [X] to fly the chopper.") and its label `chopper::LABEL`, Reloaded's own English.
     pub(super) fn of_chopper(v: vehicles::Vehicle) -> Usable {
         Usable { label: super::chopper::LABEL.to_string(), craft: vehicles::Craft::Chopper, ..Usable::of_vehicle(v) }
