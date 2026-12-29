@@ -6131,6 +6131,10 @@ word "climb") over the whole move at the HUD's place (play_chopper_board.rs). **
 
 * **The attack chopper.** On foot, walking at the foot of its steps on the left side (`STEP_START`, within 1.6 m, the wing and gear keeping a body about 1.2 m
   from the foot, moving toward the way up them within 60 degrees: running past the side does not board) starts `chop_in` (3.10 s: up the steps onto the sill, down onto the turned seat and the swing to the controls).
+  Near a grounded attack chopper, the HUD says "Walk to the steps on the chopper's left to board." If the player is already
+  inside the steps' reach without starting the climb, it says "Back away, then walk toward the steps." The hint uses the vehicle's
+  usual reach and leaves other prompts and targets alone. Boarding is automatic, so there is no button icon or use ring.
+  The unit test `boarding_directions_follow_the_steps_without_claiming_use` checks both lines on a turned chopper and prompt priority.
   The steps' reach is entered from outside it (`Board::near`): a body let go at the foot stands in the reach facing the steps, and its first step as
   it turns to walk away goes along that facing, into them, so it boards again only once it has left the reach. The body is drawn all the way (its
   input is off while it moves) and is left out of the on-foot collision and floor loop for the whole move (`moving_who`, play.rs `units`): its place

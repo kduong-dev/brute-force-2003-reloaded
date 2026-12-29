@@ -491,10 +491,7 @@ fn finish_or_board(mut ctl: ResMut<VehicleControl>, usables: Option<Res<Usables>
     // boards again only once it has left the reach)
     let Some(usables) = usables else { return };
     let feet = player.position + Vec3::Y * GROUND;
-    let reach = |v: &Vehicle| {
-        let start = v.place().transform_point3(STEP_START);
-        Vec2::new(feet.x - start.x, feet.z - start.z).length() <= STEP_RADIUS && (feet.y - start.y).abs() <= 0.7
-    };
+    let reach = |v: &Vehicle| at_steps(v.place(), feet);
     let near = usables.choppers().filter(|v| v.arch != super::chopper::TRANSPORT).any(|v| reach(v));
     let armed = !std::mem::replace(&mut board.near, near);
     if !armed || ctl.session.is_some() || player.dead || player.absent || player.loaded.is_none() || script::blocks_input(&player)
@@ -946,7 +943,22 @@ fn part_motion(mut commands: Commands, time: Res<Time>, usables: Option<Res<Usab
     }
 }
 
-/// The prompt at a transport's passenger door and the hold that opens or closes it ("Hold [X] to close the door.").
+/// The same step trigger for boarding and its hint, including the climb's 0.7 m allowance for uneven ground.
+fn at_steps(place: Mat4, feet: Vec3) -> bool {
+    let start = place.transform_point3(STEP_START);
+    Vec2::new(feet.x - start.x, feet.z - start.z).length() <= STEP_RADIUS && (feet.y - start.y).abs() <= 0.7
+}
+
+/// Reloaded's directions for boarding without a button. Once inside the trigger a fresh approach is needed.
+fn boarding_hint(panel: &mut UsePanel, inside: bool) {
+    if panel.prompt.is_none() && panel.target.is_none() {
+        let text = if inside { "Back away, then walk toward the steps." } else { "Walk to the steps on the chopper's left to board." };
+        panel.prompt = Some(Prompt::Special { glyph: false, text: text.into() });
+    }
+}
+
+/// The prompt at a transport's passenger door and the hold that opens or closes it. With no door in reach, a grounded
+/// attack chopper offers directions in the old vehicle prompt's reach. The climb itself takes no hold or target ring.
 fn door_prompt(usables: Option<Res<Usables>>, ctl: Res<VehicleControl>, player: Res<Player>, time: Res<Time>, mut board: ResMut<Board>, mut use_panel: ResMut<UsePanel>) {
     let reset = |b: &mut Board| { b.hold = 0.0; b.target = None; };
     if player.dead || player.loaded.is_none() || player.absent || ctl.session.is_some() || script::blocks_input(&player) || player.scope >= 0.5 {
@@ -966,7 +978,17 @@ fn door_prompt(usables: Option<Res<Usables>>, ctl: Res<VehicleControl>, player: 
             }
         }
     }
-    let Some((name, side, _, at)) = best else { reset(&mut board); return };
+    let Some((name, side, _, at)) = best else {
+        reset(&mut board);
+        for v in usables.choppers().filter(|v| v.arch != super::chopper::TRANSPORT) {
+            let place = v.place();
+            if v.reach(place, player.position, false).is_some() && v.usable() && !v.rolling() && !v.hanging() && v.exit_anywhere().is_some() {
+                boarding_hint(&mut use_panel, board.near && at_steps(place, feet));
+                break;
+            }
+        }
+        return;
+    };
     let want_open = DOORS.lock().ok().and_then(|d| d.iter().find(|s| s.name == name).map(|s| s.want[side])).unwrap_or(true);
     let text = if want_open { DOOR_PROMPT_SHUT } else { DOOR_PROMPT_OPEN };
     let ours = match &use_panel.prompt {
@@ -1095,6 +1117,27 @@ fn ring_hud(mut commands: Commands, mut game: ResMut<GameData>, mut images: ResM
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The hint follows the steps on a turned craft and leaves a real use prompt or target alone.
+    #[test]
+    fn boarding_directions_follow_the_steps_without_claiming_use() {
+        let place = Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2);
+        let foot = place.transform_point3(STEP_START);
+        let mut panel = UsePanel::default();
+        boarding_hint(&mut panel, at_steps(place, foot + Vec3::Z * (STEP_RADIUS + 0.1)));
+        assert!(matches!(&panel.prompt, Some(Prompt::Special { glyph: false, text }) if text.contains("left")));
+        assert!(panel.target.is_none());
+        let first = panel.prompt.clone();
+        boarding_hint(&mut panel, true);
+        assert_eq!(panel.prompt, first);
+        panel.prompt = None;
+        panel.target = Some(foot);
+        boarding_hint(&mut panel, true);
+        assert!(panel.prompt.is_none());
+        panel.target = None;
+        boarding_hint(&mut panel, at_steps(place, foot));
+        assert!(matches!(&panel.prompt, Some(Prompt::Special { glyph: false, text }) if text.starts_with("Back away")));
+    }
 
     #[test]
     fn the_door_boxes_and_parts_are_the_designs() {
