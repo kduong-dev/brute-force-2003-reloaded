@@ -1,0 +1,257 @@
+//! Ship engine voices. Each family prepares its effects once, when its first station appears.
+use super::*;
+use sound_classes::{SoundClass, Voice};
+#[path = "play_ship_tones.rs"]
+mod tones;
+
+/// Register after flight so takeoff and touchdown see the newly applied Airborne marker.
+pub(super) fn plugin(app: &mut App) {
+    app.init_resource::<Banks>()
+        .add_systems(
+            ships::ShipsUpdate,
+            engines.after(fly).run_if(in_state(AppState::Playing).and(any_with_component::<Station>)),
+        )
+        .add_systems(OnExit(AppState::Playing), clear);
+}
+
+/// Release the samples between maps. Playback entities are children of their own ship.
+fn clear(mut banks: ResMut<Banks>) {
+    *banks = default()
+}
+
+/// Loaded handles shared by all ships of the family on this map.
+#[derive(Resource, Default)]
+struct Banks([Bank; 2]);
+
+/// Background worker and its result. A missing bank is attempted only once.
+#[derive(Default)]
+struct Bank {
+    started: bool,
+    reading: Option<Mutex<std::sync::mpsc::Receiver<Vec<AudioSource>>>>,
+    handles: Vec<Handle<AudioSource>>,
+}
+
+impl Bank {
+    /// Borrow e40's trigger_sound_dropship_engines for both Shrike types. The other two share #983's mix.
+    fn prepare(&mut self, shrike: bool, game: &Game, sources: &mut Assets<AudioSource>) {
+        if !self.started {
+            self.started = true;
+            let (tx, rx) = std::sync::mpsc::channel();
+            self.reading = Some(Mutex::new(rx));
+            let schemas = game.schemas.clone();
+            std::thread::spawn(move || {
+                let now = std::time::Instant::now();
+                let family = if shrike { "e40 Shrike" } else { "m09_c Atlas/Phoenix" };
+                let send = |waves: Vec<Vec<u8>>| {
+                    if std::env::var_os("BF_SOUND_LOG").is_some() {
+                        println!(
+                            "ship sound: {family} {} waves, {} bytes in {:?}",
+                            waves.len(),
+                            waves.iter().map(Vec::len).sum::<usize>(),
+                            now.elapsed()
+                        );
+                    }
+                    let _ = tx.send(
+                        waves
+                            .into_iter()
+                            .map(|w| AudioSource {
+                                bytes: Arc::from(w.into_boxed_slice()),
+                            })
+                            .collect(),
+                    );
+                };
+                let result = if shrike {
+                    let mut g = Game::empty(schemas);
+                    let id = vehicle_sound::ENGINE;
+                    g.load_sounds_from(&data_dir(), &["e40", "e34", "e16"], vehicle_sound::LANG, &[id]);
+                    g.sounds.wav(id).map(|w| send(vec![w]))
+                } else {
+                    tones::build(send)
+                };
+                if result.is_none() {
+                    warn!("ship sound: missing {family} recordings")
+                }
+            });
+        }
+        let Some(rx) = &mut self.reading else { return };
+        match rx.get_mut().unwrap().try_recv() {
+            Ok(waves) => self.handles.extend(waves.into_iter().map(|w| sources.add(w))),
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => self.reading = None,
+        }
+    }
+}
+
+/// One ship's running voices, indexed by the order of the recordings in tones::build.
+#[derive(Component, Default)]
+struct Motor {
+    voices: [Option<Entity>; 9],
+    airborne: bool,
+    inside: f32,
+    last: f32,
+    fade: f32,
+    transition: Option<usize>,
+}
+
+/// Reference crossfades from #983 fly3.py. Speed is a fraction of the craft's top speed.
+fn mix(craft: Craft, v: f32, inside: f32) -> [(f32, f32); 9] {
+    use std::f32::consts::FRAC_PI_2;
+    let pit = if craft == Craft::Phoenix { 1.25 } else { 1. };
+    let rate = pit * (0.93 + 0.12 * v);
+    let a = (v / 0.6).min(1.) * FRAC_PI_2;
+    let b = ((v - 0.65) / 0.4).clamp(0., 1.) * FRAC_PI_2;
+    let gain = (0.8 + 0.5 * v) * (1. - inside);
+    [
+        (pit, 1. - inside),
+        (pit, 1. - inside),
+        (rate, gain * a.cos().max(0.)),
+        (rate, gain * a.sin() * (0.8 * b).cos()),
+        (rate, gain * b.sin() * 0.9),
+        (rate, gain * (0.35 + 1.3 * v)),
+        (pit.powf(0.6) * (0.95 + 0.12 * v), gain * (0.75 + 0.45 * v)),
+        (rate, inside * 0.8),
+        (1., inside),
+    ]
+}
+
+/// Follow the ship in world space. The chase pilot hears the full mix, and a player back in a cabin hears the damped hover.
+#[allow(clippy::too_many_arguments)]
+fn engines(
+    mut commands: Commands,
+    mut banks: ResMut<Banks>,
+    game: Res<GameData>,
+    mut sources: ResMut<Assets<AudioSource>>,
+    time: Res<Time>,
+    player: Res<Player>,
+    pilot: Res<Pilot>,
+    mode: Res<State<editor::EditorMode>>,
+    mut stations: Query<(Entity, &Station, &Transform, Has<Airborne>, Option<&mut Motor>)>,
+    mut voices: Query<(&mut Voice, Option<&AudioSink>)>,
+) {
+    let Some(arena) = world::arena() else { return };
+    let dt = frame_dt(&time);
+    let quiet = script::in_cutscene() || *mode.get() == editor::EditorMode::Edit;
+    let log = std::env::var_os("BF_SOUND_LOG").is_some();
+    let mute = std::env::var_os("BF_MUTE").is_some();
+    for (root, s, at, up, motor) in &mut stations {
+        let shrike = s.craft.shrike();
+        let bank = &mut banks.0[shrike as usize];
+        bank.prepare(shrike, &game.0, &mut sources);
+        let Some(mut m) = motor else {
+            commands.entity(root).insert(Motor::default());
+            continue;
+        };
+        let ride = pilot.ride.as_ref().filter(|r| r.root == root && r.flying);
+        let d = if ride.is_some() {
+            0.
+        } else {
+            vehicles::listener().unwrap_or(player.position).distance(at.translation)
+        };
+        // The e40 library falloff and max distance, also used for the crew ships by choice.
+        let gain = triggers::sounds::distance_gain(d, 30., 125.);
+        let alive = !quiet && !s.lost(&arena) && gain > 0.;
+        // Placed Shrikes are already hovering. The crew ships start on lift-off and stop at touchdown.
+        let runs = alive && (up || shrike);
+        // ray_of only sees the static grid. After lift-off, test the live hull above and below the listener.
+        let inside = !shrike
+            && ride.is_none()
+            && up
+            && d < 62.
+            && [Vec3::Y, Vec3::NEG_Y]
+                .iter()
+                .all(|dir| arena.ray_object(player.position, *dir, 15.).is_some_and(|(_, hit)| hit == Some(s.object as usize)));
+        // Reloaded fades cabin changes over a quarter second and starts or stops engines over a third.
+        m.inside = (m.inside + if inside { dt * 4. } else { -dt * 4. }).clamp(0., 1.);
+        m.fade = (m.fade + if runs && (shrike || bank.handles.len() > 2) { dt * 3. } else { -dt * 3. }).clamp(0., 1.);
+        if m.airborne != up && !shrike {
+            m.airborne = up;
+            m.transition = alive.then_some(if up { 0 } else { 1 });
+            for id in &mut m.voices[..2] {
+                if let Some(e) = id.take() {
+                    commands.entity(e).try_despawn();
+                }
+            }
+        }
+        if !alive {
+            m.transition = None
+        }
+        let handles = &bank.handles;
+        if handles.is_empty() {
+            continue;
+        }
+        let v = ride.map_or(0., |r| (r.velocity.length() / s.craft.top_speed()).min(1.));
+        let layers = mix(s.craft, v, m.inside);
+        if log && (m.transition.is_some() || (runs && player.sim_time >= m.last)) {
+            println!(
+                "ship sound: {:?} up={up} transition={:?} speed={v:.2} pitch={:.3} gain={gain:.2} cabin={:.2}",
+                s.craft,
+                m.transition,
+                if shrike { 1. } else { layers[2].0 },
+                m.inside
+            );
+            m.last = player.sim_time + 0.5;
+        }
+        for (i, h) in handles.iter().enumerate() {
+            let once = !shrike && i < 2;
+            let (pitch, level) = if shrike { (1., 0.9) } else { layers[i] };
+            // Leave headroom beneath the long take-off and landing recordings.
+            let own = level
+                * gain
+                * if once {
+                    1.
+                } else if shrike {
+                    m.fade
+                } else {
+                    0.7 * m.fade
+                };
+            let stop = if once { !alive } else { m.fade <= 0. || (i >= 7 && m.inside == 0.) };
+            if let Some(e) = m.voices[i] {
+                if let Ok((mut voice, sink)) = voices.get_mut(e) {
+                    if stop {
+                        commands.entity(e).try_despawn();
+                        m.voices[i] = None;
+                    } else {
+                        voice.own = own;
+                        if let Some(sink) = sink {
+                            sink.set_speed(pitch)
+                        }
+                    }
+                    continue;
+                }
+                m.voices[i] = None;
+            }
+            if mute || stop || (once && m.transition != Some(i)) {
+                continue;
+            }
+            let mut settings = if once { PlaybackSettings::DESPAWN } else { PlaybackSettings::LOOP };
+            settings.speed = pitch;
+            m.voices[i] = Some(
+                commands
+                    .spawn((
+                        AudioPlayer::new(h.clone()),
+                        settings,
+                        Voice::new(SoundClass::Sfx, own),
+                        ChildOf(root),
+                        Name::new("ship engine"),
+                    ))
+                    .id(),
+            );
+        }
+        m.transition = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// #983's hover and cruise are distinct, with the same balance 25% higher on the Phoenix.
+    #[test]
+    fn flight_mix() {
+        let hover = mix(Craft::Atlas, 0., 0.);
+        let cruise = mix(Craft::Atlas, 0.6, 0.);
+        assert!(hover[2].1 > 0. && hover[3].1 == 0. && cruise[3].1 > 1. && cruise[2].1 < 0.001);
+        assert_eq!(mix(Craft::Phoenix, 0.6, 0.)[3].0, 1.25 * cruise[3].0);
+        let cabin = mix(Craft::Atlas, 0., 1.);
+        assert!(cabin[..7].iter().all(|v| v.1 == 0.) && cabin[8].1 > 0.);
+    }
+}

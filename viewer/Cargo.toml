@@ -46,6 +46,8 @@ tar = "0.4"
 # version Bevy 0.16.1 builds with (Cargo.lock), and no features of its own (default-features = false),
 # so Bevy's feature set is unchanged.
 wgpu = { version = "24", default-features = false }
+# Phase vocoder for the ship engines (#983).
+rustfft = { version = "6.4", default-features = false, features = ["avx", "sse"] }
 
 # BF_BACKGROUND (play_background.rs) shows its window through user32 and needs the HWND bevy's
 # RawHandleWrapper holds; the same version bevy and winit already use.

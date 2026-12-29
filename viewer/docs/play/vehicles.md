@@ -6227,3 +6227,39 @@ For the editor placement check, put one Atlas or Phoenix at [60, -1.05, 0] with 
 Load the saved map with `BF_TEST_MAP_FILE` and the matching walk above. With `BF_TEST_USE=2,0.6` and
 `BF_TEST_PILOT=3,1,0,0;4,0,1,0.45;5,0,0,0;6,-1,0,0;7.6,0,0,0` both climbed, turned and landed.
 `BF_TEST_VB=6,9.5` returned the pilot to the cockpit at the new position. Run for 175 frames at 15 fps.
+
+### Large aircraft sound
+
+The Atlas and Phoenix use the three m09_c effects from #983. The player's bank supplies
+`dropship_takeoff_1` and `dropship_land_1` for leaving the ground and touching down. The next
+transition cuts the previous one short. A stationary ship on its legs makes no steady engine sound.
+The Phoenix plays the engines at 1.25 times the Atlas pitch.
+
+`play_ship_tones.rs` follows the sixth recording in #983 (fly3.py). A 16,384-sample Hann window
+separates the engine peaks from the air. A phase vocoder advances eight times more slowly through
+the recording than through its phases, then comes back and crossfades the join over two seconds.
+There are separate hover, cruise, full-speed and whine layers. Air and cabin rumble use shuffled
+1.2?2.6 s excerpts with 450 ms joins. Releasing the controls in midair puts the listener inside
+a hovering ship, where a 300 Hz low-pass on the hover tone and `ship_ambience_rumble-01` take over.
+The live mix uses the pilot's speed for pitch and gain. Reloaded leaves out the reference's random
+pitch drift, stores loops at 22.05 kHz and uses a 0.7 gain on the steady exterior mix for headroom.
+
+The hovering Shrike Dropship and Ship-X share the e40 campaign dropship's attached engine loop
+(h_1f936150, also in e34 and e16). Only the Dropship has a confirmed attachment in e40.
+Both follow the ship at the library's 0.9 volume and 30?125 m falloff. Reloaded uses the same
+distances on the Atlas and Phoenix. The pilot hears full gain in the chase view. The Sound Effects
+slider covers all four. The campaign's own triggers are unchanged.
+
+`play_ship_sound.rs` starts a worker per family when its first station appears. Each family shares
+its samples until the end of play. The audio entities belong to their ship. `BF_SOUND_LOG=1` reports
+the sample count, preparation time, retained WAV bytes and which layers the flight would play under
+`BF_MUTE=1`. Transition 0 is takeoff and 1 is landing.
+
+Checked in bounded private flights at 15 fps. In one Atlas run the two transition recordings
+were ready after 47 ms and the seven loops after 2.83 s on the worker. Together the WAVs take
+16,791,780 bytes, shared with Phoenix. The e40 loop took 87 ms and 176,556 bytes. These counts
+exclude temporary processing buffers and playback overhead. The pilot's full-speed pitch reached
+1.05 on Atlas and 1.3125 on Phoenix. Exiting while airborne changed the cabin share from zero to
+one on both ships. Deep Relay and Temple Bay exercised the two Shrikes and distance attenuation.
+The pitch test stretches a 300 Hz tone and checks its loop join. The mix test checks the speed
+crossfade, Phoenix pitch and cabin selection. The private runs checked the log with output muted.

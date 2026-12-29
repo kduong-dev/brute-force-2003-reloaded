@@ -6,6 +6,9 @@ use super::ship_kit::Model;
 use bf_viewer::ship_rooms::jets::Flight;
 use std::sync::Mutex;
 
+#[path = "play_ship_sound.rs"]
+mod sound;
+
 /// The four pilot stations, distinct from scenery with the same meshes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Craft { Atlas, Phoenix, Dropship, ShipX }
@@ -34,6 +37,11 @@ impl Craft {
             Self::Dropship => "to fly the Shrike Dropship.",
             Self::ShipX => "to fly the Shrike Ship-X.",
         }
+    }
+
+    /// Full speed for both the pilot controls and the engine mix. The heavy ships use e40's 7 m/s (#974).
+    fn top_speed(self) -> f32 {
+        if matches!(self, Self::ShipX | Self::Phoenix) { 14.0 } else { 7.0 }
     }
 
     /// Chase distance from the hull lengths in #974, #982 and #983. Reloaded's choice of framing.
@@ -108,6 +116,7 @@ struct PadMark(Entity);
 
 /// The use prompt follows the other targets. Flight follows the editor's ship fitting.
 pub(super) fn plugin(app: &mut App) {
+    sound::plugin(app);
     app.init_resource::<Pilot>()
         .add_systems(OnExit(AppState::Playing), reset)
         .add_systems(Update, station.after(weapon_pickups::use_target).before(triggers::hints::prompt_set)
@@ -303,7 +312,7 @@ fn heading(at: &Transform) -> f32 {
 /// Climb and descent use the chopper's 8 m/s. The turn rates, response and 90 m ceiling are tuning choices.
 fn steer(at: &mut Transform, r: &mut Ride, craft: Craft, c: chopper::Controls, dt: f32, floor: f32) {
     let light = matches!(craft, Craft::ShipX | Craft::Phoenix);
-    let speed = if light { 14.0 } else { 7.0 };
+    let speed = craft.top_speed();
     let turn = if light { 0.65 } else { 0.4 };
     let yaw = heading(at) - c.turn * turn * dt;
     let forward = Quat::from_rotation_y(yaw) * Vec3::NEG_Z;
