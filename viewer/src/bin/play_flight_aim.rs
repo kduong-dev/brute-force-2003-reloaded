@@ -43,8 +43,8 @@ pub(super) struct Push {
 #[cfg(test)]
 impl Push {
     /// Full manual nose-down input for the ship attitude test.
-    pub(super) fn dive_test() -> Self {
-        Self { manual_pitch: true, delta: Vec2::Y * 0.1, ..default() }
+    pub(super) fn dive_test(lift: f32) -> Self {
+        Self { lift, manual_pitch: true, delta: Vec2::Y * 0.1, ..default() }
     }
 
     /// Exercise the pilot hook and the independent slide axis together.
@@ -165,11 +165,25 @@ impl Aim {
         ((self.pitch - 1.) / (DIVE_LIMIT - 1.)).clamp(0., 1.)
     }
 
+    /// Blend positive lift into thrust along the dive as manual pitch steepens.
+    /// Return extra forward and remaining vertical input in units of climb speed.
+    /// Reloaded tuning uses the same clearance fade as the visible nose for recovery.
+    pub(super) fn dive_power(&self, lift: f32, height: f32, span: f32) -> (f32, f32) {
+        let (down, ahead) = (self.deep_pitch(height, span) * std::f32::consts::FRAC_PI_2).sin_cos();
+        let power = lift.max(0.) * down;
+        (power * ahead.max(0.), lift - power * (1. + down))
+    }
+
+    /// Fraction of manual dive travel available above the recovery height.
+    fn deep_pitch(&self, height: f32, span: f32) -> f32 {
+        let t = (height / span - 1.).clamp(0., 1.);
+        self.dive() * t * t * (3. - 2. * t)
+    }
+
     /// Fade the extra travel near terrain so the nose clears the ground before touchdown.
     /// Clearance and response are Reloaded handling choices.
     pub(super) fn nose(&self, shallow: f32, height: f32, span: f32) -> f32 {
-        let t = (height / span - 1.).clamp(0., 1.);
-        let deep = self.dive() * t * t * (3. - 2. * t);
+        let deep = self.deep_pitch(height, span);
         self.pitch.min(1.) * shallow + deep * (std::f32::consts::FRAC_PI_2 - shallow)
     }
 
@@ -182,6 +196,20 @@ impl Aim {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A partial dive adds speed along the course. Recovery restores lift and S stays down.
+    #[test]
+    fn dive_power_follows_pitch_and_clearance() {
+        let mut a = Aim { pitch: 1., ..default() };
+        assert_eq!(a.dive_power(1., 60., 12.), (0., 1.));
+        a.pitch = (1. + DIVE_LIMIT) * 0.5;
+        let (forward, up) = a.dive_power(1., 60., 12.);
+        assert!(forward > 0.49 && up < 0.);
+        a.pitch = DIVE_LIMIT;
+        assert_eq!(a.dive_power(1., 60., 12.), (0., -1.));
+        assert_eq!(a.dive_power(-1., 60., 12.), (0., -1.));
+        assert_eq!(a.dive_power(1., 12., 12.), (0., 1.));
+    }
 
     /// Changing the pilot mouse direction leaves yaw, free look and the stick alone.
     #[test]

@@ -856,10 +856,11 @@ impl Flight {
         let want = heading * if push.forward >= 0.0 { push.forward * TOP_SPEED } else { push.forward * BACK_SPEED };
         // With rifle aim the tilted rotor supplies the horizontal pull. Turning banks right,
         // while the pedals give a stronger independent side pull even without yaw.
+        let (boost, lift) = self.aim.map_or((0., push.climb), |a| a.dive_power(push.climb, g.gear, 12.));
         let want = if let Some(aim) = self.aim {
             let right = heading.cross(Vec3::Y);
             let side = (aim.slide * 0.75 + aim.roll * 0.25).clamp(-1., 1.);
-            (want + right * side * BACK_SPEED).clamp_length_max(TOP_SPEED)
+            (want + right * side * BACK_SPEED).clamp_length_max(TOP_SPEED) + heading * (boost * CLIMB_SPEED)
         } else { want };
         let across = Vec3::new(self.velocity.x, 0.0, self.velocity.z);
         let rate = if want.length() > across.length() { ACCEL } else { BRAKE };
@@ -868,7 +869,7 @@ impl Flight {
         // up and down
         let mut want_vy = match c {
             None => -DESCENT_SPEED,
-            Some(c) if c.climb >= 0.0 => c.climb * CLIMB_SPEED,
+            Some(c) if c.climb >= 0.0 => lift * CLIMB_SPEED,
             Some(c) => c.climb * DESCENT_SPEED,
         };
         if let Some(a) = self.aim {
@@ -1595,6 +1596,21 @@ mod tests {
         let mut f = Flight::new(v, gear);
         f.phase = Phase::Flying;
         f
+    }
+
+    /// Full lift adds its climb speed to the manual dive once the nose points down.
+    #[test]
+    fn powered_chopper_dive() {
+        for fps in [15, 30, 60] {
+            let mut f = aloft_flight();
+            let dt = 1. / fps as f32;
+            for _ in 0..5 * fps {
+                let c = f.aim.get_or_insert_with(default).step(flight_aim::Push::dive_test(1.), dt, 0.);
+                f.steer(Some(c), &open(), dt);
+            }
+            assert!((f.velocity.y + 12. + CLIMB_SPEED).abs() < 0.01);
+            assert!(f.across() < 0.01);
+        }
     }
 
     /// The flight's numbers, as the log reads them: a full stick forward reaches the top speed (29 m/s, e16's path4) in about 4.1 s,

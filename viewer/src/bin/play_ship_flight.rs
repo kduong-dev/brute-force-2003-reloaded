@@ -395,14 +395,15 @@ fn vtol(at: &mut Transform, r: &mut Ride, craft: Craft, input: flight_aim::Push,
     let height = (at.translation.y - floor).max(0.);
     let clear = (height / 10.).clamp(0., 1.);
     let slide = r.aim.slide * (0.65 - 0.55 * wing);
-    let drive = thrust(r.throttle, c.forward, r.aim.dive(), r.velocity.y);
+    // Leave at least a half hull length to recover. Use the same sizes as the collision sweep.
+    let span = if light { 17. } else { 26. };
+    let (boost, lift) = r.aim.dive_power(c.climb, height, span);
+    let drive = thrust(r.throttle, c.forward, r.aim.dive(), r.velocity.y) + boost * 8. / top;
     let target = facing * Vec3::new(slide, 0., -drive).clamp_length_max(drive.max(1.)) * top;
     let across = Quat::from_rotation_y(delta * wing) * r.velocity.with_y(0.);
     let drift = across.lerp(target, 1. - (-(2.6 - 2.0 * wing) * dt).exp());
-    // Leave at least a half hull length to recover. Use the same sizes as the collision sweep.
-    let span = if light { 17. } else { 26. };
     let dive = r.aim.dive() * ((height - span) / span).clamp(0., 1.);
-    let vertical = c.climb * 8. - r.aim.sink() * clear * (0.6 - 0.4 * wing) - 10. * dive;
+    let vertical = lift * 8. - r.aim.sink() * clear * (0.6 - 0.4 * wing) - 10. * dive;
     let vy = r.velocity.y + (vertical - r.velocity.y).clamp(-12. * dt, 12. * dt);
     if !craft.shrike() && height <= 0.01 && vy <= 0. {
         r.velocity = Vec3::ZERO;
@@ -601,10 +602,18 @@ mod tests {
                 space: false, velocity: Vec3::ZERO, home_y: 0., throttle: 0., aim: default(), level: None };
             let mut at = Transform::from_xyz(0., 90., 0.).with_rotation(Quat::from_rotation_y(1.2));
             for _ in 0..90 {
-                vtol(&mut at, &mut r, craft, flight_aim::Push::dive_test(), 1. / 30., 0.);
+                vtol(&mut at, &mut r, craft, flight_aim::Push::dive_test(0.), 1. / 30., 0.);
                 assert!((course(&at, &r) - 1.2).abs() < 0.001);
             }
             assert!((at.rotation * Vec3::NEG_Z).y < -0.9999 && r.velocity.y < -9.);
+            // Restore clearance and hold W at full throttle through the same dive.
+            at.translation.y = 90.;
+            r.throttle = 1.;
+            for _ in 0..30 {
+                vtol(&mut at, &mut r, craft, flight_aim::Push::dive_test(1.), 1. / 30., 0.);
+            }
+            assert!(r.velocity.y < -19. && r.velocity.with_y(0.).length() < 0.01);
+            r.throttle = 0.;
             for _ in 0..360 {
                 vtol(&mut at, &mut r, craft, flight_aim::Push::test(-1., 0., 0.), 1. / 30., 0.);
             }

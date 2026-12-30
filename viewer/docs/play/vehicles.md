@@ -4844,7 +4844,7 @@ changes with the layout. Hummers keep their own steering and camera.
 |---|---|---|
 | Mouse forward / back | Right stick down / up | Lower the nose to accelerate, raise it to brake and reverse. AIMING inversion swaps these. |
 | Mouse left / right | Right stick left / right | Yaw and bank together. |
-| W / S | Right / left trigger | Lift and descend. Add lift to compensate for pitch and bank. |
+| W / S | Right / left trigger | Lift and descend. In a steep manual dive, W or the right trigger adds speed. |
 | A / D | Left stick left / right | Slide in hover. At cruise a ship banks into the turn. |
 | Hold V | Hold the right stick button | Look independently. Release to return to the chase view. |
 
@@ -4887,6 +4887,18 @@ time to dissipate. The full dive needs 24 m of gear clearance for a helicopter, 
 flight floor for Phoenix and Ship-X, and 52 m for Atlas and the Dropship. Below these heights
 the extra pitch eases out to protect the nose. The command is still held, so level before
 climbing again. A ship uses its stored heading when the nose points vertically down.
+
+**Powered dives.** Hold W or the right trigger as you pitch past the assisted limit. Lift
+gradually becomes forward thrust, then downward thrust as the nose approaches vertical.
+Release W to coast through the dive. Pull back to level out and regain lift. Ground clearance
+also fades the extra thrust back into lift. Allow room to brake because acceleration is limited.
+S and the left trigger still command descent. The ship throttle setting stays where you left it.
+
+Reloaded uses the existing 8 m/s climb speed for the extra thrust at vertical pitch. The blend
+is a handling choice for #1006. Tests cover partial pitch, clearance, helicopter dives at 15,
+30 and 60 fps, and all four large ships at full throttle. In private 15 fps runs with assist
+off, holding W at vertical pitch increased descent from 12 to 20 m/s on the attack chopper
+(sdm_e10) and from 11.32 to 19.32 m/s on Atlas (flat, 0% throttle).
 
 **Turning.** Rifle aim uses 60% of the original yaw rates with either assist setting. This gives
 about 38 degrees per second at full turn on a helicopter, 30 on Phoenix and Ship-X in hover,
