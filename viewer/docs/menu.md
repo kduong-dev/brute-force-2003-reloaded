@@ -69,20 +69,25 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   SELECT MISSION, PLATOON RULES, SELECT SQUAD and JOIN PLATOON. Join Session shows a pending
   session list, then host-controlled rules and a squad preference for a minimum-size match.
   No session is advertised or joined and no match starts. The last page states what's pending.
-  * SELECT MISSION uses the versus carousel. Temple Bay, Broken Spire, Ember Isles, Long Array
-    and Shrike Landing are the five #900 designs with both bases and five points. They are
-    previews, independent of which maps are installed.
+  * SELECT MISSION uses the versus carousel for all eleven #1028 gallery maps. Temple Bay,
+    Broken Spire, Ember Isles, Long Array and Shrike Landing come first, followed by Hollow
+    Vein, Cold Drift, Canopy, Heartwood, Deep Relay and Blackout. Every map can advance through
+    the rules and squad pages. As requested for the preview, setup does not require an installed
+    map or a Conquest guide. Join still leaves the map to the host.
   * Local cover drafts (#1028). An optional `platoon-covers.path` beside the executable holds
-    one absolute directory path in plain text. At menu installation, each of those five maps
-    looks up its upright `<name>-128.png` in that directory. The images stay on the local machine.
-    A missing or unreadable image falls back to a diagram of the rounded east/south positions.
+    one absolute directory path in plain text. At menu installation, each map looks up its
+    upright `<name>-128.png` in that directory. The images stay on the local machine.
+    A missing image falls back to an objective diagram for the first five maps and a name
+    card for the other six. No objective positions are assumed for maps without guides.
     The optional `texts.json` supplies each map's planet, recommended player range and description
     by name. The draft recommendations include bots and may exceed the current rules preview's
     maximum of 32 characters. A missing record falls back to the generic Conquest briefing.
     Restart after changing the gallery. This preview does not generate covers from saved maps.
-    A private mp1 return to the menu with `BF_TEST_BACK=30` and five Right presses checked
-    each upright cover, briefing, selection border and wrap back to Temple Bay. A unit test
-    checks name lookup, incomplete metadata and a truncated picture.
+    The gallery test walks the eleven entries, accepts each through the squad selection and
+    checks wrap back to Temple Bay. Other tests cover name lookup, incomplete metadata and
+    a truncated picture. A private mp1 return with `BF_TEST_BACK=30` checked the six new
+    covers and briefings, wrap from Blackout to Temple Bay and back, then Blackout through
+    PLATOON RULES and SELECT SQUAD to the pending JOIN PLATOON page.
   * The deathmatch rules record supplies Mode (Conquest), Squads (two to four per team) and
     Bots (fill on or off). SELECT SQUAD uses the game's two spinners for the team and slot,
     then the squad roster, with the same artwork, four names and unlock checks as versus.

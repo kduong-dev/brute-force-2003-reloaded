@@ -7,10 +7,10 @@ use super::{
 use bevy::prelude::*;
 
 /// Conquest guide landmarks in metres, east and south from the map centre.
-/// Only the five draft layouts with both bases and A through E have a preview.
+/// Landmarks are only for the fallback diagram. All gallery entries support menu setup.
 struct Layout {
     name: &'static str,
-    landmarks: [(f32, f32); 7],
+    landmarks: Option<[(f32, f32); 7]>,
 }
 
 /// Display positions rounded to the nearest metre from the five #900 Conquest guides.
@@ -18,7 +18,7 @@ struct Layout {
 const MAPS: &[Layout] = &[
     Layout {
         name: "Temple Bay",
-        landmarks: [
+        landmarks: Some([
             (-172., -24.),
             (172., -24.),
             (-134., -140.),
@@ -26,11 +26,11 @@ const MAPS: &[Layout] = &[
             (0., 2.),
             (134., -140.),
             (0., 134.),
-        ],
+        ]),
     },
     Layout {
         name: "Broken Spire",
-        landmarks: [
+        landmarks: Some([
             (0., -176.),
             (0., 176.),
             (-70., -112.),
@@ -38,11 +38,11 @@ const MAPS: &[Layout] = &[
             (0., 0.),
             (-179., 30.),
             (70., 112.),
-        ],
+        ]),
     },
     Layout {
         name: "Ember Isles",
-        landmarks: [
+        landmarks: Some([
             (-161., 2.),
             (161., 2.),
             (-90., -84.),
@@ -50,11 +50,11 @@ const MAPS: &[Layout] = &[
             (0., 4.),
             (0., 125.),
             (86., 88.),
-        ],
+        ]),
     },
     Layout {
         name: "Long Array",
-        landmarks: [
+        landmarks: Some([
             (0., -156.),
             (0., 156.),
             (-122., 2.),
@@ -62,11 +62,11 @@ const MAPS: &[Layout] = &[
             (0., 0.),
             (-75., 88.),
             (122., -2.),
-        ],
+        ]),
     },
     Layout {
         name: "Shrike Landing",
-        landmarks: [
+        landmarks: Some([
             (0., -186.),
             (0., 168.),
             (150., -23.),
@@ -74,7 +74,32 @@ const MAPS: &[Layout] = &[
             (-14., -14.),
             (-9., -49.),
             (97., 36.),
-        ],
+        ]),
+    },
+    // Remaining #1028 texts.json entries, in their gallery order.
+    Layout {
+        name: "Hollow Vein",
+        landmarks: None,
+    },
+    Layout {
+        name: "Cold Drift",
+        landmarks: None,
+    },
+    Layout {
+        name: "Canopy",
+        landmarks: None,
+    },
+    Layout {
+        name: "Heartwood",
+        landmarks: None,
+    },
+    Layout {
+        name: "Deep Relay",
+        landmarks: None,
+    },
+    Layout {
+        name: "Blackout",
+        landmarks: None,
     },
 ];
 
@@ -398,9 +423,13 @@ fn diagram(c: &mut Commands, screen: Entity, a: &Assets2, x: f32, map: &Layout, 
         rect(x + t, y, 0.65, 128., grid);
         rect(x, y + t, 128., 0.65, grid);
     }
+    if map.landmarks.is_none() {
+        line(c, screen, a, x + 8., y + 56., 112., 11., ABOUT, map.name);
+    }
     for (i, ((east, south), name)) in map
         .landmarks
         .iter()
+        .flatten()
         .zip(["1", "2", "A", "B", "C", "D", "E"])
         .enumerate()
     {
@@ -524,7 +553,7 @@ fn mission(c: &mut Commands, screen: Entity, a: &Assets2, s: &Setup) {
     }
     let fallback = [
         "Platoon    8 vs 8  -  16 vs 16".into(),
-        "Conquest    Bases 1 and 2    Capture points A - E".into(),
+        "Conquest".into(),
         "Hold most of the points to drain the other team's tickets.".into(),
     ];
     let [players, planet, description] = a
@@ -991,6 +1020,39 @@ mod tests {
             }
             assert_eq!(s.step(Pending, &a, 5, true), Ok(Screen::Multiplayer));
         }
+    }
+
+    /// All eleven drafts support the full setup preview, independently of diagram availability.
+    #[test]
+    fn gallery_wraps_and_accepts_every_map() {
+        let mut s = Setup::default();
+        let accept = Asked {
+            select: true,
+            ..default()
+        };
+        let right = Asked {
+            right: true,
+            ..default()
+        };
+        let mut seen = std::collections::HashSet::new();
+        for _ in 0..11 {
+            let map = &MAPS[s.map];
+            assert!(seen.insert(map.name));
+            for session in 0..3 {
+                s.session = session;
+                for (from, to) in [
+                    (Page::Map, Page::Rules),
+                    (Page::Rules, Page::Squad),
+                    (Page::Squad, Page::Pending),
+                ] {
+                    assert_eq!(s.step(from, &accept, 5, true), Ok(Screen::Platoon(to)));
+                }
+                assert_eq!(MAPS[s.map].name, map.name);
+            }
+            s.session = 0;
+            s.step(Page::Map, &right, 5, true).unwrap();
+        }
+        assert_eq!(s.map, 0);
     }
 
     /// Join cannot change the host's rules or overwrite a local slot.
