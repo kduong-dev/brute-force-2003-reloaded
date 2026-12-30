@@ -7,8 +7,8 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   there; without them the title shows START alone (#790, below).
 * **Main menu.** CAMPAIGN, MULTIPLAYER, EDITOR, OPTIONS, CREDITS, opening on CAMPAIGN (take01 at
   2 s), with the selected word white over a faint, larger echo, and its description beside the
-  logo. CAMPAIGN leads to the campaign path, MULTIPLAYER to a submenu of DEATHMATCH and SQUAD
-  DEATHMATCH (below), EDITOR to the map editor's own menu (#309, below), OPTIONS to the settings
+  logo. CAMPAIGN leads to the campaign path, MULTIPLAYER to DEATHMATCH, SQUAD
+  DEATHMATCH and PLATOON (below), EDITOR to the map editor's own menu (#309, below), OPTIONS to the settings
   (#507, below), CREDITS to the credits. **This is not the game's list.** The game's main menu is CAMPAIGN,
   DEATHMATCH, SQUAD DEATHMATCH, OPTIONS, CREDITS (game-options `h_f228042f`, take01), with
   DEATHMATCH and SQUAD DEATHMATCH leading to its mode panels. The demo departs from it twice, both
@@ -64,16 +64,36 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   at 140, off the game's first top). CREDITS' box ends at 380, 100 above the screen's bottom edge;
   #193 had pushed it to 440-480, where its echo (1.7 times the word, centred on it) was clipped
   by the edge.
+* **PLATOON setup preview** (#908, #1020, `play_platoon_menu.rs`). MULTIPLAYER's third
+  button opens PLATOON TYPE on the squad deathmatch panel. Local Play and Host Session follow
+  SELECT MISSION, PLATOON RULES, SELECT SQUAD and JOIN PLATOON. Join Session shows a pending
+  session list, then host-controlled rules and a squad preference for a minimum-size match.
+  No session is advertised or joined and no match starts. The last page states what's pending.
+  * SELECT MISSION uses the versus carousel. Its schematic thumbnails use rounded east/south
+    positions from the five #900 guides with two bases and five capture points. Temple Bay,
+    Broken Spire, Ember Isles, Long Array and Shrike Landing are design previews, independent
+    of which maps are installed.
+  * The deathmatch rules record supplies Mode (Conquest), Squads (two to four per team) and
+    Bots (fill on or off). SELECT SQUAD uses the game's two spinners for the team and slot,
+    then the squad roster, with the same artwork, four names and unlock checks as versus.
+    Up/down chooses a row. Left/right changes a value. A or Enter accepts the page, B or
+    Escape goes back. The wheel changes maps or rows. The arrows and legends accept clicks.
+  * `BF_MENU_SCREEN=multiplayer BF_MENU_PICK=2` selects the entry. Unit tests cover all three
+    paths, locked and missing rosters, map and roster arrows, smaller teams and host authority.
+    A private run from mp1 with `BF_TEST_BACK=30` and `BF_MENU_PRESS` stepped through the five
+    maps, selected three squads per team and bots off, changed the slot and lineup and reached
+    each pending screen. The same capture checked the local and network bands, arrow positions,
+    mission thumbnails, squad picture and member names.
 * **MULTIPLAYER** (#310, `play_menu.rs` `MULTIPLAYER`, `play_multiplayer_menu.rs`): the demo's
   own entry, not the game's (see "Main menu"). Its word and its description line ("Play a
-  deathmatch in an arena, or lead your squad in a squad deathmatch.") are the demo's text
+  deathmatch in an arena, lead a squad, or set up a Platoon battle.") are the demo's text
   (`Say::Demo`), drawn in the game's font, colours, outline, layout and animations as the others
   are, with their sounds (the game's own string "Multiplayer", `h_eb279513`, sits among its
   debug-config labels: Debug Camera, Look Pitch). It opens a submenu drawn as the game's own
   sub-menus are, made from **CAMPAIGN TYPE's items** (game-options `h_f9728897`, the menu the
   game's CAMPAIGN entry opens; the same helpers draw both, `play_campaign_menus.rs`):
   * the panel (`h_ff6b96da`), the typed title (484 × 38 at (90, 50), style `h_189b1ae9`), the
-    group's first two buttons (200 × 20 at (80, 152) and (80, 180), style `h_ea5acf71`:
+    group's first three buttons (the first two 200 × 20 at (80, 152) and (80, 180), style `h_ea5acf71`:
     `color-normal`, the selected one in `color-selected` with its echo), each button's
     description in the box at (314, 118), 216 × 254 (style `h_15405823`, shown with its button:
     its buddy-control), and the A SELECT and B BACK legends. Places, styles and animations are
@@ -1913,7 +1933,7 @@ stepping its own value by one (the map carousel scrolling), sends `h_ebf26601` (
 | Loading screen | game-options' LOADING menu (`h_f6551df5`): a 256 × 256 ring at (192, 112) on black, four mirrored quarters of `h_06477be9` or `h_1ec0f086` (the ring with its big blocks on the diagonals / on the axes), shown in turn every 0.1 s (a capture), "LOADING" (`h_0f28682d`) in the heading font, no movie or music. Shown while the map loads, and (#311) on past it as the cover until the level's render pipelines have compiled |
 | Layout | game-options' item positions: words right-aligned in boxes ending at x 279 (main menu tops 100, 160, 220 (80 tall), then 320, 380 in the game; the demo's five one-line entries at 100, 160, 220, 280, 340: see Layout above); logo at its own 512 × 256 (title (194, 106), main (194, 18)); description box (312, 240) |
 | OPTIONS | OPTIONS (`h_fdbbd519`: panel, typed title, A / B legends, its buttons' style `h_ea5acf71` for the tabs) and PROFILE OPTIONS (`h_edfe1721`: the rows' grid and styles `h_f0430e46` / `h_f6c52bd1`, the description line `h_ff94ee41`, the X legend `h_e60f5016`); the slider's and the spinner's look from the code (FUN_00109bd0, 0x10c410: above); the rows' words from the string table (`h_f8ae19b4` Sound FX Volume:, `h_18af5380`, `h_1c102f8f` Music Volume:, `h_1dab957f`, `h_046fc94b` AIMING:, `h_19b09350`, `h_fb3623f4`; Master's and Speech's are the demo's) |
-| MULTIPLAYER submenu | CAMPAIGN TYPE's items (game-options `h_f9728897`: panel `h_ff6b96da`, typed title, the first two buttons and their descriptions, A / B legends; not its two heading bands), their places, styles, animations and sounds; the demo's own words for the title and the main menu's entry (`Say::Demo`), the game's for DEATHMATCH (`h_f4475e09`), SQUAD DEATHMATCH (`h_0e51acdd`) and their descriptions (`h_163f7c9d`, `h_1e9ff6eb`) |
+| MULTIPLAYER submenu | CAMPAIGN TYPE's items (game-options `h_f9728897`: panel `h_ff6b96da`, typed title, the first three buttons and their descriptions, A / B legends; not its two heading bands), their places, styles, animations and sounds; the demo's own words for the title and the main menu's entry (`Say::Demo`), the game's for DEATHMATCH (`h_f4475e09`), SQUAD DEATHMATCH (`h_0e51acdd`) and their descriptions (`h_163f7c9d`, `h_1e9ff6eb`) |
 | Map editor's menu (#309) | the demo's own screens out of the game's menus: CAMPAIGN TYPE's items for the menu (as the MULTIPLAYER submenu's, its first four buttons, the fourth moved up to (80, 236)); SELECT CAMPAIGN (`h_e61ae053`: panel, typed title, listbox of six rows with its arrows `h_158f87c1`, A / B legends, the Delete Campaign legend `h_1b0d073a` saying Delete) for CREATE LEVEL, LOAD LEVEL and IMPORT LEVEL, with PROFILE OPTIONS' row styles (`h_f0430e46` / `h_f6c52bd1`) for CREATE LEVEL's rows; ENTER NAME (`h_e37b5c35`: its keyboard, description line `h_e26302bd`'s place and style `h_15405823`) for the rename; the message box `h_0ec41ef2` with the string table's "Attention" (`h_0cc05846`), "Yes" (`h_eea3719b`) and "No" (`h_09629998`) for the delete question; the Y button's icon the string table's "D" (`h_1e53a4e5`); a refusal in style `h_f5821895`'s red (232 47 47). The words, the lines and the Rename legend's place (480, 410) are the demo's |
 | Animations | translation-anim: items slide in from y 240 (0.25 s); color-anim `h_17494bb2`: fade in (0.5 s), its colour run from 0 0 0 0 up to the item's, red, green, blue and alpha together (so a text darkens as well as clears: #507's D7, `fade_level`); select-anim: the selected word's echo grows (from the word's middle) to 1.7× and fades from alpha 150 in 50 185 250 (0.5 s), then pulsing every 0.3 s while the word stays selected or hovered; the logo slides up from the title's place into the main menu; panel titles type out (0.125 s a letter, the first at +0.125 s, each letter clicking: #507); their sounds `h_e8ace091` / `h_e1abd007` (splash_screen) |
 | Logo, title bar | splash_screen textures h_f1e0ac39, h_190a4ea7 |

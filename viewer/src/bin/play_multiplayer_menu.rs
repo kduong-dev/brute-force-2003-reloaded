@@ -28,6 +28,7 @@
 //!    in Reloaded's words for the Xbox ones, as the panels' (`reloaded_words`, the product owner's
 //!    call on #785 after D2): "on one PC" for "on one Xbox console", "over a network" for "over
 //!    System Link";
+//!  * PLATOON takes the third button for the setup preview (#908, play_platoon_menu.rs).
 //!  * no RESUME LAST, no System Link group: those are the mode panels' (below);
 //!  * no heading band: CAMPAIGN TYPE's SINGLE XBOX CONSOLE band (h_1cc9f852, at (70, 118) in
 //!    style h_e8b4c2d6) is dropped along with its SYSTEM LINK one: the product owner's choice
@@ -177,7 +178,7 @@
 //! McTavish, Militia and the rest, by their select pictures, and the V-Squad's Confed Marine),
 //! Reloaded's own characters open.
 //!
-//! Test hooks: play_menu.rs's BF_MENU_SCREEN=multiplayer with BF_MENU_PICK=<0|1> shows the submenu
+//! Test hooks: play_menu.rs's BF_MENU_SCREEN=multiplayer with BF_MENU_PICK=<0|1|2> shows the submenu
 //! on that entry, `dm_type` and `sdm_type` the mode's panel on its button BF_MENU_PICK (0 the local
 //! match, 1 HOST SESSION, 2 JOIN SESSION), and `setup`, `bots`, `teams` and `members` those screens
 //! (`bots`: the BOTS page with BF_MENU_PICK bots, 7 by default, #809; `members`: the join page on Select
@@ -231,7 +232,7 @@ const S_SQUAD_DEATHMATCH_ABOUT: u32 = 0x1E9F_F6EB;
 /// theirs).
 const STYLE_HEADING: u32 = 0xE8B4_C2D6;
 /// The style of CAMPAIGN TYPE's five descriptions (h_15405823), the static texts shown with a button.
-const STYLE_ABOUT: u32 = 0x1540_5823;
+pub(super) const STYLE_ABOUT: u32 = 0x1540_5823;
 
 /// DEATHMATCH TYPE (game-options h_1854a812): the panel the game's main menu DEATHMATCH opens.
 const M_DM_TYPE: u32 = 0x1854_A812;
@@ -255,8 +256,8 @@ pub struct Mode {
     word: u32,
     about: u32,
     pub kind: u32,
-    panel: u32,
-    rules: u32,
+    pub(super) panel: u32,
+    pub(super) rules: u32,
 }
 
 /// The submenu's entries, in order (the menu's `multi`): DEATHMATCH, SQUAD DEATHMATCH.
@@ -292,8 +293,14 @@ pub(super) fn main_entry() -> usize {
     MAIN.iter().position(|m| m.0 == MULTIPLAYER).unwrap_or(0)
 }
 
+/// Reloaded's extra menu words share the normal button and buddy drawing path.
+pub fn add_words(strings: &mut HashMap<u32, String>) {
+    strings.insert(h("reloaded_platoon"), "PLATOON".into());
+    strings.insert(h("reloaded_platoon_about"), "Set up a large battle between two teams of squads. Choose a Conquest map and your squad. Setup preview only.".into());
+}
+
 /// The submenu's menu, made of CAMPAIGN TYPE's (`base`): its items but for the buttons past the
-/// first `MODES.len()` and their descriptions, and the group headings (STYLE_HEADING); the kept
+/// first `MODES.len() + 1` and their descriptions, and the group headings (STYLE_HEADING); the kept
 /// buttons say the modes' words and their descriptions the modes' texts. Everything else of an
 /// item (place, size, style, animations, buddies) is CAMPAIGN TYPE's.
 fn derive(base: &GameMenu) -> GameMenu {
@@ -302,21 +309,21 @@ fn derive(base: &GameMenu) -> GameMenu {
         _ => None,
     }).collect();
     // (a button's description is its first buddy)
-    let kept: Vec<u32> = buddies.iter().take(MODES.len()).filter_map(|b| b.first().copied()).collect();
-    let dropped: Vec<u32> = buddies.iter().skip(MODES.len()).flat_map(|b| b.iter().copied()).collect();
+    let kept: Vec<u32> = buddies.iter().take(MODES.len() + 1).filter_map(|b| b.first().copied()).collect();
+    let dropped: Vec<u32> = buddies.iter().skip(MODES.len() + 1).flat_map(|b| b.iter().copied()).collect();
     let mut button = 0;
     let mut items = vec![];
     for item in &base.items {
         let mut item = item.clone();
         match &mut item.kind {
             ItemKind::Button { text, .. } => {
-                let Some(mode) = MODES.get(button) else { continue };
+                if button > MODES.len() { continue }
+                *text = MODES.get(button).map_or_else(|| h("reloaded_platoon"), |mode| mode.word);
                 button += 1;
-                *text = mode.word;
             }
             ItemKind::Text(id) => {
                 if let Some(k) = kept.iter().position(|&n| n == item.name) {
-                    *id = MODES[k].about;
+                    *id = MODES.get(k).map_or_else(|| h("reloaded_platoon_about"), |mode| mode.about);
                 } else if dropped.contains(&item.name) || item.style == STYLE_HEADING {
                     continue;
                 }
@@ -368,7 +375,7 @@ pub fn build(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, string
 }
 
 /// A menu's button legends (A Select, B Back), as the campaign path draws them.
-fn legends(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, menu: &GameMenu) {
+pub(super) fn legends(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, menu: &GameMenu) {
     legends_worded(commands, screen, cm, strings, menu, None);
 }
 
@@ -393,10 +400,15 @@ fn legends_worded(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, s
 /// sound (its title's letters click as they type: campaign::animate), B goes back to the main menu
 /// on MULTIPLAYER (no sound: the main menu plays its opening ones).
 pub fn input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx) {
-    let mut pick = menu.multi.min(MODES.len() - 1);
-    if campaign::step_pick(commands, sfx, &mut pick, MODES.len(), asked) {
+    let mut pick = menu.multi.min(MODES.len());
+    if campaign::step_pick(commands, sfx, &mut pick, MODES.len() + 1, asked) {
         menu.multi = pick;
     } else if asked.select {
+        if pick == MODES.len() {
+            menu.screen = Screen::Platoon(super::platoon::Page::Session);
+            play(commands, sfx, SND_SELECT);
+            return;
+        }
         menu.kind = MODES[pick].kind;
         menu.match_type = PANEL_LOCAL;
         menu.screen = Screen::MatchType;
@@ -551,7 +563,7 @@ const SPINNER: u32 = 0xFBE6_D17C;
 /// (FUN_000ee640, FUN_000ef3a0), and the pages' controller doesn't disable it (its item init 0xf49c0
 /// has no case for it): drawn so here, not in the disabled grey `endmenu::text_item` gives a static
 /// text by default.
-const I_RULE_LINE: u32 = 0xFDFB_E3CD;
+pub(super) const I_RULE_LINE: u32 = 0xFDFB_E3CD;
 /// SCORE LIMIT's button (h_1545bf52, at (70, 160) on both pages).
 const I_SCORE_BUTTON: u32 = 0x1545_BF52;
 /// TIME LIMIT's button, spinner and description (h_0b0417b5 at (70, 200), h_f62780e7 at (320, 200),
@@ -592,7 +604,7 @@ const S_OWN_BOTS_HELP: u32 = h(OWN_BOTS_HELP);
 const I_BOTS_BUTTON: u32 = h("reloaded bot squads button");
 const I_BOTS_SPINNER: u32 = h("reloaded bot squads spinner");
 const I_BOTS_ABOUT: u32 = h("reloaded bot squads description");
-const I_BOTS_HELP: u32 = h("reloaded bots help line");
+pub(super) const I_BOTS_HELP: u32 = h("reloaded bots help line");
 /// The help line's top below its row's description's (74, 288): the description's two lines of 20 units
 /// (`fonts::BODY12`'s height; it wraps to two in its 456) and 6 more. The help line wraps to two lines
 /// as well, and at 6 more its second line ends clear of the panel's bottom edge (at y 376, measured on a
@@ -772,7 +784,7 @@ fn setup_word(strings: &HashMap<u32, String>, id: u32) -> String {
 /// other part (size, style, animations) is TIME LIMIT's. Each copy follows its original, so the
 /// button is the page's third. Under the description the help line (#874), a copy of it two lines high and
 /// `BOTS_HELP_DROP` lower, its buddy too, so it shows with the row.
-fn with_bots(base: &GameMenu) -> GameMenu {
+pub(super) fn with_bots(base: &GameMenu) -> GameMenu {
     let y = |name: u32| base.items.iter().find(|i| i.name == name).map(|i| i.at.y);
     let pitch = match (y(I_SCORE_BUTTON), y(I_TIME_BUTTON)) {
         (Some(a), Some(b)) if b > a => b - a,
@@ -814,7 +826,7 @@ fn with_bots(base: &GameMenu) -> GameMenu {
 
 /// The rules page's rows' spinners, in its buttons' order: each button's buddy that is a spinner
 /// (its first buddy in the data; None where a button has none).
-fn spinners(menu: &GameMenu) -> Vec<Option<&MenuItem>> {
+pub(super) fn spinners(menu: &GameMenu) -> Vec<Option<&MenuItem>> {
     menu.items.iter().filter_map(|b| match &b.kind {
         ItemKind::Button { buddies, .. } => Some(buddies),
         _ => None,
@@ -1290,21 +1302,21 @@ pub fn build_bots(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, s
 /// (h_0f75ee82 and h_e87d25e0, texture h_eb0422cc, 64 x 64) and the A Select / B Back legends. The
 /// front-end controller fills the spinners with the game's squads (FUN_000f1e60, from the item init
 /// 0xf49c0: every game-options `<squad>`'s name, the team's squad selected).
-const M_SELECT_SQUAD: u32 = 0xE13A_3DF2;
+pub(super) const M_SELECT_SQUAD: u32 = 0xE13A_3DF2;
 /// SELECT SQUAD's VS (item h_1b7acd56): a static text its controller leaves enabled (the item init
 /// 0xf49c0 has no case for it), so in its style's normal colour, 30 110 150 (FUN_000ee640,
 /// FUN_000ef3a0), as the rules pages' rule line.
-const I_VS: u32 = 0x1B7A_CD56;
+pub(super) const I_VS: u32 = 0x1B7A_CD56;
 /// The teams' squads' pictures (items h_e6e5e3ad and h_fdecb217), whose textures FUN_000f0270 sets as
 /// a team's squad changes (FUN_000f4320, the spinners' change): the squad's `<squad image>` (through the
 /// session's vtable +0x108, the record's +4).
-const I_SQUAD_PICTURES: [u32; 2] = [0xE6E5_E3AD, 0xFDEC_B217];
+pub(super) const I_SQUAD_PICTURES: [u32; 2] = [0xE6E5_E3AD, 0xFDEC_B217];
 /// The teams' padlocks (items h_0f75ee82 and h_e87d25e0: texture h_eb0422cc, 64 x 64 at (430, 134) and
 /// (430, 276), over the pictures), which FUN_000f0270 shows over a squad with a member whose character is
 /// still locked (`usable`: FUN_000f2d50, each of the squad's four through the session's vtable +0x154; its
 /// picture is then disabled). take14: the padlock at x 880-968, y 270-393 of the 1280 x 960 frame for team
 /// 1 and y 555-678 for team 2 (the texture's drawn part, inside the items' boxes).
-const I_SQUAD_LOCKS: [u32; 2] = [0x0F75_EE82, 0xE87D_25E0];
+pub(super) const I_SQUAD_LOCKS: [u32; 2] = [0x0F75_EE82, 0xE87D_25E0];
 /// SELECT SQUAD's A with either team's squad locked (FUN_000f4380): "Unlock all members to use squad."
 /// (h_1a12957e), on the status line for 4 s (the menu system's +8 given no time: `STATUS_SECS`), with the
 /// error sound (S.vt+0x22c, h_fd890279). take14: the line 0.11-0.13 s after the press, 4.0 s, for either
@@ -1348,7 +1360,7 @@ pub struct SquadRow {
 /// `CharacterCheat::locks`). The character cheat that opens every squad first (vt+0x160) is in `locked`:
 /// with it no member is locked (play_unlocks.rs's notes, #740). Brute Force is always open (its four are
 /// unlocked by the defaults).
-fn usable(squad: &SquadRow, locked: &dyn Fn(u32) -> bool) -> bool {
+pub(super) fn usable(squad: &SquadRow, locked: &dyn Fn(u32) -> bool) -> bool {
     !squad.characters.iter().flatten().any(|&a| locked(a))
 }
 
@@ -2824,24 +2836,25 @@ mod tests {
         }
     }
 
-    /// The derived menu keeps CAMPAIGN TYPE's first two buttons, in their places (not moved up
-    /// into the first heading's), as DEATHMATCH and SQUAD DEATHMATCH with their descriptions, and
-    /// the title, the panel and the legends; the other three buttons, their descriptions and both
+    /// The derived menu keeps CAMPAIGN TYPE's first three buttons, in their places (not moved up
+    /// into the first heading's), as the two deathmatches and Platoon with their descriptions, and
+    /// the title, the panel and the legends; the other two buttons, their descriptions and both
     /// heading bands (SINGLE XBOX CONSOLE and SYSTEM LINK) go.
     #[test]
     fn derives_from_campaign_type() {
         let base = campaign_type();
         let menu = derive(&base);
         let buttons: Vec<_> = menu.items.iter().filter(|i| matches!(i.kind, ItemKind::Button { .. })).collect();
-        assert_eq!(buttons.len(), 2);
+        assert_eq!(buttons.len(), 3);
         assert_eq!((buttons[0].name, buttons[1].name), (0x02B3_42D3, 0x0024_5356));
         assert_eq!((buttons[0].at, buttons[1].at), (base.items[0].at, base.items[1].at));
         let words: Vec<u32> = buttons.iter().map(|b| match &b.kind { ItemKind::Button { text, .. } => *text, _ => 0 }).collect();
-        assert_eq!(words, [S_DEATHMATCH, S_SQUAD_DEATHMATCH]);
+        assert_eq!(words, [S_DEATHMATCH, S_SQUAD_DEATHMATCH, h("reloaded_platoon")]);
         let about = |name: u32| menu.items.iter().find(|i| i.name == name).map(|i| match i.kind { ItemKind::Text(id) => id, _ => 0 });
         assert_eq!(about(0xEA3D_AF3C), Some(S_DEATHMATCH_ABOUT));
         assert_eq!(about(0xF4A5_6B36), Some(S_SQUAD_DEATHMATCH_ABOUT));
-        for gone in [0x1632_AC3F, 0x1412_FA83, 0x0744_F955, 0x1CC9_F852, 0x0E49_A355, 0x1B74_4C5F, 0xFE2C_7D14, 0xED7A_7EC2] {
+        assert_eq!(about(0x1632_AC3F), Some(h("reloaded_platoon_about")));
+        for gone in [0x1412_FA83, 0x0744_F955, 0x1CC9_F852, 0x0E49_A355, 0xFE2C_7D14, 0xED7A_7EC2] {
             assert!(menu.items.iter().all(|i| i.name != gone), "{gone:08x} stays");
         }
         assert!(menu.items.iter().all(|i| i.style != STYLE_HEADING));

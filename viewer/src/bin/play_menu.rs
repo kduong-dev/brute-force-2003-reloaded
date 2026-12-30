@@ -147,7 +147,7 @@ impl Say {
 /// own "Multiplayer", h_eb279513, is a debug-config label), drawn as the game's entries are.
 const MULTIPLAYER: Say = Say::Demo("MULTIPLAYER");
 /// MULTIPLAYER's description line: the demo's own text, shown where the game's entries show theirs.
-const MULTIPLAYER_ABOUT: Say = Say::Demo("Play a deathmatch in an arena, or lead your squad in a squad deathmatch.");
+const MULTIPLAYER_ABOUT: Say = Say::Demo("Play a deathmatch in an arena, lead a squad, or set up a Platoon battle.");
 /// The main menu's EDITOR (#193): the demo's own entry, after MULTIPLAYER. It opens the map
 /// editor's menu (#309, play_editor_menu.rs), whose entries open the map editor (play_editor.rs).
 /// Its word is the demo's (the game has no editor), drawn as the game's entries are.
@@ -350,6 +350,8 @@ enum Screen {
     Campaign(campaign::Step),
     /// the MULTIPLAYER submenu (#310, play_multiplayer_menu.rs): DEATHMATCH and SQUAD DEATHMATCH
     Multiplayer,
+    /// Reloaded's big battle setup (#908).
+    Platoon(platoon::Page),
     /// the mode's panel (#785, play_multiplayer_menu.rs `build_panel`): the game's DEATHMATCH TYPE
     /// or SQUAD DEATHMATCH TYPE, the local match, HOST SESSION and JOIN SESSION
     MatchType,
@@ -396,6 +398,8 @@ struct Menu {
     main: usize,
     /// the MULTIPLAYER submenu's entry (`multiplayer::MODES`: 0 DEATHMATCH, 1 SQUAD DEATHMATCH)
     multi: usize,
+    /// Platoon choices kept while revisiting the setup pages.
+    platoon: platoon::Setup,
     /// the mode's panel's button (#785: `multiplayer::PANEL_LOCAL`, `PANEL_HOST`, `PANEL_JOIN`)
     match_type: usize,
     /// the rules page's choices (#420, #785), kept across screens and, until Reloaded quits, across
@@ -565,6 +569,7 @@ struct Ui {
 enum Item {
     Main(usize),
     Mode(usize),
+    Platoon(platoon::Target),
     MatchType(usize),
     Carousel(i32),
     Editor(editor_menu::Target),
@@ -639,7 +644,8 @@ pub fn gather(game: &mut Game, data_dir: &Path) -> MenuData {
     let ring: Vec<_> = RING.iter().filter_map(|&t| rgba(game, t)).collect();
     let panel: Vec<_> = PANEL.iter().filter_map(|&(t, x, y, size)| rgba(game, t).map(|p| (p, Vec2::new(x, y), size))).collect();
     let (body, buttons) = (rgba(game, BODY_FONT), rgba(game, BUTTONS));
-    let strings = game.strings.clone();
+    let mut strings = game.strings.clone();
+    multiplayer::add_words(&mut strings);
     let _ = game.load_extra_sounds(data_dir, "splash_screen");
     // each with its library entry's volume (h_eff0deab: the move 0.75, the change 0.85, the select
     // 0.65, the error 1, the typing click 0.55, the item slide 0.75, the logo slide 0.8), which the
@@ -1297,7 +1303,7 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<(E
     let notches = editor.wheel(page);
     // (the wheel scrolls SELECT MISSION's carousel; the editor's lists and OPTIONS read it themselves)
     let wheel = match menu.screen {
-        Screen::Missions | Screen::Campaign(campaign::Step::SelectMission) => opts.wheel_turns(),
+        Screen::Platoon(_) | Screen::Missions | Screen::Campaign(campaign::Step::SelectMission) => opts.wheel_turns(),
         _ => 0,
     };
     let join = menu.screen == Screen::Campaign(campaign::Step::Join);
@@ -1344,6 +1350,10 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<(E
     // (a click on the join page's quadrants, arrows and legends: the keyboard and mouse's, #787)
     let mut join_click = None;
     for (item, click) in mouse.chain(hooked) {
+        if let (Item::Platoon(target), Screen::Platoon(page)) = (item, menu.screen) {
+            platoon::point(&mut menu.platoon, page, target, click, &mut asked);
+            continue;
+        }
         if let (Item::Editor(t), Screen::Editor(_)) = (item, menu.screen) {
             // (the map editor's menu's own: what a point or a click does there, #309)
             editor_menu::point(&mut commands, &mut menu, &sfx, t, click, &mut asked);
@@ -1599,6 +1609,7 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<(E
                 menu.title = 0;
             }
         }
+        Screen::Platoon(page) => platoon::input(&mut commands, &mut menu, page, &asked, &assets, &sfx, &locked),
         Screen::Multiplayer => multiplayer::input(&mut commands, &mut menu, &asked, &sfx),
         Screen::MatchType => {
             // (HOST SESSION opens SELECT PROFILE on the profile in force: #788)
@@ -2511,6 +2522,11 @@ fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Ass
                                 panel.as_deref());
             }
         }
+        Screen::Platoon(page) => {
+            if let Some(cm) = cm.as_deref() {
+                platoon::build(&mut commands, screen, cm, page, &menu.platoon, &assets, &locked, &sfx, clock.now, opened);
+            }
+        }
         Screen::Multiplayer => {
             if let Some(cm) = cm.as_deref() {
                 multiplayer::build(&mut commands, screen, cm, &assets.strings, &sfx, menu.multi, clock.now, opened);
@@ -2961,6 +2977,7 @@ fn b_target(screen: Screen) -> Option<Screen> {
         Screen::Campaign(Step::SelectMission) => Screen::Campaign(Step::Difficulty),
         Screen::Campaign(Step::MissionBox) => Screen::Campaign(Step::SelectMission),
         Screen::Campaign(Step::Join) => Screen::Campaign(Step::Difficulty),
+        Screen::Platoon(page) => page.back(),
         Screen::MatchType => Screen::Multiplayer,
         Screen::Missions => Screen::MatchType,
         Screen::Setup => Screen::Missions,
@@ -3153,7 +3170,7 @@ fn animate(mut commands: Commands, time: Res<Time>, clock: Res<Clock>, assets: O
 /// screens: 0 DEATHMATCH's, 1 SQUAD DEATHMATCH's, `members` on member n, and BF_MENU_SQUAD=<n> team
 /// 1's squad; `bots`, the BOTS page of a local deathmatch (#809): n bots, 1 to 7, 7 by default, its rows
 /// as they start; `main`: 0 CAMPAIGN, 1 MULTIPLAYER, 2 EDITOR, 3 OPTIONS, 4 CREDITS; `multiplayer`, the
-/// submenu: 0 DEATHMATCH, 1 SQUAD DEATHMATCH; `dm` and `sdm`, SELECT MISSION: the map; `editor`: the main
+/// submenu: 0 DEATHMATCH, 1 SQUAD DEATHMATCH, 2 PLATOON; `dm` and `sdm`, SELECT MISSION: the map; `editor`: the main
 /// menu on EDITOR; `options`, the settings: the tab, 0 AUDIO .. 4 LANGUAGE, 5 GAME FILES, a tab without rows
 /// giving the first with; the map editor's menu's (#309, play_editor_menu.rs `for_shot`):
 /// `editor_menu` its entry, `editor_create` its ground choice (0 the checker), `editor_name` the same
@@ -3213,7 +3230,7 @@ fn shot(mut commands: Commands, mut frames: Local<u32>, menu: Option<ResMut<Menu
                 Ok("multiplayer") => {
                     menu.screen = Screen::Multiplayer;
                     menu.main = multiplayer::main_entry();
-                    menu.multi = pick.unwrap_or(0).min(multiplayer::MODES.len() - 1);
+                    menu.multi = pick.unwrap_or(0).min(multiplayer::MODES.len());
                 }
                 // the mode's panel (#785), DEATHMATCH TYPE or SQUAD DEATHMATCH TYPE, on its button
                 // BF_MENU_PICK (0 the local match, 1 HOST SESSION, 2 JOIN SESSION)
@@ -3295,6 +3312,9 @@ fn shot(mut commands: Commands, mut frames: Local<u32>, menu: Option<ResMut<Menu
                 }
                 _ => {}
             }
+        }
+        if *frames == 3 && go && menu.screen == Screen::Multiplayer && menu.multi == multiplayer::MODES.len() {
+            menu.screen = Screen::Platoon(platoon::Page::Session);
         }
         if *frames == 3 && go && matches!(menu.screen, Screen::Multiplayer | Screen::MatchType | Screen::Setup) {
             // (BF_MENU_GO on the submenu, the mode's panel or the rules page chooses its entry: that
@@ -3387,6 +3407,10 @@ mod demos;
 /// and the campaign's System Link paths.
 #[path = "play_host_menu.rs"]
 mod host;
+
+/// Platoon session setup (#908).
+#[path = "play_platoon_menu.rs"]
+mod platoon;
 
 /// JOIN SESSION's pages (#789): the session list, ENTER CODE and WAITING FOR PEERS as a client.
 #[path = "play_join_menu.rs"]
