@@ -139,8 +139,8 @@ pub(super) struct Engines {
     /// the ship's number in the arena, which it keeps when it stands anew (`Arena::stand`): its dust doesn't lie on the ship
     object: u32,
     blow: Blow,
-    /// Fraction of the lift fans available while idling. The flight hook always has full authority.
-    pub(super) fan_limit: f32,
+    /// Pilot demand before spool and glow. Staged and unpiloted effects use their speed curve.
+    pub(super) fan_demand: Option<f32>,
     dust: Dust,
     /// how long it has been there (s), for the test hook
     age: f32,
@@ -151,7 +151,7 @@ pub(super) struct Engines {
 impl Engines {
     /// The engines of the ship that is `object` in the arena, off.
     pub(super) fn new(jets: &'static Jets, object: u32) -> Engines {
-        Engines { jets, object, blow: Blow::default(), fan_limit: 1.0, dust: Dust::new(0x5EED ^ object), age: 0.0, was: Vec3::ZERO }
+        Engines { jets, object, blow: Blow::default(), fan_demand: None, dust: Dust::new(0x5EED ^ object), age: 0.0, was: Vec3::ZERO }
     }
 }
 
@@ -238,18 +238,17 @@ fn burn(time: Res<Time>, stage: Option<Res<Stage>>, mut ships: Query<(&mut Engin
         mut lamps: Query<(&Shines, &mut PointLight, &mut Visibility)>) {
     let (dt, arena) = (time.delta_secs(), world::arena());
     for (mut engines, mut flight, at) in &mut ships {
-        let Engines { jets, object, blow, fan_limit, dust, age, was } = &mut *engines;
+        let Engines { jets, object, blow, fan_demand, dust, age, was } = &mut *engines;
         // (one that has come this frame has no place yet in what its parts go by, and raises nothing)
         let here = *age > 0.0;
         *age += dt;
         if let Some(stage) = &stage {
             *flight = stage.at(*age);
-        }
-        let previous = blow.lift;
-        blow.step(*flight, dt);
-        if stage.is_none() {
-            // The fans run at reduced power on the ground. Let them coast down at the usual half-second rate.
-            blow.lift = blow.lift.min(fan_limit.max(previous - dt * 2.0));
+            blow.step(*flight, dt);
+        } else if let Some(demand) = *fan_demand {
+            blow.step_with_lift(*flight, demand, dt);
+        } else {
+            blow.step(*flight, dt);
         }
         if here && at.translation().distance(*was) > LEAP {
             *dust = Dust::new(0x5EED ^ *object);

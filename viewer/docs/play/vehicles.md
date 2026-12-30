@@ -6395,6 +6395,26 @@ to 75 percent during startup. The existing jet effects draw glowing ports, short
 dust moving outwards over nearby dry ground. The dust shows airflow without pushing characters.
 The sound winds down on exit while the jets spin down and the last dust disperses.
 
+**Pilot-controlled flames (#1006).** Atlas, Phoenix and both Shrikes use the flight controls
+to drive the existing nozzles. The lift fans reach full power climbing, settle at 55 percent
+in hover and drop to 9 percent at steady full cruise. Forward speed as a fraction of the
+ship's own cruise speed sets the wing contribution. Sliding and reversing leave the fans
+supporting the hull. Braking or arresting a descent brings them back up. A normal descent
+eases toward the 30 percent ground idle. A vertical manual dive leaves only a faint glow.
+
+The tail plume follows propulsive demand, including throttle and W directed down the nose
+in a powered dive. Falling speed alone adds no rear thrust. The original spool and afterglow
+times smooth the changes. Audio still uses speed. The percentages are Reloaded visual tuning.
+Staged pictures with `BF_TEST_SHIP_STATE` keep their original speed curve.
+
+With `BF_VEHICLE_LOG=1`, moving ships report lift and rear demand before spool, idle and
+startup adjustments. Tests cover hover, braking, descent, recovery, pilot fan spool and
+vertical dives with and without power on all four craft. Checked at 15 fps on flat (Atlas,
+Phoenix), Deep Relay (Ship-X) and Temple Bay (Dropship). With W held from 5 to 17 s,
+full throttle from 18 to 24 s and a manual dive at 27 s, all four logged 9 percent lift
+in cruise, full lift on braking and about 2 percent in the dive. The captures showed
+the lift flames fading as the rear jets brightened in cruise.
+
 The Atlas follows #983's six lift jets and single tail exhaust. The Shrike Dropship uses one rear
 exhaust and Ship-X has two. Their locations are estimates from the pod views in #974 and rear
 captures. The Phoenix keeps its original nozzle layout. To compare the surge and idle, use the

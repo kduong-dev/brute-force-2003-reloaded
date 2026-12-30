@@ -143,10 +143,10 @@ fn surge(age: f32) -> f32 {
 
 /// Main exhaust and lift fan limit. Ground idle keeps the fans turning without lifting the ship.
 /// The levels are Reloaded tuning, with the existing 0.1 hover and 0.5 cruise settings.
-fn power(running: bool, flying: bool, speed: f32, surge: f32) -> (f32, f32) {
+fn power(running: bool, flying: bool, jets: JetLoad, surge: f32) -> (f32, f32) {
     if !running { return (0., 0.); }
     if flying {
-        (0.1 + 0.4 * speed + 0.16 * surge, 1.)
+        (0.1 + 0.4 * jets.main + 0.16 * surge, jets.lift.max(0.75 * surge))
     } else {
         (0.07 + 0.21 * surge, 0.30 + 0.45 * surge)
     }
@@ -213,9 +213,10 @@ fn engines(
         let speed = ride.map_or(0., |r| r.velocity.length());
         let v = (speed / s.craft.top_speed()).min(1.);
         let boost = if running { surge(m.start) } else { 0. };
-        let (thrust, fans) = power(running, up || (shrike && speed > 0.1), v, boost);
+        let load = ride.map_or_else(JetLoad::default, |r| r.jets);
+        let (thrust, fans) = power(running, up || (shrike && speed > 0.1), load, boost);
         if let Ok((mut engine, mut flight)) = jets.get_mut(s.frame) {
-            engine.fan_limit = fans;
+            engine.fan_demand = Some(fans);
             flight.speed = speed;
             flight.thrust = thrust;
         }
@@ -338,11 +339,11 @@ mod tests {
     /// The start settles to steady positive fan wash and a smaller tail flame. Exit removes both.
     #[test]
     fn startup_settles_to_idle() {
-        let idle = power(true, false, 0., surge(3.));
-        let peak = power(true, false, 0., surge(0.5));
+        let idle = power(true, false, default(), surge(3.));
+        let peak = power(true, false, default(), surge(0.5));
         assert!(idle.0 > 0.01 && idle.0 < peak.0 && idle.1 > 0. && idle.1 < peak.1);
-        assert!(peak.1 < power(true, true, 0., 0.).1);
-        assert_eq!(power(false, true, 1., 1.), (0., 0.));
+        assert!(peak.1 < power(true, true, JetLoad { main: 0., lift: 1. }, 0.).1);
+        assert_eq!(power(false, true, JetLoad { main: 1., lift: 1. }, 1.), (0., 0.));
         assert_eq!(surge(0.), 0.);
     }
 

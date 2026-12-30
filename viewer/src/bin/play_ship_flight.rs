@@ -89,6 +89,31 @@ static PILOT: Mutex<Option<Who>> = Mutex::new(None);
 /// The same identity test as the hummer's parked driver, including on a change of character.
 pub(super) fn piloting(p: &Player) -> bool { PILOT.lock().is_ok_and(|w| *w == Some(p.who())) }
 
+/// Visual engine demand from the pilot controls, independent of the speed used for audio.
+#[derive(Default, Clone, Copy)]
+struct JetLoad {
+    main: f32,
+    lift: f32,
+}
+
+/// Fraction of lift carried by the wings, from a quarter to full forward speed (#1006).
+fn wing_share(speed: f32) -> f32 {
+    let blend = ((speed - 0.25) / 0.75).clamp(0., 1.);
+    blend * blend * (3. - 2. * blend)
+}
+
+/// Reloaded visual tuning. The fans hold a moderate hover, flare to arrest a descent or
+/// brake forward motion, and unload as the wings or a dive take over. A descent eases
+/// the fans toward ground idle. The rear jets respond to propulsion, never falling speed.
+fn jet_load(wing: f32, forward: f32, drive: f32, vy: f32, vertical: f32, dive: f32) -> JetLoad {
+    let climb = (vertical / 8.).clamp(-1., 1.);
+    let hover = 0.55 - 0.46 * wing;
+    let arrest = ((vertical - vy) / 8.).clamp(0., 1.);
+    let brake = (forward - drive.max(0.)).clamp(0., 1.);
+    let lift = (hover + 0.25 * climb.min(0.)).max(0.09) + climb.max(0.) + arrest + brake;
+    JetLoad { main: drive.clamp(0., 1.25), lift: lift.min(1.) * (1. - dive) + 0.018 * dive }
+}
+
 /// A ride keeps the walkable spot where the player took control, in the ship's frame or at the fixed ground pad.
 struct Ride {
     root: Entity,
@@ -103,6 +128,8 @@ struct Ride {
     throttle: f32,
     /// Aim and camera offsets for #1006. Classic leaves both at rest.
     aim: flight_aim::Aim,
+    /// Targets for the current frame. The jets integrate their own spool time.
+    jets: JetLoad,
     /// Rotation before applying pitch and bank, kept so a pilot can walk on the deck after leaving.
     level: Option<Quat>,
 }
@@ -319,7 +346,7 @@ fn station(mut pilot: ResMut<Pilot>, mut player: ResMut<Player>, mut panel: ResM
         return;
     }
     let (back, yaw) = if bridge { (feet, player.yaw) } else { (at.compute_matrix().inverse().transform_point3(feet), player.yaw - heading(at)) };
-    pilot.ride = Some(Ride { root, back, yaw, flying: !bridge, released: false, velocity: Vec3::ZERO, space: false, home_y: at.translation.y, throttle: 0., aim: default(), level: None });
+    pilot.ride = Some(Ride { root, back, yaw, flying: !bridge, released: false, velocity: Vec3::ZERO, space: false, home_y: at.translation.y, throttle: 0., aim: default(), jets: default(), level: None });
     *PILOT.lock().unwrap() = Some(player.who());
     player.use_held = false;
     player.leave_scope();
@@ -342,6 +369,8 @@ fn steer(at: &mut Transform, r: &mut Ride, craft: Craft, c: chopper::Controls, d
     let yaw = heading(at) - c.turn * turn * dt;
     let forward = Quat::from_rotation_y(yaw) * Vec3::NEG_Z;
     let want = forward * (speed * c.forward) + Vec3::Y * (8.0 * c.climb);
+    let along = r.velocity.dot(forward) / speed;
+    r.jets = jet_load(wing_share(along), along, c.forward, r.velocity.y, want.y, 0.);
     r.velocity = r.velocity.lerp(want, 1.0 - (-4.0 * dt).exp());
     if r.velocity.length_squared() < 0.0001 { r.velocity = Vec3::ZERO; }
     if !craft.shrike() && at.translation.y <= floor + 0.01 && r.velocity.y <= 0.0 {
@@ -385,8 +414,8 @@ fn vtol(at: &mut Transform, r: &mut Ride, craft: Craft, input: flight_aim::Push,
     // Only forward airspeed provides wing lift. Sliding or reversing stays in hover mode.
     let old = course(at, r);
     let forward = Quat::from_rotation_y(old) * Vec3::NEG_Z;
-    let blend = ((r.velocity.dot(forward) / top - 0.25) / 0.75).clamp(0., 1.);
-    let wing = blend * blend * (3. - 2. * blend);
+    let along = r.velocity.dot(forward) / top;
+    let wing = wing_share(along);
     let c = r.aim.step(input, dt, wing);
     let light = matches!(craft, Craft::ShipX | Craft::Phoenix);
     let rate = if light { 0.86 } else { 0.58 };
@@ -404,6 +433,9 @@ fn vtol(at: &mut Transform, r: &mut Ride, craft: Craft, input: flight_aim::Push,
     let drift = across.lerp(target, 1. - (-(2.6 - 2.0 * wing) * dt).exp());
     let dive = r.aim.dive() * ((height - span) / span).clamp(0., 1.);
     let vertical = lift * 8. - r.aim.sink() * clear * (0.6 - 0.4 * wing) - 10. * dive;
+    // The tail still pushes along the nose when throttle or W powers a vertical dive.
+    let down = (r.throttle + c.climb.max(0.)) * dive;
+    r.jets = jet_load(wing, along, drive.max(0.).hypot(down), r.velocity.y, vertical, dive);
     let vy = r.velocity.y + (vertical - r.velocity.y).clamp(-12. * dt, 12. * dt);
     if !craft.shrike() && height <= 0.01 && vy <= 0. {
         r.velocity = Vec3::ZERO;
@@ -496,7 +528,8 @@ pub(super) fn fly(aim_input: flight_aim::Input, mut commands: Commands, mut pilo
             if !up && airborne { commands.entity(root).remove::<Airborne>(); }
             if log() {
                 let pitch = (at.rotation * Vec3::NEG_Z).y.clamp(-1., 1.).asin().to_degrees();
-                println!("ship: {:?} at {:.2}, yaw {:.2}, speed {:.2}, pitch {pitch:.1}, throttle {:.0}%, across {:.2}", s.craft, at.translation, course(&at, r), r.velocity.length(), r.throttle * 100., r.velocity.xz().length());
+                println!("ship: {:?} at {:.2}, yaw {:.2}, speed {:.2}, pitch {pitch:.1}, throttle {:.0}%, across {:.2}, lift demand {:.2}, rear demand {:.2}",
+                         s.craft, at.translation, course(&at, r), r.velocity.length(), r.throttle * 100., r.velocity.xz().length(), r.jets.lift, r.jets.main);
             }
         }
     } else { r.space = false; }
@@ -576,7 +609,7 @@ mod tests {
         for craft in [Craft::Atlas, Craft::Phoenix, Craft::Dropship, Craft::ShipX] {
             for fps in [15, 30, 60] {
                 let mut r = Ride { root: Entity::PLACEHOLDER, back: Vec3::ZERO, yaw: 0., flying: true, released: true,
-                    space: false, velocity: Vec3::ZERO, home_y: 0., throttle: 0.5, aim: default(), level: None };
+                    space: false, velocity: Vec3::ZERO, home_y: 0., throttle: 0.5, aim: default(), jets: default(), level: None };
                 let mut at = Transform::from_xyz(0., 40., 0.);
                 let dt = 1. / fps as f32;
                 for _ in 0..5 * fps { vtol(&mut at, &mut r, craft, default(), dt, 0.); }
@@ -594,18 +627,35 @@ mod tests {
         assert!(thrust(1., 0., 1., -10.) < 0.001);
     }
 
+    /// Cruise unloads the fans on both sizes of ship. Braking, climbing and pulling
+    /// out of a dive call for lift even before velocity has caught up with the pilot.
+    #[test]
+    fn jet_load_tracks_propulsion() {
+        let hover = jet_load(0., 0., 0., 0., 0., 0.);
+        let cruise = jet_load(1., 1., 1., 0., 0., 0.);
+        let brake = jet_load(1., 1., 0., 0., 0., 0.);
+        let climb = jet_load(0., 0., 0., 8., 8., 0.);
+        let dive = jet_load(0., 0., 0., -11., -11., 1.);
+        let recover = jet_load(0., 0., 0., -11., 0., 0.);
+        assert!(dive.lift < 0.02 && dive.lift < cruise.lift && cruise.lift < hover.lift);
+        assert!(climb.lift == 1. && brake.lift == 1. && recover.lift == 1.);
+        assert!(cruise.main > hover.main && hover.main == climb.main && dive.main == 0.);
+        assert!(jet_load(0., 0., 0., -8., -8., 0.).lift < hover.lift);
+    }
+
     /// A ship at altitude can point straight down without reversing its heading at the pole.
     #[test]
     fn vertical_dive_keeps_course() {
         for craft in [Craft::Atlas, Craft::Phoenix, Craft::Dropship, Craft::ShipX] {
             let mut r = Ride { root: Entity::PLACEHOLDER, back: Vec3::ZERO, yaw: 0., flying: true, released: true,
-                space: false, velocity: Vec3::ZERO, home_y: 0., throttle: 0., aim: default(), level: None };
+                space: false, velocity: Vec3::ZERO, home_y: 0., throttle: 0., aim: default(), jets: default(), level: None };
             let mut at = Transform::from_xyz(0., 90., 0.).with_rotation(Quat::from_rotation_y(1.2));
             for _ in 0..90 {
                 vtol(&mut at, &mut r, craft, flight_aim::Push::dive_test(0.), 1. / 30., 0.);
                 assert!((course(&at, &r) - 1.2).abs() < 0.001);
             }
             assert!((at.rotation * Vec3::NEG_Z).y < -0.9999 && r.velocity.y < -9.);
+            assert!(r.jets.lift < 0.02 && r.jets.main < 0.01);
             // Restore clearance and hold W at full throttle through the same dive.
             at.translation.y = 90.;
             r.throttle = 1.;
@@ -613,6 +663,7 @@ mod tests {
                 vtol(&mut at, &mut r, craft, flight_aim::Push::dive_test(1.), 1. / 30., 0.);
             }
             assert!(r.velocity.y < -19. && r.velocity.with_y(0.).length() < 0.01);
+            assert!(r.jets.lift < 0.02 && r.jets.main >= 1.);
             r.throttle = 0.;
             for _ in 0..360 {
                 vtol(&mut at, &mut r, craft, flight_aim::Push::test(-1., 0., 0.), 1. / 30., 0.);
@@ -628,7 +679,7 @@ mod tests {
         for craft in [Craft::Atlas, Craft::Phoenix, Craft::Dropship, Craft::ShipX] {
             for fps in [15, 30, 60] {
                 let mut r = Ride { root: Entity::PLACEHOLDER, back: Vec3::ZERO, yaw: 0., flying: true, released: true,
-                    space: false, velocity: Vec3::ZERO, home_y: 0., throttle: 0., aim: default(), level: None };
+                    space: false, velocity: Vec3::ZERO, home_y: 0., throttle: 0., aim: default(), jets: default(), level: None };
                 let mut at = Transform::IDENTITY;
                 let mut fly = |lift, forward, slide, seconds| {
                     let input = flight_aim::Push::test(lift, forward, slide);
@@ -655,7 +706,7 @@ mod tests {
     fn all_four_ships_respond_to_the_pilot() {
         for craft in [Craft::Atlas, Craft::Phoenix, Craft::Dropship, Craft::ShipX] {
             let mut r = Ride { root: Entity::PLACEHOLDER, back: Vec3::ZERO, yaw: 0.0, flying: true, released: true,
-                               space: false, velocity: Vec3::ZERO, home_y: 0.0, throttle: 0., aim: default(), level: None };
+                               space: false, velocity: Vec3::ZERO, home_y: 0.0, throttle: 0., aim: default(), jets: default(), level: None };
             let mut at = Transform::IDENTITY;
             let mut push = |c: chopper::Controls, seconds: usize| {
                 for _ in 0..seconds * 30 { steer(&mut at, &mut r, craft, c, 1.0 / 30.0, 0.0); }

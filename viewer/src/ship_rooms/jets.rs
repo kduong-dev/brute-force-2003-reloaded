@@ -98,8 +98,13 @@ pub struct Blow {
 impl Blow {
     /// `dt` seconds on, with the ship doing that.
     pub fn step(&mut self, flight: Flight, dt: f32) {
+        self.step_with_lift(flight, share(flight.speed), dt);
+    }
+
+    /// A piloted ship supplies the fan demand directly. Keep the same spool and afterglow as staged flight.
+    pub fn step_with_lift(&mut self, flight: Flight, demand: f32, dt: f32) {
         let pushes = flight.thrust > IDLE;
-        let lift = if pushes { share(flight.speed) } else { 0.0 };
+        let lift = if pushes { demand.clamp(0., 1.) } else { 0.0 };
         self.lift = toward(self.lift, lift, dt / if lift > self.lift { LIFT.0 } else { LIFT.1 });
         self.main = toward(self.main, if pushes { (flight.thrust / CRUISE).min(2.0) } else { 0.0 }, dt / MAIN);
         self.lift_glow = self.lift.max(toward(self.lift_glow, 0.0, dt / GLOW.0));
@@ -491,6 +496,24 @@ mod tests {
     fn shown(blow: Blow) -> (usize, usize, f32) {
         let burning = SHIP.flames().filter(|f| SHIP.burns(f, blow).is_some()).count();
         (burning, SHIP.glow(blow, Vec3::new(0.0, 0.0, 30.0)).len(), SHIP.lights(blow).map(|l| l.strong).sum())
+    }
+
+    /// Independent pilot demand dims the lift flame at low speed and restores it
+    /// even above the staged wing speed. The mouth keeps glowing after the flame fades.
+    #[test]
+    fn pilot_fan_spool() {
+        let mut blow = Blow::default();
+        let mut flight = Flight { thrust: HOVER, ..Flight::default() };
+        for _ in 0..60 { blow.step_with_lift(flight, 0.55, 1. / 60.); }
+        assert_eq!(blow.lift, 0.55);
+        let hover = shown(blow);
+        blow.step_with_lift(flight, 0.018, 0.1);
+        assert!(blow.lift > 0.018 && blow.lift < 0.55);
+        for _ in 0..30 { blow.step_with_lift(flight, 0.018, 1. / 60.); }
+        assert!(shown(blow).0 < hover.0 && blow.lift_glow > blow.lift);
+        flight.speed = 30.;
+        for _ in 0..65 { blow.step_with_lift(flight, 1., 1. / 60.); }
+        assert_eq!(blow.lift, 1.);
     }
 
     /// A parked ship shows nothing at all, however long it stands; with its engines running their mouths glow, and nothing burns.
