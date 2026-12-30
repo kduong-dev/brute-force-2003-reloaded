@@ -494,6 +494,8 @@ impl Menu {
 
 #[derive(Resource)]
 pub(crate) struct Assets2 {
+    /// Optional local Platoon carousel artwork and briefings (#1028).
+    platoon_cards: Vec<platoon::Card>,
     maps: HashMap<u32, Vec<Map>>,
     strings: HashMap<u32, String>,
     font: AtlasFont,
@@ -748,6 +750,7 @@ pub fn install(world: &mut World, data: MenuData) {
                                 characters: s.characters }
     }).collect();
     let assets = Assets2 {
+        platoon_cards: platoon::cards(&mut images),
         squads, maps, strings, font, body, buttons, button_rects,
         logo: logo.map(|p| image(&mut images, p)),
         panel: panel.into_iter().map(|((w, h, px), at, size)| {
@@ -3769,7 +3772,7 @@ mod tests {
             let maps: HashMap<u32, Vec<Map>> = [(LEVEL_DEATHMATCH, vec![map("mp1"), map("mp2"), map("mp3")]),
                                                 (LEVEL_SQUAD_DEATHMATCH, vec![map("sdm_e34"), map("sdm_e10")])].into();
             let font = || AtlasFont::new(Handle::default(), HashMap::new());
-            Assets2 { maps, strings: HashMap::new(), font: font(), body: font(), buttons: Handle::default(),
+            Assets2 { platoon_cards: vec![], maps, strings: HashMap::new(), font: font(), body: font(), buttons: Handle::default(),
                       button_rects: vec![], logo: None, squads: vec![], panel: vec![], arrow: None, ring: vec![] }
         }
         let run = |kind: u32, pick: usize, asked: Asked| {
@@ -3818,7 +3821,7 @@ mod tests {
             menu.bot_page.rows[0].pick = Pick::Place(5);
             world.insert_resource(menu);
             world.insert_resource(Sfx::default());
-            world.insert_resource(Assets2 { maps, strings: HashMap::new(), font: font(), body: font(), buttons: Handle::default(),
+            world.insert_resource(Assets2 { platoon_cards: vec![], maps, strings: HashMap::new(), font: font(), body: font(), buttons: Handle::default(),
                                             button_rects: vec![], logo: None, squads: vec![], panel: vec![], arrow: None, ring: vec![] });
             let asked = Asked { select: true, device: Some(Device::Hook(2)), ..default() };
             world.run_system_once(move |mut commands: Commands, mut menu: ResMut<Menu>, sfx: Res<Sfx>, assets: Res<Assets2>| {
@@ -3927,7 +3930,7 @@ mod tests {
         // (open_menu reads the music volume, #506)
         world.insert_resource(super::super::Settings::default());
         world.insert_resource(MenuMedia { music: None, frames: Arc::new(Frames::Held(vec![])) });
-        world.insert_resource(Assets2 { maps: HashMap::new(), strings: HashMap::new(), font: font(), body: font(), buttons: Handle::default(),
+        world.insert_resource(Assets2 { platoon_cards: vec![], maps: HashMap::new(), strings: HashMap::new(), font: font(), body: font(), buttons: Handle::default(),
                                         squads: vec![], button_rects: vec![], logo: None, panel: vec![], arrow: None, ring: vec![] });
         world.insert_resource(Return { map: Some("mp1".into()), deathmatch: true, main: false, editor: false });
         world.run_system_once(open_menu).expect("open_menu");
@@ -3955,7 +3958,7 @@ mod tests {
             (menu.setup.bots, menu.setup.bots_changed) = (bots, changed);
             world.insert_resource(menu);
             world.insert_resource(Sfx::default());
-            world.insert_resource(Assets2 { maps, strings: HashMap::new(), font: font(), body: font(), buttons: Handle::default(),
+            world.insert_resource(Assets2 { platoon_cards: vec![], maps, strings: HashMap::new(), font: font(), body: font(), buttons: Handle::default(),
                                             button_rects: vec![], logo: None, squads: vec![], panel: vec![], arrow: None, ring: vec![] });
             let asked = Asked { select: true, ..default() };
             world.run_system_once(move |mut commands: Commands, mut menu: ResMut<Menu>, sfx: Res<Sfx>, assets: Res<Assets2>| {
@@ -3984,7 +3987,7 @@ mod tests {
         world.insert_resource(NextState::<super::super::AppState>::default());
         world.insert_resource(super::super::Settings::default());
         world.insert_resource(MenuMedia { music: None, frames: Arc::new(Frames::Held(vec![])) });
-        world.insert_resource(Assets2 { maps: HashMap::new(), strings: HashMap::new(), font: font(), body: font(), buttons: Handle::default(),
+        world.insert_resource(Assets2 { platoon_cards: vec![], maps: HashMap::new(), strings: HashMap::new(), font: font(), body: font(), buttons: Handle::default(),
                                         squads: vec![], button_rects: vec![], logo: None, panel: vec![], arrow: None, ring: vec![] });
         world.run_system_once(open_menu).expect("open_menu");
         assert_eq!(world.resource::<Menu>().setup, multiplayer::Setup::default(), "a run's first menu");
@@ -4040,7 +4043,7 @@ mod tests {
         world.insert_resource(Assets::<Image>::default());
         world.insert_resource(NextState::<super::super::AppState>::default());
         world.insert_resource(MenuMedia { music: None, frames: Arc::new(Frames::Held(vec![])) });
-        world.insert_resource(Assets2 { maps: HashMap::new(), strings: HashMap::new(), font: font(), body: font(), buttons: Handle::default(),
+        world.insert_resource(Assets2 { platoon_cards: vec![], maps: HashMap::new(), strings: HashMap::new(), font: font(), body: font(), buttons: Handle::default(),
                                         squads: vec![], button_rects: vec![], logo: None, panel: vec![], arrow: None, ring: vec![] });
         let restart = Rules { score_limit: Some(5), time_limit: Some(60.0), ..default() };
         for (way, rules) in [("a restart", Some(restart)), ("a load with no rules", None)] {

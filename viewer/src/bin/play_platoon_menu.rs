@@ -78,6 +78,80 @@ const MAPS: &[Layout] = &[
     },
 ];
 
+/// A local draft cover and optional briefing from the #1028 map-select mock-up.
+#[derive(Default)]
+pub(super) struct Card {
+    cover: Option<Handle<Image>>,
+    briefing: Option<[String; 3]>,
+}
+
+/// Look up the map by name. The cover gallery has a different order and six other maps.
+fn briefing(texts: &bf_viewer::json::Value, name: &str) -> Option<[String; 3]> {
+    let map = texts
+        .get("maps")?
+        .items()?
+        .iter()
+        .find(|m| m.get("name").and_then(|v| v.as_str()) == Some(name))?;
+    let min = map.get("min")?.as_u32()?;
+    let max = map.get("max")?.as_u32()?;
+    if min == 0 || min > max {
+        return None;
+    }
+    Some([
+        format!("Recommended for {min} - {max} players."),
+        format!("Planet: {}", map.get("planet")?.as_str()?),
+        map.get("description")?.as_str()?.to_owned(),
+    ])
+}
+
+/// A local preview can point to #1028's private draft gallery beside the executable.
+/// Only read fixed filenames based on the menu catalogue. No pictures are bundled.
+pub(super) fn cards(images: &mut Assets<Image>) -> Vec<Card> {
+    let Some(path) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| std::fs::read_to_string(exe.with_file_name("platoon-covers.path")).ok())
+    else {
+        return Vec::new();
+    };
+    let dir = std::path::Path::new(path.trim());
+    if !dir.is_absolute() {
+        return Vec::new();
+    }
+    let texts = std::fs::read_to_string(dir.join("texts.json"))
+        .ok()
+        .and_then(|text| bf_viewer::json::parse(&text).ok());
+    MAPS.iter()
+        .map(|map| {
+            let cover = std::fs::read(dir.join(format!("{}-128.png", map.name)))
+                .ok()
+                .and_then(|bytes| decode_cover(&bytes))
+                .map(|image| images.add(image));
+            Card {
+                cover,
+                briefing: texts.as_ref().and_then(|t| briefing(t, map.name)),
+            }
+        })
+        .collect()
+}
+
+/// The menu drafts are upright, unlike the original mission pictures. Reject other sizes
+/// before the PNG decoder allocates space for a full image.
+fn decode_cover(bytes: &[u8]) -> Option<Image> {
+    use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
+    if bytes.get(16..24)? != [0, 0, 0, 128, 0, 0, 0, 128] {
+        return None;
+    }
+    Image::from_buffer(
+        bytes,
+        ImageType::Extension("png"),
+        CompressedImageFormats::NONE,
+        true,
+        ImageSampler::linear(),
+        super::RenderAssetUsages::default(),
+    )
+    .ok()
+}
+
 /// Session paths in the same order as the existing versus panels.
 const SESSIONS: [&str; 3] = ["Local Play", "Host Session", "Join Session"];
 /// Reloaded's callsigns for #908's two to four squads on each team.
@@ -391,7 +465,36 @@ fn mission(c: &mut Commands, screen: Entity, a: &Assets2, s: &Setup) {
     c.entity(title).insert(ChildOf(screen));
     for (d, x) in (-1..=1i32).zip(super::CAROUSEL_X) {
         let i = (s.map as i32 + d).rem_euclid(MAPS.len() as i32) as usize;
-        diagram(c, screen, a, x, &MAPS[i], d);
+        if let Some(pic) = a.platoon_cards.get(i).and_then(|card| card.cover.as_ref()) {
+            let y = super::CAROUSEL_Y;
+            if d == 0 {
+                c.spawn((
+                    at(x - 2., y - 2., 132., 132.),
+                    BackgroundColor(super::OUTLINE),
+                    ChildOf(screen),
+                ));
+            }
+            c.spawn((
+                ImageNode::new(pic.clone()),
+                at(x, y, 128., 128.),
+                ChildOf(screen),
+            ));
+            target(
+                c,
+                screen,
+                x,
+                y,
+                128.,
+                128.,
+                if d == 0 {
+                    Target::Accept
+                } else {
+                    Target::Turn(0, d)
+                },
+            );
+        } else {
+            diagram(c, screen, a, x, &MAPS[i], d);
+        }
     }
     if let Some(image) = &a.arrow {
         for (d, x) in [(-1, super::ARROW_X[0]), (1, super::ARROW_X[1])] {
@@ -419,6 +522,16 @@ fn mission(c: &mut Commands, screen: Entity, a: &Assets2, s: &Setup) {
             );
         }
     }
+    let fallback = [
+        "Platoon    8 vs 8  -  16 vs 16".into(),
+        "Conquest    Bases 1 and 2    Capture points A - E".into(),
+        "Hold most of the points to drain the other team's tickets.".into(),
+    ];
+    let [players, planet, description] = a
+        .platoon_cards
+        .get(s.map)
+        .and_then(|card| card.briefing.as_ref())
+        .unwrap_or(&fallback);
     line(
         c,
         screen,
@@ -437,9 +550,9 @@ fn mission(c: &mut Commands, screen: Entity, a: &Assets2, s: &Setup) {
         74.,
         273.,
         450.,
-        10.,
+        super::INFO_CAP,
         super::INFO,
-        "Platoon    8 vs 8  -  16 vs 16",
+        players,
     );
     line(
         c,
@@ -448,21 +561,29 @@ fn mission(c: &mut Commands, screen: Entity, a: &Assets2, s: &Setup) {
         74.,
         298.,
         450.,
-        10.,
+        super::INFO_CAP,
         super::INFO,
-        "Conquest    Bases 1 and 2    Capture points A - E",
+        planet,
     );
-    line(
+    let node = Node {
+        position_type: PositionType::Absolute,
+        left: Val::Px(75.),
+        top: Val::Px(317.),
+        ..default()
+    };
+    let about = a.body.paragraph(
         c,
-        screen,
-        a,
-        74.,
-        320.,
+        description,
+        super::INFO_CAP,
+        Look {
+            color: super::INFO,
+            outline: None,
+            typed: false,
+        },
         450.,
-        10.,
-        super::INFO,
-        "Hold most of the points to drain the other team's tickets.",
+        node,
     );
+    c.entity(about).insert(ChildOf(screen));
 }
 
 /// SELECT SQUAD's first picture and lock, with the four names in the second picture box.
@@ -930,5 +1051,28 @@ mod tests {
             assert_eq!(s.step(page, &a, 5, true), Ok(Screen::Platoon(page)));
         }
         assert_eq!((s.map, s.roster), (MAPS.len() - 1, 4));
+    }
+}
+
+#[cfg(test)]
+mod cover_tests {
+    use super::*;
+
+    /// Gallery order, missing metadata and bad images must not redirect a carousel choice.
+    #[test]
+    fn match_by_name_and_leave_a_fallback() {
+        let data = bf_viewer::json::parse(r#"{"maps":[{"name":"Other"},{"name":"Test","planet":"World","min":16,"max":32,"description":"Test map."}]}"#).unwrap();
+        let words = briefing(&data, "Test").unwrap();
+        assert_eq!(
+            words,
+            [
+                "Recommended for 16 - 32 players.",
+                "Planet: World",
+                "Test map."
+            ]
+        );
+        assert!(briefing(&data, "Other").is_none());
+        assert!(briefing(&data, "Absent").is_none());
+        assert!(decode_cover(b"truncated").is_none());
     }
 }

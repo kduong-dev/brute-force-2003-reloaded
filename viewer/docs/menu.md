@@ -69,10 +69,20 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   SELECT MISSION, PLATOON RULES, SELECT SQUAD and JOIN PLATOON. Join Session shows a pending
   session list, then host-controlled rules and a squad preference for a minimum-size match.
   No session is advertised or joined and no match starts. The last page states what's pending.
-  * SELECT MISSION uses the versus carousel. Its schematic thumbnails use rounded east/south
-    positions from the five #900 guides with two bases and five capture points. Temple Bay,
-    Broken Spire, Ember Isles, Long Array and Shrike Landing are design previews, independent
-    of which maps are installed.
+  * SELECT MISSION uses the versus carousel. Temple Bay, Broken Spire, Ember Isles, Long Array
+    and Shrike Landing are the five #900 designs with both bases and five points. They are
+    previews, independent of which maps are installed.
+  * Local cover drafts (#1028). An optional `platoon-covers.path` beside the executable holds
+    one absolute directory path in plain text. At menu installation, each of those five maps
+    looks up its upright `<name>-128.png` in that directory. The images stay on the local machine.
+    A missing or unreadable image falls back to a diagram of the rounded east/south positions.
+    The optional `texts.json` supplies each map's planet, recommended player range and description
+    by name. The draft recommendations include bots and may exceed the current rules preview's
+    maximum of 32 characters. A missing record falls back to the generic Conquest briefing.
+    Restart after changing the gallery. This preview does not generate covers from saved maps.
+    A private mp1 return to the menu with `BF_TEST_BACK=30` and five Right presses checked
+    each upright cover, briefing, selection border and wrap back to Temple Bay. A unit test
+    checks name lookup, incomplete metadata and a truncated picture.
   * The deathmatch rules record supplies Mode (Conquest), Squads (two to four per team) and
     Bots (fill on or off). SELECT SQUAD uses the game's two spinners for the team and slot,
     then the squad roster, with the same artwork, four names and unlock checks as versus.
