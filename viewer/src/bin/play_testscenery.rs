@@ -81,6 +81,8 @@ pub(super) const DOOR_KEY: KeyCode = KeyCode::KeyC;
 /// `copy_buttons`' step on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum DoorSetting {
+    /// The placed blade hazard (#999).
+    Blades,
     /// how it opens (#1001, #725)
     How,
     /// which half of its leaves does (#725)
@@ -93,6 +95,7 @@ impl DoorSetting {
     /// The ones `piece` has, in their buttons' order: none for one that can't stand open (#1001), and the half only for
     /// a door that has halves.
     fn of(piece: &Piece) -> Vec<DoorSetting> {
+        if piece.blade.is_some() { return vec![DoorSetting::Blades]; }
         let halves = piece.rig.as_ref().is_some_and(|r| r.halves());
         match piece.open {
             None => vec![],
@@ -104,6 +107,7 @@ impl DoorSetting {
     /// Its button on the menu, for a door set as `door` says.
     fn button(self, door: DoorSet) -> super::editor_screen::ToolButton {
         match self {
+            DoorSetting::Blades => blade_button(door),
             DoorSetting::How => door_button(Some(door)),
             DoorSetting::Half => leaf_button(Some(door)),
             DoorSetting::Stays => stays_button(Some(door)),
@@ -112,10 +116,16 @@ impl DoorSetting {
 
     /// Steps it on in the menu's `door`, about to go in as `piece`: what the status bar says of that.
     fn step(self, door: &mut DoorSet, piece: &Piece) -> String {
+        if piece.blade.is_some() && matches!(self, DoorSetting::How | DoorSetting::Blades) {
+            let (to, says) = door.toggle_blade();
+            *door = to;
+            return format!("Shrike {says}");
+        }
         if piece.open.is_none() {
             return "That piece can't open".into();
         }
         let says = match self {
+            DoorSetting::Blades => return "That door has no blades".into(),
             DoorSetting::How => {
                 *door = door.opened(door.how.next());
                 door.says()
@@ -181,7 +191,7 @@ impl Lists {
     /// `Piece::open`): what the selection sets and hangs its switches by (#725). None before the list is
     /// in.
     pub(super) fn door(&self, zone: &str, kind: u32) -> Option<&Piece> {
-        find_piece(self, &format!("{zone}:h_{kind:08x}")).map(|i| source(self, i).1).filter(|p| p.open.is_some())
+        find_piece(self, &format!("{zone}:h_{kind:08x}")).map(|i| source(self, i).1).filter(|p| p.open.is_some() || p.blade.is_some())
     }
 
     /// The lift of level `zone`'s piece of type (or archetype) `kind` (#1001, `Piece::lift`, 0 for a
@@ -197,6 +207,12 @@ impl Lists {
 pub(super) fn door_button(door: Option<DoorSet>) -> super::editor_screen::ToolButton {
     let text = door.map_or_else(|| "Door (C)".to_string(), |d| format!("Door: {} (C)", d.how.word()));
     super::editor_screen::ToolButton { text, on: door.is_some_and(|d| d.shows()) }
+}
+
+/// C toggles the motor and its damage together, both before placement and in the selection.
+pub(super) fn blade_button(door: DoorSet) -> super::editor_screen::ToolButton {
+    let state = if door.blade_off { "off" } else { "on" };
+    super::editor_screen::ToolButton { text: format!("Blades: {state} (C)"), on: !door.blade_off }
 }
 
 /// The leaf's button beside it (#725): which half of the door's leaves opens, lit for one alone; None for a
@@ -899,6 +915,12 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
                          t.elapsed().as_secs_f32() * 1000.0, arena.stats().0);
             }
         }
+        if let Some(rig) = &piece.blade {
+            let moving: Vec<_> = drawn.iter().zip(&parts).filter_map(|(&e, part)| (part.name == rig.axe.name).then_some(e)).collect();
+            if !moving.is_empty() {
+                commands.entity(root).insert(super::placed_doors::Blade { rig: rig.clone(), parts: moving, phase: 0.0 });
+            }
+        }
         commands.entity(root).insert(PlacedScenery { zone: zone.clone(), kind: piece.kind, shape, entry: p.entry, parts: drawn });
         built.placed += 1;
         built.used = menu.clock;
@@ -1099,7 +1121,9 @@ fn panel_text<'a>(lists: &Lists, menu: &Menu, tools: &Tools, placed: impl Iterat
     }
     // (set in edit mode: `DOOR_KEY`)
     let door = menu.door.fit(piece);
-    if door.how != super::placed_doors::Opens::Shut {
+    if piece.blade.is_some() {
+        s += &format!("{}\n", blade_button(door).text);
+    } else if door.how != super::placed_doors::Opens::Shut {
         s += &format!("the door {}\n", door.says());
     }
     // what's placed on this map, by piece
@@ -1124,7 +1148,7 @@ mod door_category_tests {
     /// A piece of 4 parts, 15.9 m across, placed twice, standing open if `opens` (its pose empty).
     fn piece(kind: u32, opens: bool) -> Piece {
         Piece { kind, archetype: kind, placed: 2, parts: 4, size: 15.9, solid: true, common: false,
-                open: opens.then(|| std::sync::Arc::new(vec![])), rig: None, light_usage: 2, lift: None }
+                open: opens.then(|| std::sync::Arc::new(vec![])), rig: None, blade: None, light_usage: 2, lift: None }
     }
 
     /// #1001: a door or gate's row is under "Doors and gates", not its level's category, and names its

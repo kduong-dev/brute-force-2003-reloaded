@@ -69,6 +69,7 @@
 
 use super::*;
 use super::super::damage::{Difficulty, Hit};
+use super::super::{editor, placed_doors};
 
 /// One frame's hit from a damage plate or sphere, waiting for the world (`deal`): the character by
 /// its detector name (`actor_name`), the amount this frame (negative: healing) and the trigger's
@@ -156,6 +157,25 @@ impl Triggers {
     }
 }
 
+/// #999 uses the campaign sphere contact and damage rules for placed axes. The editor
+/// has no scripted team filters, so all living characters are eligible. The two spheres
+/// move with the ring, never with its spinning joint.
+fn blade_hits(hits: &mut Vec<PlateHit>, actors: &[Actor], root: &Transform, blade: &placed_doors::Blade, id: u32, dt: f32) {
+    for (i, &(offset, radius, damage)) in blade.rig.zones.iter().enumerate() {
+        let from = root.transform_point(offset);
+        let at = Mat4::from_translation(from);
+        let inv = Mat4::from_translation(-from);
+        for a in actors {
+            if !inside(Volume::Sphere(radius), &at, &inv, a) { continue }
+            let amount = damage.amount * falloff(damage.falloff, a.feet.distance(from), radius) * dt;
+            if amount > 0.0 {
+                hits.push(PlateHit { victim: a.name, amount, rate: damage.amount, damage_type: damage.damage_type,
+                                     from, by: format!("placed blade {id}/{i}"), kind: "a damage sphere" });
+            }
+        }
+    }
+}
+
 /// The plates' and spheres' hits this frame on the characters (see the module notes): healing raises
 /// the hit points (at most to the most); damage goes through the character's handler (`Hit::on`: the
 /// difficulty step and the factor for its type; none during a cutscene), the first hit from a
@@ -170,12 +190,21 @@ impl Triggers {
 /// takes any character (m09_b's B1) hurts them all.
 #[allow(clippy::too_many_arguments)]
 fn deal(mut tr: ResMut<Triggers>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<GameData>, difficulty: Res<Difficulty>,
-        mut victims: ResMut<PlateVictims>) {
+        mut victims: ResMut<PlateVictims>, time: Res<Time>, placements: Res<editor::Placements>,
+        blades: Query<(Entity, &editor::PlacedId, &Transform, &placed_doors::Blade)>) {
     // (a plate or sphere enabled this frame: its victims' list starts again, hits or none)
     for by in std::mem::take(&mut tr.plate_restarts) {
         victims.0.retain(|(_, b), _| b != &by);
     }
-    let hits = std::mem::take(&mut tr.plate_hits);
+    let mut hits = std::mem::take(&mut tr.plate_hits);
+    if !blades.is_empty() && !super::super::editor_freeze::on() && frame_dt(&time) > 0.0 {
+        let actors = actors(&player, &squad, &game.0);
+        for (root, id, at, blade) in &blades {
+            if placed_doors::blade_on(&placements, id.0, root) {
+                blade_hits(&mut hits, &actors, at, blade, id.0, frame_dt(&time));
+            }
+        }
+    }
     if hits.is_empty() {
         return;
     }

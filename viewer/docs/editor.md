@@ -1367,6 +1367,29 @@ editor, so the keys, the look and the steps are the demo's.
   main's in a fight with the editor off: [testtools/captures.md](testtools/captures.md)); now every other
   schedule runs main's order to the system.
 
+## Shrike blade doors (#999)
+
+Choose the copper veins, plain or blue plates ring under **Doors and gates**. Press **C** or
+click **Blades** to switch both the axe and the hazard on or off. This works before placement
+and on a selected ring. A new ring defaults to on. Turning it off holds the axe still and makes
+the opening safe. The fixed hub and outer ring stay solid. An active ring turns in the editor,
+but only hurts characters in play. A character close to the opening can take damage even between
+swings. The two damage spheres stay with the ring as in Hostile Reception.
+
+The selection's door history and copies carry the switch. A stopped door saves
+`"blades": false` in its scenery entry. No member means on, including in older maps.
+The selection hook `BF_EDITOR_EDIT` runs the same toggle with `door`. `BF_DOOR_LOG=1`
+reports full turns and `BF_COMBAT_LOG=1` reports the sphere hits. See
+[maps/doors-and-gates.md](maps/doors-and-gates.md) for the archive choices.
+
+Checked in private flat-map runs with `BF_TEST_SCENERY_PLACE`, `BF_EDITOR_EDIT` and
+`BF_TEST_MAP_FILE`. The three gallery entries turned at x12, x30 and x24. The plain
+ring at 90 degrees killed Tex. After C, undo, redo, save and reload the same approach
+left him unharmed. A copy stayed off while its original was enabled, turned, moved,
+deleted and restored. Reloading this pair damaged an enemy at the new location and
+left a friendly at the copy and Tex at the old location unharmed. A separate m09_c
+run checked that the campaign still started its three loops from its own triggers.
+
 ## Doors that work (#725)
 
 A door or gate put down with the scenery tool opens and shuts in play, as its level's own does
@@ -1477,8 +1500,7 @@ A door or gate put down with the scenery tool opens and shuts in play, as its le
 * **Between players over the network**: there is no network play yet (#612). A placed door is part of the one game that
   runs it, and #612 has to carry its state.
 * **The map file** keeps the settings on the door's `scenery` entry ("The file", below).
-* **Not here**: gates with no clip that sink, one switch for several doors, a door worked by any trigger (#524 to #527),
-  the blade doors (#999). A gun or a grenade that a map file, or the editor, puts on the dropship's ramp stays in the air
+* **Not here**: gates with no clip that sink, one switch for several doors, a door worked by any trigger (#524 to #527). A gun or a grenade that a map file, or the editor, puts on the dropship's ramp stays in the air
   as the ramp moves from under it: it has no body that could fall till something moves it (play_pickups.rs
   `put_down`), as a pickup and a dropped gun have. Bullet marks and blood on a leaf stay in the air as it opens, as they
   do on a level's own door; on the dropship's ramp, as it lifts, they show. A thrown grenade can go through a shut leaf,

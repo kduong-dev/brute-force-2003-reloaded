@@ -118,6 +118,36 @@ pub const STILL_DOORS: [u32; 6] = [0x1A4F_0280, 0x0841_63AC, 0x1348_3216, 0xF087
 /// stay in their levels' categories.
 pub const NOT_DOORS: [u32; 3] = [0x1E50_B5E0, 0x0942_805A, 0x0D8A_A8F7];
 
+/// Hostile Reception's three axe types (#999), also in STILL_DOORS for their floor lifts.
+pub fn blade_door(kind: u32) -> bool {
+    matches!(kind, 0x1A4F_0280 | 0x0841_63AC | 0x1348_3216)
+}
+
+/// A looping axe and the independent damage spheres in its ring's local coordinates (#486, #488).
+#[derive(Clone, Debug)]
+pub struct BladeRig {
+    pub axe: door_rig::RigLeaf,
+    pub rate: f32,
+    pub zones: Vec<(Vec3, f32, triggers::PlateDamage)>,
+}
+
+/// Use the first looping placement of this type in the source level. The door's two damage
+/// spheres both contain its origin. Store their centres in the frame of that very placement.
+fn blade_rig(game: &Game, piece: &Piece, all: &[&Element], triggers: &[triggers::Trigger]) -> Option<BladeRig> {
+    let axe = door_rig::leaves(game, piece.archetype).into_iter().next()?;
+    all.iter().filter(|e| e.name == h("game-object") && e.attr(H_TYPE).and_then(|v| v.as_hash()) == Some(piece.kind)).find_map(|e| {
+        let at = transform(&e.child(h("transform"))?.text.as_ref()?.floats())?;
+        let entry = triggers.iter().filter(|t| t.objects.contains(&name_of(e))).flat_map(|t| &t.entries)
+            .find(|a| a.anim_loops() && a.anim_clip() == axe.clip)?;
+        let zones = triggers.iter().filter_map(|t| {
+            let triggers::Class::Detector { volume: triggers::Volume::Sphere(r), damage: Some(d), .. } = &t.class else { return None };
+            let centre = at.inverse().transform_point3(t.transform?.w_axis.truncate());
+            (centre.length() <= *r).then_some((centre, *r, *d))
+        }).collect();
+        Some(BladeRig { axe: axe.clone(), rate: entry.time_scale(), zones })
+    })
+}
+
 /// A static scenery type one level places (see the module's rule).
 #[derive(Clone, Debug)]
 pub struct Piece {
@@ -145,6 +175,8 @@ pub struct Piece {
     /// how a door that can stand open gets there (#725): its leaves with their clips, and its doorway
     /// (`door_rig::rig`), what makes a placed one work; None for a piece with no open pose
     pub rig: Option<Arc<DoorRig>>,
+    /// A blade door's looping joint and damage volumes, independent of the opening doors.
+    pub blade: Option<Arc<BladeRig>>,
     /// the light-usage (h_1eb6a442 on the `<game-object>`, level.rs `Placement::light_usage`: the
     /// LU_ table 0x3bf954) the level gives it most often, which the wrapper material's draw 0x9f3c0
     /// reads to pick a pair for its parts (FUN_000dcc10): 1 indoor, 2 outdoor, 3 by its geosets, 0
@@ -324,7 +356,7 @@ fn scan_archive(schemas: &SchemaSet, data_dir: &Path, archive: &str, common: &Li
         let Some(arch) = find(t.mesh) else { continue };
         let s = shape(arch, &find);
         out.push(Piece { kind, archetype: t.mesh, placed: count, parts: s.parts, size: s.size, solid: s.solid,
-                         common: common.archetypes.contains_key(&t.mesh), light_usage: usage.get(&kind).map_or(0, most_used), open: None, rig: None,
+                         common: common.archetypes.contains_key(&t.mesh), light_usage: usage.get(&kind).map_or(0, most_used), open: None, rig: None, blade: None,
                          lift: None });
     }
     // (the doors and gates among them posed open, #1001, and how high each stands over its floor)
@@ -366,16 +398,24 @@ fn pose_doors<'a>(schemas: &SchemaSet, path: &Path, ar: &Archive, level: &Elemen
         let once = played_once(level);
         doors.extend(swing.into_iter().filter(|k| once.contains(k)));
     }
-    if !doors.is_empty() {
+    let blades = out.iter().any(|p| blade_door(p.kind));
+    if blades || !doors.is_empty() {
         // (a Game of the level's objects and those types' clips reads the pose)
         let mut game = Game::empty(schemas.clone());
-        let sets: HashSet<u32> = out.iter().filter(|p| doors.contains(&p.kind)).map(|p| p.archetype).collect();
+        let sets: HashSet<u32> = out.iter().filter(|p| doors.contains(&p.kind) || blade_door(p.kind)).map(|p| p.archetype).collect();
         add_clips(&mut game, path, &sets)?;
         add_archive_objects(&mut game, schemas, ar)?;
         for p in out.iter_mut().filter(|p| doors.contains(&p.kind)) {
             let pose = open_pose(&game, p.archetype);
             p.open = (!pose.is_empty()).then(|| Arc::new(pose));
             p.rig = p.open.as_ref().and_then(|_| door_rig::rig(&game, p.archetype)).map(Arc::new);
+        }
+        if blades {
+            let all = level.walk();
+            let records = triggers::read(&all);
+            for p in out.iter_mut().filter(|p| blade_door(p.kind)) {
+                p.blade = blade_rig(&game, p, &all, &records).map(Arc::new);
+            }
         }
         posed = Some(game);
     }
@@ -673,6 +713,16 @@ pub fn scan_all(schemas: &SchemaSet, data_dir: &Path, archives: &[String]) -> Ve
         }
     });
     share_poses(&mut found);
+    // X0 has no damage triggers. For editor hazards only, give an unguarded ring the matching
+    // m09_c pair (#999). Keep the source axe and its own speed.
+    let pairs: HashMap<_, _> = archives.iter().zip(&found).filter(|(name, _)| name.as_str() == "m09_c")
+        .flat_map(|(_, pieces)| pieces.iter().flatten().flatten())
+        .filter_map(|p| p.blade.as_ref().filter(|b| b.zones.len() == 2).map(|b| (p.kind, b.zones.clone()))).collect();
+    for p in found.iter_mut().flatten().flatten().flatten() {
+        if let (Some(rig), Some(pair)) = (p.blade.as_mut(), pairs.get(&p.kind)) {
+            if rig.zones.is_empty() { Arc::make_mut(rig).zones.clone_from(pair); }
+        }
+    }
     share_lifts(&mut found);
     archives.iter().zip(found).map(|(a, r)| (a.clone(), r.unwrap_or_else(|| Err("not read".into())))).collect()
 }
@@ -758,6 +808,26 @@ mod door_tests {
             zones.sort();
             Some(scan_all(&schemas, &dir, &zones).into_iter().map(|(z, r)| (z, r.expect("every level is read"))).collect())
         }).as_deref()
+    }
+
+    /// #999 uses the campaign clip and both damage records for every gallery variant.
+    #[test]
+    fn placed_blade_rigs() {
+        let Some(levels) = levels() else { return };
+        let mut kinds = HashSet::new();
+        for (zone, pieces) in levels {
+            for p in pieces.iter().filter(|p| blade_door(p.kind)) {
+                let b = p.blade.as_ref().unwrap_or_else(|| panic!("{zone} h_{:08x} missing blade",p.kind));
+                assert_eq!(b.rate, if zone == "m09_x" { 12.0 } else if p.kind == 0x0841_63ac { 30.0 } else { 24.0 });
+                assert_eq!(b.zones.len(), 2);
+                assert!(b.zones.iter().all(|(_,r,d)| *r == 5.0 && d.amount > 0.0));
+                assert!([12.,24.,30.].contains(&b.rate));
+                assert!((b.axe.duration - 23.9667).abs() < 0.001);
+                assert_ne!(b.axe.pose(0.), b.axe.pose(b.axe.duration * 0.25));
+                kinds.insert(p.kind);
+            }
+        }
+        assert_eq!(kinds.len(),3);
     }
 
     /// The pieces of type `kind` in level `zone`'s list.

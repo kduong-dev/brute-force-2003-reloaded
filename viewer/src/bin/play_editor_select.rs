@@ -1412,6 +1412,12 @@ impl Things<'_, '_> {
         }
     }
 
+    /// Only placed axe rings offer the blade toggle. Level triggers keep their own state.
+    fn blade(&self, key: Key) -> bool {
+        let Key::Placed(id) = key else { return false };
+        matches!(self.listing(id).map(|p| &p.thing), Some(Thing::Scenery { kind, .. }) if bf_viewer::bf::pieces::blade_door(*kind))
+    }
+
     /// Whether the leaves of placed door `key` (or of the door it's a switch of) stand in two halves (#725,
     /// `DoorRig::halves`): one of them can open alone.
     fn halves(&self, key: Key) -> bool {
@@ -2876,6 +2882,11 @@ fn edit(op: Op, k: Key, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
                 _ => return cx.say(format!("{name} can't open")),
             };
             let (to, says) = match op {
+                Op::Door(None) if things.blade(k) => {
+                    let (to, says) = was.toggle_blade();
+                    (to, says.into())
+                }
+                _ if things.blade(k) => return cx.say(format!("{name}: use C to switch the blades on or off")),
                 Op::Door(want) => {
                     let to = was.opened(want.unwrap_or_else(|| was.how.next()));
                     (to, to.says())
@@ -3277,7 +3288,8 @@ fn publish(sel: &mut Selection, things: &Things, game: &Game, (catalogue, pieces
                 None => {
                     let mut name = name_of(k, things, game, catalogue);
                     if let Some(door) = things.door_of(k).filter(|_| k == k.door()) {
-                        name += &door.words();
+                        if things.blade(k) { name += if door.blade_off { ", blades off" } else { ", blades on" }; }
+                        else { name += &door.words(); }
                     }
                     if let Some(l) = things.light_of(k).filter(|&l| l != LightUse::Level) {
                         name += &format!(", {} light", l.word());
@@ -3292,7 +3304,12 @@ fn publish(sel: &mut Selection, things: &Things, game: &Game, (catalogue, pieces
     let light = sel.picked.and_then(|k| things.light_of(k));
     let door = sel.picked.and_then(|k| things.door_of(k));
     let leaf = door.filter(|_| sel.picked.is_some_and(|k| things.halves(k)));
-    tool.show(buttons(sel, light, door, leaf), lines.map(|l| super::editor_screen::note_line(&l)).join("\n"));
+    let mut list = buttons(sel, light, door, leaf);
+    if let Some(d) = door.filter(|_| sel.picked.is_some_and(|k| things.blade(k))) {
+        // The selection's Door action is button 14 (see pressed).
+        list[14] = super::testscenery::blade_button(d);
+    }
+    tool.show(list, lines.map(|l| super::editor_screen::note_line(&l)).join("\n"));
 }
 
 /// The panel's notes with nothing selected, its first two lines (the third is `edits`): each fits

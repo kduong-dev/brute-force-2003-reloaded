@@ -1053,6 +1053,7 @@ const SWITCH_KEYS: [&str; 2] = ["switch_front", "switch_back"];
 /// put it, in the door's own frame (m, its height over the door's floor, and rad), or `"none"` if it was
 /// deleted.
 fn door_json(m: &mut Vec<(&str, Value)>, door: &DoorSet) {
+    if door.blade_off { m.push(("blades", Value::Bool(false))); }
     match door.how {
         Opens::Shut => {}
         Opens::Open => m.push(("pose", Value::text("open"))),
@@ -1123,7 +1124,7 @@ fn door_at(v: &Value) -> Result<DoorSet, String> {
             },
         };
     }
-    Ok(DoorSet { how, half, switches, stays_open: flag_at(v, "stays_open", false)? })
+    Ok(DoorSet { how, half, switches, blade_off: !flag_at(v, "blades", true)?, stays_open: flag_at(v, "stays_open", false)? })
 }
 
 /// A placed thing read (`placement_json`), or why it can't be: its number and an NPC's number from 1 to
@@ -2780,6 +2781,21 @@ mod tests {
         assert_eq!(VERSION, 1);
     }
 
+    /// A stopped blade remains safe across a map round trip. No setting means on.
+    #[test]
+    fn blade_setting_round_trips() {
+        let mut map = MapFile { version: VERSION, level: "flat".into(), ..default() };
+        for id in 1..=2 {
+            let door = DoorSet { blade_off: id == 2, ..default() };
+            let thing = FileThing::Scenery { zone: "m09_c".into(), kind: 0x0841_63ac, archetype: 0x0841_63ac,
+                                             light: LightUse::Level, door, lift: 4.2 };
+            map.placed.push(FilePlacement { id, thing, at: Vec3::ZERO, yaw: 0.5, air: false, sunk: 0.0 });
+        }
+        let text = map.to_json();
+        assert_eq!(text.matches("blades").count(), 1);
+        assert_eq!(MapFile::from_json(&text).unwrap().0, map);
+    }
+
     /// #1001: a door standing open is written `"pose": "open"` (a shut one with no member, as a file
     /// from before it), and read back the same; `"shut"` reads shut, anything else skips its entry,
     /// saying why, and keeps it.
@@ -2822,7 +2838,7 @@ mod tests {
                                                                              light: LightUse::Level, door, lift: -0.26 },
                                               at: Vec3::new(1.0, -1.31, 2.0), yaw: 0.5, air: false, sunk: 0.0 };
         let moved = SwitchAt::At { at: Vec3::new(-6.47, 0.1, 1.0 / 3.0), yaw: -1.5708 };
-        let set = |how, half, switches| DoorSet { how, half, switches, stays_open: false };
+        let set = |how, half, switches| DoorSet { how, half, switches, stays_open: false, ..default() };
         let beside = [SwitchAt::Beside; 2];
         let once = |set: DoorSet| DoorSet { stays_open: true, ..set };
         let placed = [set(Opens::Automatic, None, beside), once(set(Opens::Automatic, Some(Side::Left), beside)), set(Opens::Green, None, beside),

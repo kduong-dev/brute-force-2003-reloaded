@@ -221,6 +221,8 @@ pub(super) enum SwitchAt {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) struct DoorSet {
     pub(super) how: Opens,
+    /// #999 keeps the axe and damage together. Old maps default to a live blade.
+    pub(super) blade_off: bool,
     /// the half of its leaves that opens, the other staying shut (`DoorRig::halves`); None: all of them
     pub(super) half: Option<Side>,
     /// its switches: the one before the door and the one behind it. A door opened with a switch puts both down by itself (the
@@ -241,6 +243,42 @@ pub(super) enum Shape {
     Open(Option<Side>),
     /// one that works (`PlacedDoor`)
     Works(Option<Side>),
+}
+
+/// A placed blade door (#999). Its root owns both the parts and damage volumes, so
+/// despawning or remaking the placement removes or recreates both at once.
+#[derive(Component)]
+pub(super) struct Blade {
+    pub(super) rig: std::sync::Arc<bf_viewer::bf::pieces::BladeRig>,
+    pub(super) parts: Vec<Entity>,
+    pub(super) phase: f32,
+}
+
+/// Check the current listing as well as the entity. Undo can reuse the placement number.
+pub(super) fn blade_on(placements: &Placements, id: u32, root: Entity) -> bool {
+    placements.get(id).is_some_and(|p| p.now == editor::Now::Here && p.entity == Some(root)
+        && p.thing.door().is_some_and(|d| !d.blade_off))
+}
+
+/// Sample the source clip on the moving meshes only. Off holds the last pose. The ring
+/// and hub plate keep their original collision at every angle, as on the campaign maps.
+fn spin(time: Res<Time>, placements: Res<Placements>, mut axes: Query<(Entity, &editor::PlacedId, &mut Blade)>,
+        mut parts: Query<&mut Transform, Without<Blade>>) {
+    let dt = frame_dt(&time);
+    if dt <= 0.0 || editor_freeze::on() { return }
+    for (root, id, mut b) in &mut axes {
+        if !blade_on(&placements, id.0, root) { continue }
+        let next = b.phase + dt * b.rig.rate;
+        let duration = b.rig.axe.duration;
+        if next >= duration && std::env::var("BF_DOOR_LOG").is_ok() {
+            println!("blade {}: turn at x{}, {} moving meshes", id.0, b.rig.rate, b.parts.len());
+        }
+        b.phase = next.rem_euclid(duration);
+        let pose = b.rig.axe.pose(b.phase);
+        for &e in &b.parts {
+            if let Ok(mut t) = parts.get_mut(e) { *t = pose; }
+        }
+    }
 }
 
 impl DoorSet {
@@ -267,8 +305,14 @@ impl DoorSet {
     /// out (`shape`).
     pub(super) fn fit(self, piece: &Piece) -> DoorSet {
         let how = if self.shape(piece) == Shape::Shut { Opens::Shut } else { self.how };
-        DoorSet { how, half: self.half.filter(|_| piece.rig.as_ref().is_some_and(|r| r.halves())), switches: default(),
+        DoorSet { how, blade_off: self.blade_off && piece.blade.is_some(), half: self.half.filter(|_| piece.rig.as_ref().is_some_and(|r| r.halves())), switches: default(),
                   stays_open: self.stays_open && piece.rig.is_some() }
+    }
+
+    /// Switch a blade door between a stopped safe ring and the source level's hazard.
+    pub(super) fn toggle_blade(self) -> (DoorSet, &'static str) {
+        let to = DoorSet { blade_off: !self.blade_off, ..self };
+        (to, if to.blade_off { "blades off" } else { "blades on" })
     }
 
     /// Whether its button is lit: it doesn't stay shut.
@@ -472,6 +516,7 @@ pub struct PlacedDoorUpdate;
 pub fn plugin(app: &mut App) {
     app.init_schedule(PlacedDoorUpdate);
     app.world_mut().resource_mut::<MainScheduleOrder>().insert_after(VehicleUpdate, PlacedDoorUpdate);
+    app.add_systems(PlacedDoorUpdate, spin.run_if(in_state(AppState::Playing)));
     app.add_systems(PlacedDoorUpdate, (ready, door_switches::uses, work, door_switches::hang, door_switches::show, sounds).chain()
         .run_if(in_state(AppState::Playing)));
 }
@@ -1054,6 +1099,32 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Switching a blade affects just its own listing. A replacement with the same id
+    /// must not reactivate a deleted ring while the despawn is pending.
+    #[test]
+    fn blades_follow_their_placement() {
+        let mut world = World::new();
+        let mut placements = Placements::default();
+        let root = world.spawn_empty().id();
+        let copy = world.spawn_empty().id();
+        let thing = editor::Thing::Scenery { zone: "m09_c".into(), kind: 0x0841_63ac, archetype: 1, light: default(),
+                                              door: default(), lift: Some(4.2), wall: true };
+        placements.add_as(1, thing.clone(), Vec3::ZERO, 0.0, false, Some(root));
+        placements.add_as(2, thing.clone(), Vec3::X, 0.0, false, Some(copy));
+        let (off, _) = DoorSet::default().toggle_blade();
+        assert!(placements.set_door(1, off));
+        assert!(!blade_on(&placements, 1, root));
+        assert!(blade_on(&placements, 2, copy));
+        assert!(placements.set_door(1, off.toggle_blade().0));
+        assert!(blade_on(&placements, 1, root));
+        placements.take(1).unwrap();
+        assert!(!blade_on(&placements, 1, root));
+        let replacement = world.spawn_empty().id();
+        placements.add_as(1, thing, Vec3::Z, 1.0, false, Some(replacement));
+        assert!(!blade_on(&placements, 1, root));
+        assert!(blade_on(&placements, 1, replacement));
     }
 
     /// A new round puts back the doors set to stay open, for `work` to start them shut, and leaves the others as they are.

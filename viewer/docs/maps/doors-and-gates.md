@@ -137,6 +137,14 @@
         death's look and sound at a door and where the zones really begin (no footage yet), the green bands'
         material (type h_15b68988: alpha-blended, glowing; drawn opaque and lit) and the green haze (a
         `particle-fog-object`, not read), so the demo's doors turn but look duller than the game's.
+      * **Placed Shrike blades** (#999, [editor.md](../editor.md)). The scenery scan takes the
+        first looping placement of the chosen type in its archive. It reads the clip and speed
+        and transforms the two damage sphere centres into that ring's frame. The plain and blue
+        plate variants in m09_c run at x30 and x24. Copper veins runs at x24 in m09_b and m09_c,
+        x12 in m09_x. X0 has no spheres, so Reloaded gives the editor's copy the m09_c copper
+        pair. These are always active while the blade switch is on and apply to all characters,
+        without the campaign's detector filters or switch scripts. The editor leaves the level's
+        own triggers alone. The data test checks every variant's duration, pose, rate and zones.
       * **The other looping props** (43 objects in 9 levels; the door survey counted 42: it left
         m08_b's dish h_e975ce4f, which has a transform channel, out of its looping-only objects
         because its trigger h_11f226af has a second entry, on USE_OBJECT, action STOP, limit 1.
