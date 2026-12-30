@@ -6347,7 +6347,8 @@ its pilot leaves. This setting is local to the flight. Shrike bridges, helicopte
 ships do not have this control.
 
 `play_ship_gear.rs` separates the legs from the exterior using the welded pieces and bounds
-from `phoenix/hull.rs`. The hinge and travel of the legs are estimates. The Atlas uses the
+from `phoenix/hull.rs`. The Phoenix keeps the upper ends of both struts fixed in the wells
+to stop them protruding above the roof. Only the pads translate at full size. The hinge and travel of the legs are estimates. The Atlas uses the
 original ramp hinge and 1.47 s from e10. The Phoenix rotates the existing ramp and its struts
 over 2.5 s. Both undercarriages take 3 s per #1043. The interior door and external controls
 are separate from the pilot toggle. Collision is refitted under the ship's existing arena

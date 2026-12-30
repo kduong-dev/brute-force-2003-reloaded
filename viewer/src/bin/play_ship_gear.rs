@@ -3,7 +3,14 @@ use super::*;
 use bf_viewer::ship_rooms::{pieces, Sheet, Triangle};
 
 /// The kit's named children. The Phoenix guns remain separate.
-const PARTS: [&str; 4] = ["nose strut", "nose wheels", "left skid", "right skid"];
+const PARTS: [&str; 5] = ["nose strut", "nose wheels", "left skid", "right skid", "Phoenix skid pads"];
+
+/// Top of the Phoenix leg envelope, from the borrowed Atlas leg's upper bound in phoenix/hull.rs.
+const LEG_TOP: f32 = -6.63 + (5.05 + 0.94) * 0.82;
+/// Estimated attachment to the rigid pad, just above its sole. Travel matches the existing gear.
+const LEG_FOOT: f32 = -6.63 + 0.25;
+/// Upward travel in metres for the pads under the Phoenix side armour (#1043).
+const PAD_RISE: f32 = 3.24;
 
 /// Match welded parts against the boxes used to borrow the Atlas legs in phoenix/hull.rs.
 /// Transform the bounds back to Atlas space for the Phoenix's mirrored wheels and scaled skids.
@@ -23,6 +30,8 @@ fn leg(model: Model, lo: Vec3, hi: Vec3) -> Option<usize> {
     if lo.x * hi.x > 0. && a.x.max(b.x) <= 7.62 && a.y >= -1.02 &&
         ((a.x.min(b.x) >= 3.08 && b.y <= 5.07 && a.z >= -1.62 && b.z <= 1.22) ||
          (a.x.min(b.x) >= 5.88 && b.y <= 0.02 && a.z >= -4.72 && b.z <= 3.82)) {
+        // Keep both long shoes rigid while the struts telescope. Use the pad box above.
+        if phoenix && a.x.min(b.x) >= 5.88 && b.y <= 0.02 { return Some(4); }
         return Some(if lo.x < 0. { 2 } else { 3 });
     }
     None
@@ -41,15 +50,16 @@ pub(in crate) fn hull<R: Copy + PartialEq>(looks: &mut ship_kit::Looks<R>, hull:
             *hi = hi.max(c.at);
         }
     }
-    let mut sheets: [Vec<Sheet>; 5] = std::array::from_fn(|_| hull.iter().map(|s| Sheet {
+    let mut sheets: [Vec<Sheet>; PARTS.len() + 1] = std::array::from_fn(|_| hull.iter().map(|s| Sheet {
         material: s.material, indoor: s.indoor, tris: vec![],
     }).collect());
     for (t, g) in tris.into_iter().zip(groups) {
         let (lo, hi) = bounds[&g];
-        sheets[leg(model, lo, hi).unwrap_or(4)][t.geoset].tris.push(t.corners);
+        sheets[leg(model, lo, hi).unwrap_or(PARTS.len())][t.geoset].tris.push(t.corners);
     }
     for (index, mut set) in sheets.into_iter().enumerate() {
         set.retain(|s| !s.tris.is_empty());
+        if set.is_empty() { continue; }
         let parts = looks.dressed(&set, None, |m| {
             if model == Model::Phoenix { (m.cull_mode, m.double_sided) = (None, true); }
         });
@@ -111,7 +121,14 @@ fn eased(t: f32) -> f32 { t * t * (3. - 2. * t) }
 fn pose(model: Model, i: usize, t: f32) -> Transform {
     let phoenix = model == Model::Phoenix;
     if i >= 2 {
-        return Transform::from_translation(Vec3::Y * t * if phoenix { 3.24 } else { 3.6 });
+        if !phoenix { return Transform::from_translation(Vec3::Y * t * 3.6); }
+        let rise = t * PAD_RISE;
+        if i == 4 { return Transform::from_translation(Vec3::Y * rise); }
+        // Translating the full strut pushed its cap through the roof. Hold the upper
+        // mount in the well while the lower end follows the shoe throughout a reversal.
+        let scale = 1. - rise / (LEG_TOP - LEG_FOOT);
+        return Transform::from_translation(Vec3::Y * LEG_TOP * (1. - scale))
+            .with_scale(Vec3::new(1., scale, 1.));
     }
     let hinge = if phoenix { Vec3::new(0., -3.1, -9.6) } else { Vec3::new(0.19, 2.55, -17.) };
     let axle = hinge - Vec3::Y * 2.95;
@@ -222,6 +239,22 @@ mod tests {
         }
     }
 
+    /// The two mounts must stay under the roof throughout the stroke, including partial retraction.
+    #[test]
+    fn phoenix_mounts_stay_in_the_wells() {
+        for step in 0..=45 {
+            let t = eased(step as f32 / 45.);
+            let pad = pose(Model::Phoenix, 4, t);
+            assert_eq!(pad.scale, Vec3::ONE);
+            for i in [2, 3] {
+                let leg = pose(Model::Phoenix, i, t);
+                assert!((leg.transform_point(Vec3::Y * LEG_TOP).y - LEG_TOP).abs() < 1e-5);
+                let foot = Vec3::Y * LEG_FOOT;
+                assert!(leg.transform_point(foot).distance(pad.transform_point(foot)) < 1e-5);
+            }
+        }
+    }
+
     /// The pads move up on both sides and all parts return to the original hull coordinates.
     #[test]
     fn stow_and_deploy() {
@@ -229,7 +262,10 @@ mod tests {
             for i in 0..4 {
                 assert_eq!(pose(model, i, 0.), Transform::IDENTITY);
                 let raised = pose(model, i, 1.);
-                if i >= 2 { assert!(raised.translation.y > 3.); }
+                if i >= 2 {
+                    let foot = Vec3::Y * LEG_FOOT;
+                    assert!(raised.transform_point(foot).y - foot.y > 3.);
+                }
                 else {
                     let axle = if model == Model::Phoenix { Vec3::new(0., -6.05, -9.6) } else { Vec3::new(0.19, -0.4, -17.) };
                     assert!(raised.transform_point(axle).y > axle.y + 2.);

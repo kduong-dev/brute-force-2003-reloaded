@@ -17,7 +17,15 @@ as many as a map wants, and the map files keep it (#1016: [editor.md](../editor.
 map. The wrecks stay as the game has them, and a map without the ship is as it was: no file is read for it, and nothing of it is drawn, lit
 or solid. Hold E (pad X) at the left pilot seat to fly. Its engines respond to thrust and height.
 See [large aircraft](../play/vehicles.md#large-aircraft) for controls and checks. G at the pilot seat raises the ramp and stows the nose wheels and both skids.
-Press again to deploy them. See [pilot gear](../play/vehicles.md#pilot-ramp-and-landing-gear-1043).
+Press again to deploy them. The skid mounts stay inside the hull as the struts shorten.
+The pads rise 3.24 m. The upper stop comes from the bounding box of the borrowed Atlas leg,
+and the attachment is estimated at 25 cm above the sole. See `play_ship_gear.rs`.
+
+Checked on the flat map from the front, side, rear and above. With `BF_PHOENIX=60,0`,
+`BF_TEST_SHIP_WALK="-0.95,-7.65,-2.3"`, `BF_TEST_USE="2,0.5"`,
+`BF_TEST_KEYS="3,w,3;4,v,14;8,g;13,g"` and `BF_TEST_MOUSE="4.5,26,-6,1"`, the side
+view showed a clear roof throughout retraction. Comparing with the previous build, the
+deployed frames matched before and after the cycle in all four views. See [pilot gear](../play/vehicles.md#pilot-ramp-and-landing-gear-1043).
 Its guns and its rockets are there and don't fire,
 nobody sits in its seats, and the AI knows no way through it: "Not done", below.
 
