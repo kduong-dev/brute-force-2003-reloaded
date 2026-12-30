@@ -4851,7 +4851,28 @@ changes with the layout. Hummers keep their own steering and camera.
 `play_flight_aim.rs` uses the rifle mouse scale and the profile's stick sensitivity. It reads the turret
 pad's calibrated sticks and test hooks. In Standard, pushing the mouse toward the top of the desk
 dips the nose. Free look still follows the on-foot camera convention. A 0.2 s pause lets the pilot reposition the mouse. With no
-more input the tilt decays and the craft brakes to a hover by default.
+more input the tilt decays by default. A large ship returns to its selected throttle.
+
+**Large ship throttle.** On Atlas, Phoenix, the Shrike Dropship and Ship-X in Rifle aim,
+scroll up or down by 5 percentage points per notch. Hold Shift to increase or Ctrl to decrease
+by 25 points per second. Both sides of the keyboard work. The HUD shows the selected percentage.
+It starts at zero each time a pilot takes the controls and resets on switching to Classic.
+The wheel changes items again after leaving the ship. Helicopters retain pitch-based travel.
+
+Level the nose and use 0% to hover, 25% for slow maneuvering, 50% for cruise or 100% for full
+forward thrust. The steady level speeds at full throttle are 7 m/s for Atlas and the Dropship
+and 14 m/s for Phoenix and Ship-X. The setting persists through turns and free look. Pitch still
+provides low-speed movement at idle. At full throttle a nose-down push adds up to 25% to cruise
+speed, a climb reduces forward thrust by up to 20% and a vertical dive directs motion down.
+These are Reloaded handling choices. The percentage is a control setting, independent of actual
+speed. Hover Assist levels the nose without moving the throttle.
+
+Checked at 15 fps using the four pilot stations and `BF_TEST_ITEM_INPUT="6:wheel:10;11:wheel:10;17:wheel:-20"`
+with `BF_TEST_KEYS="3,w,3;7,v,2"` and `BF_TEST_MOUSE="7.5,14,0,1;14,0,-6,1"`. At 50% Atlas and
+the Dropship held 3.50 m/s and Phoenix and Ship-X held 7.00 m/s. Free look changed the view
+without turning the ship. All four accelerated at 100%, gained speed in the dive and slowed
+to a hover at idle. An Atlas run with Shift and Ctrl also changed the HUD percentage.
+The Classic Phoenix ignored the wheel. Wheel line and pixel scaling are covered by unit tests.
 
 OPTIONS / CONTROLS / Hover Assist is saved as `gameplay.hover_assist` and defaults to On.
 With it Off, release holds the commanded pitch on helicopters and large ships. Aim back toward

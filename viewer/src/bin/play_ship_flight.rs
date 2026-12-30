@@ -99,6 +99,8 @@ struct Ride {
     space: bool,
     velocity: Vec3,
     home_y: f32,
+    /// Fraction of cruise thrust held until the next wheel or key adjustment on this ride.
+    throttle: f32,
     /// Aim and camera offsets for #1006. Classic leaves both at rest.
     aim: flight_aim::Aim,
     /// Rotation before applying pitch and bank, kept so a pilot can walk on the deck after leaving.
@@ -115,6 +117,11 @@ pub(super) struct Pilot {
 }
 
 impl Pilot {
+    /// Percentage shown on the flight HUD. A Shrike visitor has no throttle until taking control.
+    pub(super) fn throttle(&self) -> Option<u8> {
+        self.ride.as_ref().filter(|r| r.flying).map(|r| (r.throttle * 100.).round() as u8)
+    }
+
     /// Only a controlling pilot may operate equipment on this root.
     pub(super) fn aircraft(&self) -> Option<Entity> {
         self.ride.as_ref().filter(|r| r.flying).map(|r| r.root)
@@ -312,7 +319,7 @@ fn station(mut pilot: ResMut<Pilot>, mut player: ResMut<Player>, mut panel: ResM
         return;
     }
     let (back, yaw) = if bridge { (feet, player.yaw) } else { (at.compute_matrix().inverse().transform_point3(feet), player.yaw - heading(at)) };
-    pilot.ride = Some(Ride { root, back, yaw, flying: !bridge, released: false, velocity: Vec3::ZERO, space: false, home_y: at.translation.y, aim: default(), level: None });
+    pilot.ride = Some(Ride { root, back, yaw, flying: !bridge, released: false, velocity: Vec3::ZERO, space: false, home_y: at.translation.y, throttle: 0., aim: default(), level: None });
     *PILOT.lock().unwrap() = Some(player.who());
     player.use_held = false;
     player.leave_scope();
@@ -352,6 +359,24 @@ fn course(at: &Transform, r: &Ride) -> f32 {
     heading(&Transform::from_rotation(r.level.unwrap_or(at.rotation)))
 }
 
+/// Reloaded tuning: five percent per notch, or four seconds across the range on the keyboard.
+/// Keep fine scroll fractions. The pixel scale is shared with the on-foot item wheel.
+fn throttle_input(value: f32, lines: f32, keys: &ButtonInput<KeyCode>, dt: f32) -> f32 {
+    let up = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
+    let down = keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
+    let next = value + lines * 0.05 + (up as i8 - down as i8) as f32 * 0.25 * dt;
+    if next < 0.00001 { 0. } else { next.min(1.) }
+}
+
+/// At level pitch the throttle sets cruise speed. Keep the old pitch authority in a hover,
+/// taper it to a quarter at full power and direct thrust down as the nose goes vertical.
+/// Rising trades speed for height. The climb penalty and dive headroom are Reloaded tuning.
+fn thrust(throttle: f32, forward: f32, dive: f32, vy: f32) -> f32 {
+    let horizontal = (dive * std::f32::consts::FRAC_PI_2).cos().max(0.);
+    let climb = (vy / 8.).clamp(0., 1.);
+    throttle * horizontal * (1. - 0.2 * climb) + forward * (1. - 0.75 * throttle)
+}
+
 /// #1006 adapted to VTOL. The wing share rises smoothly from a quarter to full cruise.
 /// At speed the bank turns the velocity with the fuselage, while slip and braking take longer.
 /// Near the ground reduce lean to keep the wing tips clear. These responses are Reloaded choices.
@@ -370,7 +395,8 @@ fn vtol(at: &mut Transform, r: &mut Ride, craft: Craft, input: flight_aim::Push,
     let height = (at.translation.y - floor).max(0.);
     let clear = (height / 10.).clamp(0., 1.);
     let slide = r.aim.slide * (0.65 - 0.55 * wing);
-    let target = facing * Vec3::new(slide, 0., -c.forward).clamp_length_max(1.) * top;
+    let drive = thrust(r.throttle, c.forward, r.aim.dive(), r.velocity.y);
+    let target = facing * Vec3::new(slide, 0., -drive).clamp_length_max(drive.max(1.)) * top;
     let across = Quat::from_rotation_y(delta * wing) * r.velocity.with_y(0.);
     let drift = across.lerp(target, 1. - (-(2.6 - 2.0 * wing) * dt).exp());
     // Leave at least a half hull length to recover. Use the same sizes as the collision sweep.
@@ -447,8 +473,12 @@ pub(super) fn fly(aim_input: flight_aim::Input, mut commands: Commands, mut pilo
             let c = chopper::controls(&mut pad, now, &keys, &pads, hook, held, r.space);
             if let Some(level) = r.level.take() { next.rotation = level; }
             r.aim = default();
+            r.throttle = 0.;
             steer(&mut next, r, s.craft, c, dt, floor);
         } else {
+            if !score_board::is_open() {
+                r.throttle = throttle_input(r.throttle, aim_input.items.ship_wheel, &keys, dt);
+            }
             let input = aim_input.read(&mut pad, &keys, &pads, now, dt, held, hook, true);
             vtol(&mut next, r, s.craft, input, dt, floor);
         }
@@ -465,7 +495,7 @@ pub(super) fn fly(aim_input: flight_aim::Input, mut commands: Commands, mut pilo
             if !up && airborne { commands.entity(root).remove::<Airborne>(); }
             if log() {
                 let pitch = (at.rotation * Vec3::NEG_Z).y.clamp(-1., 1.).asin().to_degrees();
-                println!("ship: {:?} at {:.2}, yaw {:.2}, speed {:.2}, pitch {pitch:.1}", s.craft, at.translation, course(&at, r), r.velocity.length());
+                println!("ship: {:?} at {:.2}, yaw {:.2}, speed {:.2}, pitch {pitch:.1}, throttle {:.0}%, across {:.2}", s.craft, at.translation, course(&at, r), r.velocity.length(), r.throttle * 100., r.velocity.xz().length());
             }
         }
     } else { r.space = false; }
@@ -516,12 +546,59 @@ mod tests {
         }
     }
 
+    /// Wheel lines and trackpad pixels feed the same persistent, bounded setting.
+    #[test]
+    fn wheel_throttle() {
+        use bevy::input::mouse::MouseScrollUnit;
+        let mut keys = ButtonInput::default();
+        let mut scroll = AccumulatedMouseScroll { unit: MouseScrollUnit::Line, delta: Vec2::Y * 5. };
+        let quarter = throttle_input(0., itembox::wheel_lines(&scroll), &keys, 1. / 15.);
+        assert_eq!(quarter, 0.25);
+        scroll.unit = MouseScrollUnit::Pixel;
+        scroll.delta.y = 5. * itembox::WHEEL_PIXELS;
+        assert_eq!(throttle_input(quarter, itembox::wheel_lines(&scroll), &keys, 1. / 60.), 0.5);
+        scroll.delta.y = 0.;
+        assert_eq!(throttle_input(quarter, itembox::wheel_lines(&scroll), &keys, 4.), quarter);
+        keys.press(KeyCode::ShiftLeft);
+        assert_eq!(throttle_input(quarter, itembox::wheel_lines(&scroll), &keys, 4.), 1.);
+        keys.release(KeyCode::ShiftLeft);
+        keys.press(KeyCode::ControlLeft);
+        assert_eq!(throttle_input(quarter, itembox::wheel_lines(&scroll), &keys, 2.), 0.);
+        keys.release(KeyCode::ControlLeft);
+        scroll.delta.y = -30. * itembox::WHEEL_PIXELS;
+        assert_eq!(throttle_input(1., itembox::wheel_lines(&scroll), &keys, 0.1), 0.);
+    }
+
+    /// Level cruise holds its setting, a dive gains speed and returning to idle brakes to hover.
+    #[test]
+    fn persistent_cruise() {
+        for craft in [Craft::Atlas, Craft::Phoenix, Craft::Dropship, Craft::ShipX] {
+            for fps in [15, 30, 60] {
+                let mut r = Ride { root: Entity::PLACEHOLDER, back: Vec3::ZERO, yaw: 0., flying: true, released: true,
+                    space: false, velocity: Vec3::ZERO, home_y: 0., throttle: 0.5, aim: default(), level: None };
+                let mut at = Transform::from_xyz(0., 40., 0.);
+                let dt = 1. / fps as f32;
+                for _ in 0..5 * fps { vtol(&mut at, &mut r, craft, default(), dt, 0.); }
+                assert!((-r.velocity.z / craft.top_speed() - 0.5).abs() < 0.001);
+                assert_eq!(at.translation.y, 40.);
+                r.throttle = 1.;
+                for _ in 0..5 * fps { vtol(&mut at, &mut r, craft, flight_aim::Push::test(0., 1., 0.), dt, 0.); }
+                assert!(-r.velocity.z > craft.top_speed() && at.translation.y < 40.);
+                r.throttle = 0.;
+                for _ in 0..9 * fps { vtol(&mut at, &mut r, craft, default(), dt, 0.); }
+                assert_eq!(r.velocity, Vec3::ZERO);
+            }
+        }
+        assert!(thrust(1., 0., 0., 8.) < thrust(1., 0., 0., 0.));
+        assert!(thrust(1., 0., 1., -10.) < 0.001);
+    }
+
     /// A ship at altitude can point straight down without reversing its heading at the pole.
     #[test]
     fn vertical_dive_keeps_course() {
         for craft in [Craft::Atlas, Craft::Phoenix, Craft::Dropship, Craft::ShipX] {
             let mut r = Ride { root: Entity::PLACEHOLDER, back: Vec3::ZERO, yaw: 0., flying: true, released: true,
-                space: false, velocity: Vec3::ZERO, home_y: 0., aim: default(), level: None };
+                space: false, velocity: Vec3::ZERO, home_y: 0., throttle: 0., aim: default(), level: None };
             let mut at = Transform::from_xyz(0., 90., 0.).with_rotation(Quat::from_rotation_y(1.2));
             for _ in 0..90 {
                 vtol(&mut at, &mut r, craft, flight_aim::Push::dive_test(), 1. / 30., 0.);
@@ -542,7 +619,7 @@ mod tests {
         for craft in [Craft::Atlas, Craft::Phoenix, Craft::Dropship, Craft::ShipX] {
             for fps in [15, 30, 60] {
                 let mut r = Ride { root: Entity::PLACEHOLDER, back: Vec3::ZERO, yaw: 0., flying: true, released: true,
-                    space: false, velocity: Vec3::ZERO, home_y: 0., aim: default(), level: None };
+                    space: false, velocity: Vec3::ZERO, home_y: 0., throttle: 0., aim: default(), level: None };
                 let mut at = Transform::IDENTITY;
                 let mut fly = |lift, forward, slide, seconds| {
                     let input = flight_aim::Push::test(lift, forward, slide);
@@ -569,7 +646,7 @@ mod tests {
     fn all_four_ships_respond_to_the_pilot() {
         for craft in [Craft::Atlas, Craft::Phoenix, Craft::Dropship, Craft::ShipX] {
             let mut r = Ride { root: Entity::PLACEHOLDER, back: Vec3::ZERO, yaw: 0.0, flying: true, released: true,
-                               space: false, velocity: Vec3::ZERO, home_y: 0.0, aim: default(), level: None };
+                               space: false, velocity: Vec3::ZERO, home_y: 0.0, throttle: 0., aim: default(), level: None };
             let mut at = Transform::IDENTITY;
             let mut push = |c: chopper::Controls, seconds: usize| {
                 for _ in 0..seconds * 30 { steer(&mut at, &mut r, craft, c, 1.0 / 30.0, 0.0); }

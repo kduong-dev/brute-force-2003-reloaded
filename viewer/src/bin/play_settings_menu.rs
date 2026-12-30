@@ -345,14 +345,14 @@ const FLIGHT: Row = Row {
     label: Say::Demo("Flight:"),
     control: Control::Spinner { choices: &[Say::Demo("Rifle aim"), Say::Demo("Classic")],
         get: |s| usize::from(s.classic_flight), set: |s, i| s.classic_flight = i == 1 },
-    about: &[Say::Demo("Mouse / RS to pitch and turn. W/S or triggers for height. A/D or LS to slide. Hold V or click and hold RS to look."),
+    about: &[Say::Demo("Mouse / RS to steer. W/S or triggers for height. A/D or LS to slide. Hold V or RS to look. Ship throttle: wheel or Shift/Ctrl."),
              Say::Demo("W/S forward and back. A/D turn. Space climbs, Shift descends. On a pad use LS and the triggers.")],
 };
 /// #1006. Classic always keeps its original hover behavior.
 const HOVER_ASSIST: Row = Row {
     label: Say::Demo("Hover Assist:"),
     control: Control::Spinner { choices: ON_OFF, get: |s| on_off(s.hover_assist), set: |s, i| s.hover_assist = i == 0 },
-    about: &[Say::Demo("Rifle aim levels the nose and slows to a hover when you stop aiming. Classic always uses assist."),
+    about: &[Say::Demo("Rifle aim levels the nose when you stop aiming. Set ship throttle to zero to hover. Classic always uses assist."),
              Say::Demo("Rifle aim holds your pitch. Aim the other way to level the nose and slow down. Classic always uses assist.")],
 };
 /// HUD (the demo's own, #510): `Settings::hud`, what `BF_NO_HUD` turns off (which still wins):

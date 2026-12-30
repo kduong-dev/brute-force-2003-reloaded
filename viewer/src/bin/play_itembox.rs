@@ -218,6 +218,8 @@ pub struct ItemInput {
     pub stick: Vec2,
     /// the wheel's whole notches this frame, up + (the next item: the product owner's call D2)
     pub wheel: i32,
+    /// Wheel movement reserved for ship throttle, including fractions from a trackpad.
+    pub(super) ship_wheel: f32,
 }
 
 /// The use button's lock (ctrl+0x68): the stack the use button is on while it's held, or "another"
@@ -416,6 +418,14 @@ fn autopilot_on() -> bool {
     test_goto().is_some() || std::env::var("BF_AUTOPILOT").is_ok()
 }
 
+/// Mouse notches or equivalent touchpad travel. Pilots and item selection share the same scale.
+pub(super) fn wheel_lines(scroll: &AccumulatedMouseScroll) -> f32 {
+    match scroll.unit {
+        bevy::input::mouse::MouseScrollUnit::Line => scroll.delta.y,
+        bevy::input::mouse::MouseScrollUnit::Pixel => scroll.delta.y / WHEEL_PIXELS,
+    }
+}
+
 /// The item section's buttons this frame (`ItemInput`): the keyboard's (not under another menu,
 /// while a cutscene or a script holds the character, under the autopilot or in the free camera:
 /// as `read_input`'s keys), then the hooks'. B is the Black button in a test session too: the NPC tool's
@@ -425,21 +435,19 @@ fn item_input(keys: Res<ButtonInput<KeyCode>>, scroll: Res<AccumulatedMouseScrol
               mut boxed: ResMut<ItemBox>, tools: Option<Res<super::testtools::Tools>>) {
     let b = &mut *boxed;
     let mut i = ItemInput::default();
-    let live = !paused_by_other(PAUSE_ITEMS) && !script::blocks_input(&player) && !autopilot_on()
+    let flying = ship_flight::piloting(&player);
+    let live = !flying && !paused_by_other(PAUSE_ITEMS) && !script::blocks_input(&player) && !autopilot_on()
         && tools.as_ref().is_none_or(|t| t.freecam.is_none());
     if live {
         i.b = keys.pressed(KeyCode::Tab);
-        i.lt = keys.pressed(KeyCode::KeyG) && !ship_flight::piloting(&player);
+        i.lt = keys.pressed(KeyCode::KeyG);
         i.black = keys.pressed(KeyCode::KeyB);
         let next = keys.any_pressed([KeyCode::KeyW, KeyCode::KeyD]);
         let prev = keys.any_pressed([KeyCode::KeyS, KeyCode::KeyA]);
         i.stick.x = next as i32 as f32 - prev as i32 as f32;
         // the wheel's whole notches: a line each, a fine wheel's fractions and a touchpad's pixels
         // added up until they make one
-        b.wheel_part += match scroll.unit {
-            bevy::input::mouse::MouseScrollUnit::Line => scroll.delta.y,
-            bevy::input::mouse::MouseScrollUnit::Pixel => scroll.delta.y / WHEEL_PIXELS,
-        };
+        b.wheel_part += wheel_lines(&scroll);
         let whole = b.wheel_part.trunc();
         b.wheel_part -= whole;
         i.wheel = whole as i32;
@@ -490,6 +498,11 @@ fn item_input(keys: Res<ButtonInput<KeyCode>>, scroll: Res<AccumulatedMouseScrol
             b.last_use_press = s;
             i.lt |= !matches!(player.item, Some(Item::Grenade(_)));
         }
+    }
+    if flying {
+        // The seat suppresses on-foot input. Route real travel and scripted wheel notches
+        // together, without queuing an item change after leaving the controls.
+        i.ship_wheel = wheel_lines(&scroll) + std::mem::take(&mut i.wheel) as f32;
     }
     *input = i;
 }

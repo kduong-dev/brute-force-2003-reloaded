@@ -24,6 +24,7 @@ pub(super) struct Input<'w, 's> {
     pub(super) settings: Res<'w, Settings>,
     buttons: Res<'w, ButtonInput<MouseButton>>,
     motion: Res<'w, AccumulatedMouseMotion>,
+    pub(super) items: Res<'w, itembox::ItemInput>,
     windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
 }
 
