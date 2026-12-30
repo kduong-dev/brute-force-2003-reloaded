@@ -4846,7 +4846,7 @@ changes with the layout. Hummers keep their own steering and camera.
 | Mouse left / right | Right stick left / right | Yaw and bank together. |
 | W / S | Right / left trigger | Lift and descend. Add lift to compensate for pitch and bank. |
 | A / D | Left stick left / right | Slide in hover. At cruise a ship banks into the turn. |
-| Hold left Alt | Hold the right stick button | Look independently. Release to return to the chase view. |
+| Hold V | Hold the right stick button | Look independently. Release to return to the chase view. |
 
 `play_flight_aim.rs` uses the rifle mouse scale and the profile's stick sensitivity. It reads the turret
 pad's calibrated sticks and test hooks. In Standard, pushing the mouse toward the top of the desk
@@ -4913,7 +4913,7 @@ other horizontally. The ship check below now uses -8 for the first mouse move.
 `BF_TEST_RSTICK="6,0,-0.65,1;7,0.65,0,1"`, the helicopter banked, came to rest in the
 air and landed heading -47.3 degrees at 15, 30 and 60 fps. The landing times were 18.47,
 18.33 and 18.23 s. Horizontal positions differed by up to 1.06 m. The camera passes through
-leaves on this route. With `BF_TEST_KEYS="2,w,2;5,alt,3;10,s,5"`, no stick and
+leaves on this route. With `BF_TEST_KEYS="2,w,2;5,v,3;10,s,5"`, no stick and
 `BF_TEST_MOUSE="6,12,0,1"`, the view swung out and back and the aircraft landed on the
 same pad at the original -29.3 degrees. Classic flew and landed with Space, W, D and Shift.
 
@@ -6334,7 +6334,7 @@ number at the ends of travel. During motion the previous fit remains. This pilot
 does not add obstacle detection for people on the ramp.
 
 Checked in private flat-map flights at 15 fps using the pilot seats above, with
-`BF_TEST_KEYS="3,w,3;4,alt,13;7,g,0.6;11,g;15,g;16,g"` and `BF_TEST_MOUSE="4.4,22,-15,1"`.
+`BF_TEST_KEYS="3,w,3;4,v,13;7,g,0.6;11,g;15,g;16,g"` and `BF_TEST_MOUSE="4.4,22,-15,1"`.
 A held G stowed each set once. The view from below showed the wheels and skids drawing up
 and the ramp closing. Both returned to their original positions, including after reversal.
 With Classic, `BF_TEST_KEYS="3,space,3;7,g;11,shift,4"` and `BF_TEST_VB="6,15"`, leaving

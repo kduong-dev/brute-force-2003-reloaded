@@ -345,7 +345,7 @@ const FLIGHT: Row = Row {
     label: Say::Demo("Flight:"),
     control: Control::Spinner { choices: &[Say::Demo("Rifle aim"), Say::Demo("Classic")],
         get: |s| usize::from(s.classic_flight), set: |s, i| s.classic_flight = i == 1 },
-    about: &[Say::Demo("Mouse / RS to pitch and turn. W/S or triggers for height. A/D or LS to slide. Hold Alt or click and hold RS to look."),
+    about: &[Say::Demo("Mouse / RS to pitch and turn. W/S or triggers for height. A/D or LS to slide. Hold V or click and hold RS to look."),
              Say::Demo("W/S forward and back. A/D turn. Space climbs, Shift descends. On a pad use LS and the triggers.")],
 };
 /// #1006. Classic always keeps its original hover behavior.

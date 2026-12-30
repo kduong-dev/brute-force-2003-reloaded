@@ -234,7 +234,7 @@ fn pilot_keys(ships: Query<&ships::Ship>, mut commands: Commands, ctl: Res<Vehic
                justify_content: JustifyContent::Center, ..default() })).id();
     let screen = commands.spawn((Node { height: Val::Percent(100.), aspect_ratio: Some(4. / 3.), ..default() }, ChildOf(root))).id();
     let line = if classic { "W/S Move   A/D Turn   Space/Shift Height" }
-               else { "Aim Steer   W/S Height   A/D Slide   Alt Look" };
+               else { "Aim Steer   W/S Height   A/D Slide   V Look" };
     let gear_hint = match gear {
         Some(false) => "   G Close Ramp / Gear Up",
         Some(true) => "   G Open Ramp / Gear Down",

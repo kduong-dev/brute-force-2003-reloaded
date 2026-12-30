@@ -6,7 +6,7 @@ use chopper::Controls;
 
 /// Hold to move the camera independently. Right thumb is the look stick's click.
 pub(super) fn free(keys: &ButtonInput<KeyCode>, pads: &Query<&Gamepad>) -> bool {
-    keys.pressed(KeyCode::AltLeft) || pads.iter().next().is_some_and(|p| p.pressed(GamepadButton::RightThumb))
+    keys.pressed(KeyCode::KeyV) || pads.iter().next().is_some_and(|p| p.pressed(GamepadButton::RightThumb))
 }
 
 /// Pushing the mouse forward dips the nose in Standard flight. Free look keeps the camera's
