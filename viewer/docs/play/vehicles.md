@@ -4175,7 +4175,7 @@ called from:
   bolt's sweeps through `Shot::past_ride`).
 * play.rs `read_input`: the gunner's controls (`read`) while its seat holds the rest (play_script.rs `blocks_input`); `scope_levels`: no
   scope in the cab's seat (`scopes`); `follow_camera`: the follow camera is the gunner's picture (`chase_view`, the ride's chase, is the
-  driver's alone).
+  driver's alone; in the third person the gunner's too while a banner or the score board holds its orders, `own_view`).
 * play_camera.rs `wanted_pivot`: the cab passenger's view pivots over the roof (`pivot`).
 * play_vehicle_camera.rs `place_view`: under a gunner's view the ride's chase goes on unseen, isn't the listener and is kept for no
   hand-back.
@@ -4190,7 +4190,7 @@ called from:
   shot's `past_ride`).
 * play_hud.rs: a gunner's crosshair is shown (`chase_view`: hidden only under the ride's chase); play_dof.rs and play_stealth.rs: the
   depth of field and the stealth fade are its follow camera's (`chase_view`); play_reticle.rs: the reticle's ray passes the hummer
-  (`gunner`, `ride_past`). The item box stays off aboard, as #561 left it (play_itembox.rs).
+  (`own_view`, `ride_past`). The item box stays off aboard, as #561 left it (play_itembox.rs).
 
 #### Test hooks
 
@@ -4959,9 +4959,9 @@ doesn't lift a landed chopper off. The HUD's bottom row says the buttons: "[X] t
   parked there) until it gets out where the chopper landed, and walks on from there. A campaign chopper keeps its script: its break
   runs its DESTROYED chain wherever it is (e05's turns on a damage area at its pad; e10's opens a route: below, "Found").
 * **The view** is the hummer's ride view (#556) on a longer boom (play_vehicle_camera.rs `Boom`). **The HUD** is the hummer's (#556):
-  the bar labelled "Chopper" and full at its type's 400 hit points, flashing on each hit and its frame red at a quarter as the hummer's;
-  its block starts clear of the radar's frame (play_vehicle_hud.rs `BAR_CLEAR`, 176: a block that long, centred, started at 150, under
-  the frame's lower right edge, on this ticket's first flight); the bottom row is the leave line with the flight's two beside it, the
+  a bar labelled "Chopper" and full at its type's 400 hit points, flashing on each hit and its frame red at a quarter as the hummer's.
+  Since #1036 the pilot has a HUD of his own ([below](#vehicles-the-pilots-hud-1036)) with that bar in it, in the screen's top left
+  corner (over the bottom row before). The bottom row is the leave line with the flight's two beside it, the
   turret's two lines' layout for three (`row_place`), from x 150 at least (`RADAR_CLEAR`): [150, 282, 398] on sdm_e10.
 
 #### Where it runs
@@ -4979,8 +4979,8 @@ edits:
 * play_usables.rs: `Usable::of_chopper` (a hummer's usable with its own label and craft), the prompt's words by the craft,
   `Usables::ride` (any craft by its name); `Usables::vehicles` stays the hummers'.
 * play_vehicle_camera.rs: `Boom` (the hummer's `HUMMER_BOOM`, a chopper's `chopper::BOOM`).
-* play_vehicle_hud.rs: the craft's label, its bar's length (its type's hit points) and its bottom row (`flight_lines`, `row_place`,
-  `BAR_CLEAR`, `RADAR_CLEAR`).
+* play_vehicle_hud.rs: its bar's hit points (its type's) and its bottom row (`flight_lines`, `row_place`, `RADAR_CLEAR`);
+  since #1036 not the bar, whose rules it still has (`RideHud::hull`).
 * play_scenery.rs: a chopper's break effect spares `chopper::spared` (play_effects.rs `EffectSpawn::spares`).
 * play.rs: the plugin; the engine loop borrowed for a map with a chopper (`load_map`); the flights cleared at the map's end (`end_play`,
   `chopper::leave_map`).
@@ -5716,7 +5716,8 @@ a hummer).
   `play_vehicle_cab_pose.rs` (how a body sits on a `Chair`) and `play_vehicle_cab_fit.rs` (the clearance log and the tests).
 * `play_vehicles.rs` `flies` says who the pilot is; `play_vehicle_seated.rs` has the pose's calls.
 
-The three systems run in that order in a schedule of their own, `CockpitUpdate`, right after the cab's `CabUpdate`: after the frame's flight,
+The three systems (and since #1002 a fourth, the windows' `look_out`) run in that order in a schedule of their own, `CockpitUpdate`, right after
+the cab's `CabUpdate`: after the frame's flight,
 so a chopper drawn, or drawn again, in a frame has its cockpit in that frame, and the pilot is where the flight has taken it.
 
 #### Test hooks
@@ -5787,7 +5788,8 @@ so a chopper drawn, or drawn again, in a frame has its cockpit in that frame, an
 * **A cutscene in flight** (`BF_MAP=e10 BF_SCRIPT=e10_farcast_out,8`): he is at the sticks, so no longer in the picture where he got in.
 * **The map started again in flight** (sdm_e10, `BF_TEST_PAUSE="esc@4.5;down@4.7;a@4.9;a@5.3"`): nothing is read or made again, the four
   choppers are fitted again, and he sits there again. On e10, whose restart goes back to e06, nothing goes wrong.
-* **The first-person view on as he gets in** (`BF_TEST_FIRST_PERSON=0.5`): his head is put back.
+* **The first-person view on as he gets in** (`BF_TEST_FIRST_PERSON=0.5`): his head is put back. (Since
+  [#1002](#vehicles-the-view-from-the-seats-1002) he sees from the seat then, his head cut out as on foot.)
 * The last three again after the changes of 2026-12-25: the same.
 * **Where it has no part**: e01's and e16's scripted choppers, e34 with no vehicle, and the hummer driven on mp8 and sdm_e10: every picture
   is the build's before it, and on the first three nothing is read. After the changes of 2026-12-25 the hummer on mp8 with its driver and on
@@ -5820,11 +5822,305 @@ so a chopper drawn, or drawn again, in a frame has its cockpit in that frame, an
   the roof and of the walls, the glass. The plain shapes' grey is a guess.
 * **Done since**: the door's moving, the steps, walking in at them, the climbing in and out, the seat's sliding
   ([below](#vehicles-climbing-in-and-out-of-the-chopper-and-the-transports-doors-and-ladder-985-973)). **Not in it**
-  (the ticket's): the guns (#820; the sight on the dashboard is only a shape), a view from the seat, sticks that move and screens that show
+  (the ticket's): the guns (#820; the sight on the dashboard is only a shape), a view from the seat ([#1002](#vehicles-the-view-from-the-seats-1002) has it), sticks that move and screens that show
   something true, passengers, a pilot hit through the glass. The wreck is the game's.
 * **Known**: a map made in the editor has the choppers of the level it is made from, and no other: the editor neither puts one down nor copies
   one ("no tool makes a h_f96a4b05"), as before the cockpit. Against a light sky the strip of glass outside the canopy's frames, 7 cm wide
   now, still shows as a light line along the hull.
+
+### Vehicles: the view from the seats (#1002)
+
+With the first-person view on (P, or OPTIONS' First-Person View: [first-person.md](first-person.md)) the player sees from the eyes of his
+body in its seat: the hummer's driver's, its front passenger's and its two bed riders', and the chopper's pilot's. Getting in goes straight
+to those eyes, getting out straight back to the ones on foot, and P switches between them and the third person's view from any seat. What P
+last said holds through getting in and out, as it does through a hand-over. **Reloaded's own**, all of it.
+
+#### What the real game does
+
+Nothing of it: it has no first-person camera ([first-person.md](first-person.md), "What the game has"), and nobody rides its vehicles.
+
+#### What Reloaded does
+
+* **Two kinds of seat.** The driver and the pilot steer with the left stick and look round with the right one or the mouse, as in the third
+  person: the view turns up to 100 degrees to either side, 63 down and 52 up (`limits`), and goes back to the front 0.6 s after they are
+  let go, by the chase view's own rule (play_vehicle_camera.rs `spring_back`). A rider who rides hidden (a hound, the Shadoon) does the same.
+  The riders who shoot ([above](#vehicles-the-riders-shoot-679)) aim with the view, and it is the follow camera at their eyes, as on foot:
+  the crosshair, the lock box, the scope and the shots take it as they do there, so a shot goes where the crosshair points. Their aim turns
+  with the hummer, which it doesn't in the third person: there the world is what one looks at, here the hummer is all round one.
+* **Where the eyes are** (`placed`). On a chair they are at a place fixed in the vehicle, 0.1 m ahead of the neck's (`NECK`), and go round it
+  as one looks round; the head's own place goes round with every glance of the idle and bobs with its breath. Each body has its own height
+  and distance over its hips, measured on its rest pose as it first sits there (play_vehicle_cab_pose.rs `Sitter::eyes`: the `los` hardpoint, as on
+  foot, or the head's pivot of a body without one), and is then held in the room its seat has (`Room`, fits): in the cab 2.0 to 2.08 m over
+  the ground, where the road comes in sight over the bonnet from 10 m on and the roof is still 0.17 m off; in the cockpit 3.88 to 4.02.
+* **The front passenger leaning out of its window** takes the view along: on its own neck, as it is posed, from `ON_ITS_NECK` of the way out
+  on, and under the window's upper rail (`RAIL`). Out there it sees on round to 170 degrees behind it on that side, as far as it can fire. It
+  leans out as in the third person: when it raises its gun.
+* **The bed's riders** have their eyes on their necks too, as their upper bodies turn all the way round with the aim, and hold their guns up
+  all the time (`armed`). How much of a gun is then in the picture is its clip's doing, as no arms are moved into it in a seat: Hawk's all the
+  way round; of Flint's rifle and of Brutus's gun, held lower, the end of the barrel, and looking down over the cab next to nothing or nothing.
+  They have no limits but the aim's own. Seen so, the upper body is where they look at once (play_vehicle_seated.rs `ease_aim`), as the arms on
+  foot are; in the third person it still turns there over a few frames.
+* **The body** is drawn as the seat has it, its head and neck cut out as on foot (`headless`): looking down one sees one's lap, and one's hands
+  on the wheel or the sticks. No arms are moved into the picture. Its shadow keeps its head.
+* **The windows** are clear to whoever looks out of them so (play_interior.rs `look_out`): an unlit glass that hides a twelfth of what is behind
+  it (`SEEN_OUT_OF`, a fit by eye). Their own is lit by the level, which is right for a pane on a vehicle and a haze all over the picture from
+  behind it: on mp6 it had the night sky ahead at (41, 58, 23) of 255, which is at (22, 21, 19) now. From outside, and in every other vehicle,
+  they are as they were.
+* **The horizon** (`Calm`). The eyes' place is the vehicle's to the millimetre, else the interior would be cut open by the near plane or slide
+  about; the view's turn is the vehicle's too, but calmed:
+  * **In the hummer** the view goes up and down with the slope and leans half as far as the hummer leans, and follows a change of either over
+    0.25 s. So a bump or a hard landing moves the cab round the player, and not the world; on a hill the view is on the slope within half a
+    second of the wheels, and the road stays in it.
+  * **In the chopper** the view is fixed to the craft: the cockpit stands still and the horizon tilts, as in a real one, and as the draft of
+    the pilot's HUD has it (#1036). The flight eases its tilt itself, so there is nothing to calm.
+  * **The product owner's to choose** (`BF_SEAT_HORIZON`): the hummer's view fixed to it as the chopper's is (`1,1,0`: the cab stands still, the
+    whole world jolts), or a level one (`0,0,0`: the world stands still and the cab tilts round one; up a slope the dashboard comes up over
+    the road, which is why it isn't the default).
+* **Getting in and out** are cuts, and so is P in a seat. A camera that went from the eyes on foot to those in the seat would go through the
+  door and the body. The frame the ride ends in is still seen from the seat, moved on with the vehicle; so is the one an overturned hummer throws
+  him out in. On foot again he looks on the way he looked from the seat, his body facing there with his gun up (play_first_person.rs
+  `step_out`). The third person's exit faces the body out and looks back at the vehicle, to have it in the picture: from the eyes that is the
+  hull close up, and the gun swung past them for three frames.
+* **The look stays with the body that had it** (play_vehicles.rs `Session::same_body`): one that got out, was thrown out, or lost the vehicle
+  from round it. A new body in its place faces as its start point has it: in squad deathmatch's next round, after a restarted mission, on
+  another map. The ride is gone by then, or, in a new round on a map with choppers and no hummer, ends in the round's first frame because the
+  body is another.
+* **While the player's orders are blocked** (play_script.rs `blocks_orders`: under a squad deathmatch's round-end banner and the score board) the
+  view stays where it was, as on foot, from every seat, and nothing turns it or fires. The driver's and the pilot's look isn't read and doesn't
+  go back to the front meanwhile; the riders who shoot keep the view of their aim, turning with the hummer, and its crosshair
+  (play_vehicle_gunners.rs `own_view`, `Player::fp_seat`). A front passenger who was leaning out sits back in, as whenever it lets go of its aim,
+  and its view with it, within the seat's limits. In the third person those riders have the ride's chase view then, as #679 left it.
+* **Suspended**, as on foot, while a cutscene's camera is the view, the test tools' free camera is on, or he is dead: a death in the seat goes to
+  the follow camera on the body, as in the third person. The view is there again after them. A wreck, and a chopper shot down in the air, put
+  him out on foot, and the view with him. The map editor's edit mode ends the ride, as it takes the squad out of the world: the vehicle has its
+  own windows again two frames later.
+* **The HUD** in the hummer is as it was. The driver and the pilot have no crosshair, as in the third person; the riders who shoot have theirs. The
+  pilot has a HUD on the canopy's glass ([below](#vehicles-the-pilots-hud-1036)).
+* **The third person's view is unchanged**, in a vehicle and on foot.
+
+#### Where it runs
+
+* `play_vehicle_eyes.rs`: where the eyes are, the limits, the horizon. `play_vehicle_camera.rs` `place_view` places the view of one who looks
+  round, after the frame's drive, in the chase's place; play.rs `follow_camera` that of one who shoots, before the drive, and `place_view`
+  carries it on with the vehicle, so that both see the interior where it is drawn.
+* `play_first_person.rs`: `begin_seat` (whether the view is a seat's), `step_out`, `hides_body` and `headless::apply` (the head).
+  `play_vehicle_gunners.rs`: `gunners_seat` (one who shoots from where it sits, whatever holds its orders), which the view asks, `gunner` (one who
+  may now), which its controls and its trigger ask, and `own_view` (whether the picture is its own).
+  `play_vehicle_seated.rs`: `eyes` and `neck` (the body's own).
+* One system is new, `play_interior.rs` `look_out` (the windows), last in `CockpitUpdate`, which nothing else runs in: no other's order moves.
+
+#### Test hooks
+
+* `BF_SEAT_HORIZON=<slope>,<lean>,<s>`: how much of the vehicle's slope and of its lean the view takes (0 to 1), and how long it takes to follow a
+  change of them, in both craft.
+* `BF_FIRST_PERSON=1`, `BF_TEST_FIRST_PERSON=<s>[,<s>...]` (P) and `BF_FIRST_PERSON_OUT` ([first-person.md](first-person.md)) work in a seat;
+  the last moves nothing in the third person. `BF_TEST_RSTICK` and `BF_TEST_MOUSE` look round; `BF_TEST_SWEEP` turns a gunner's aim, and
+  `BF_TEST_AIM=1` holds its gun up, which has the front passenger lean out.
+* `BF_CAMERA_LOG=1`: twenty times a second, `t=4.000 vehicle camera: fv_hummer_0 at [...], the eyes at [-0.471, 2.040, -0.580] in the vehicle, look
+  +0.0 +0.0, the vehicle's slope and lean +3.10 -1.02, the view's +2.71 -0.44` (degrees, nose up and left side down); for a gunner how far
+  round it aims and how far it is out of its window.
+* `cargo test --bin bf_play -- --ignored every_body_sees_out_of_its_seat --nocapture`: every body that can sit in the cab's two seats and at the
+  sticks, its eyes put where the view has them: how near the nearest part of the interior is as it looks round, and how much of the picture its
+  own headless body covers in each of seven looks. It needs the game's data and takes about 20 s.
+
+#### Verified
+
+At 15 frames a second in captures (`BF_CAPTURE`), on sdm_e10 but where another map is named, with `BF_FIRST_PERSON=1`.
+
+* **Every body** (the test above: 30 drivers, 30 front passengers, 32 pilots): nobody has anything of itself in the picture ahead. Looking 23
+  degrees down it covers 2.4% at most, 69 degrees to a side 2.7%; at the limit, 100 degrees, 10.8% at the wheel and 10.6% in the front seat
+  (Brutus's shoulder), 21% at the sticks (the Filthy Mutant's); looking at its lap up to 47%. The nearest thing of the interior is 0.19 m from
+  the eyes in the cab and 0.35 in the cockpit; the near plane is 0.03 m off.
+* **Hummer** (`BF_START=10 BF_TEST_MOVE_OBJECT=fv_hummer_0,0,20.2,-23,99.6 BF_TEST_VEHICLE_ENTER=1.0 "BF_TEST_DRIVE=2.5,1,0;5.0,0.5,1;8,0,0"`), and
+  the **chopper** (`BF_TEST_VEHICLE_ENTER=1.0,fv_chopper_2 "BF_TEST_PILOT=2.5,1,0,0;5.5,0,1,0;7.0,0,1,0.7;9.5,0,0.3,-1;12,0,0,0"`): the view is
+  the seat's from the frame he gets in, with no frame between; the road, and the way ahead, are in it throughout. P off and on again
+  (`BF_TEST_FIRST_PERSON`): the third person's view and back, each in its own frame. Looks to the limits (`BF_TEST_RSTICK`) by Brutus, a Seer
+  Priest and the hunter lord in both craft: nothing cut open.
+* **A hill** (a hard landing and a slope of 12.7 degrees, `BF_CAMERA_LOG`): a nod of the hummer's by 5.2 degrees moves the view by 1.5, a lean of
+  9.5 by 3.6, and the slope is the view's within half a second. The two other horizons on the same drive are in `todo/pilot-hud/in-game/`.
+* **Shots** (`--test`, three Shrike soldiers put down with `BF_TEST_NPC`, `BF_TEST_AIM_HOSTILE`): Hawk and Flint in the bed, Brutus out of the front
+  window: the lock and the hits are where the crosshair is, through the scope too.
+* **The guns in the bed**, the aim taken all the way round (`BF_TEST_SWEEP=3.0,6.0,120`), level and 30 degrees up and down
+  (`BF_TEST_PAUSE=look:-130@2.8`, `look:130@2.8`), by Hawk and Flint in the test squad (`--test`) and Brutus in a match's (`BF_MATCH=5,3,0,0,1`; the
+  test squad has him in front): Hawk's is in the picture throughout. Flint's rifle and Brutus's gun have the end of the barrel at its lower edge,
+  Flint's at the least a twentieth of the height; 30 degrees down over the cab a few pixels are left of hers, and nothing of his from 6 to 38
+  degrees left of the front. Nothing of the body is before the eyes but the hand and the arm on the gun, and nothing of its pack.
+* **Orders blocked**, from every seat, looking to the side: `BF_START=10 BF_TEST_MOVE_OBJECT=fv_hummer_0,0,20.2,-23,99.6 BF_MATCH=5,3,0,0,1
+  BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_0` with `BF_TEST_COMMAND=2.0:brutus:0.1` (the bed's left seat), `hawk` (its right one) or `tex` and
+  `BF_TEST_SWEEP=2.8,3.3,-70` (the front one). Under the round-end banner (`BF_MATCH_ROUND=4`) and the score board (`BF_TEST_SCORE=4.0,1.5`) the three
+  look on where they aimed, 90 degrees to the left or the right and 35 to the right, from the same place but for their breath, with the
+  crosshair, and go on from there after the board. Before the fix the view went to the hummer's front, the crosshair went, and Brutus had himself
+  across two thirds of the picture. The driver's and the pilot's look (`BF_TEST_RSTICK=3.2,1,0,0.5`) stays 61 degrees to the right under both, and
+  goes back to the front after the board. A mouse pushed under the board isn't read, as on foot (`BF_TEST_PAUSE="look:60@3.4;look:200@4.5"`: the
+  hook gives its push in the first frame after it). A campaign's scene begun from the bed (`BF_MAP=e10
+  BF_TEST_MOVE_OBJECT=fv_hummer_0,0,104,92,0 BF_SCRIPT=e10_start_short,6 BF_TEST_COMMAND=4.0:hawk:0.1`) is the same to the pixel as before it.
+* **Out again** (`BF_TEST_VEHICLE_LEAVE`): from the wheel, the sticks and the bed, and out of a wreck (`BF_TEST_VEHICLE_DAMAGE=3.0,500,10`): on foot in the
+  next frame, looking the same way to the hundredth of a degree, the gun in its place from the first frame the body is drawn in. Shot down in
+  the air: falling, on foot, in the next frame. Dead in the seat or of the fall: the follow camera on the body. Thrown out of the front
+  passenger's seat of an overturned hummer (`BF_TEST_COMMAND=2.0:brutus:0.1 BF_TEST_VEHICLE_ROLL=3.0,90`): on foot in the next frame, no picture
+  from outside between.
+* **A ride dropped under him** while he looks to the side (`BF_TEST_RSTICK=3.2,1,0,0.8`), against the same begun on foot. The new body's view, in
+  degrees, is the start point's own in each: +16.00 in squad deathmatch's next round (`BF_MATCH=5,3,0,0,1 BF_MATCH_ROUND=4`) from the hummer and
+  from the chopper, and -88.00 on mp6, which has choppers and no hummer; +37.21 after RESTART MISSION
+  (`"BF_TEST_PAUSE=esc@3.6;row:restart@4.2;a@4.6;a@5.2"`), -88.00 on mp6, and -11.80 from the campaign's e10, which starts again in e06; -42.99 on
+  sdm_e34, gone to with `--test BF_TEST_LEVEL=4.2,sdm_e34`. Before the fix it was the seat's look, up to 137 degrees off. On sdm_e10 the pictures
+  are the same to the pixel from the round's second frame on. On mp6 the first one, all but black under the fade (1.4 of 255 on average), is
+  still the seat's, since the ride outlives the cut by a frame there (play_round_hummers.rs `reset` has no hummer to put back).
+* **The map editor** opened from the wheel and from the front seat (`--test BF_TEST_EDIT=4.0,21.2,19.0,-17.1,9.6,-5`): from the frame its camera is in
+  place the hummer and its windows are the same to the pixel as after a ride in the third person.
+* **Other cameras**: m08_b's boss scene (`BF_SCRIPT=m08_b_boss_cam,2.5`) has its own camera from its first frame to its last, and the seat's
+  view is back in the next; so with the test tools' free camera over a flight.
+* **The windows** on sdm_e10, mp6, mp8 and m08_b.
+* **Nothing else moves**: 1,712 pictures of twelve scenes against the build before it (d2d70b54), in the third person but where it says: the
+  hummer driven, looked round from, hurt and left; Hawk in the bed and Brutus out of the window, shooting; the bed's aim swept round; a flight
+  with the HUD and one without; a pilot shot down, who dies of it; a wreck; on foot with a fight, in the first person and in the third; a turret
+  taken, in both. 0 differ but in the wreck's scene, where one pixel in each of up to three frames is up to 7 levels of 255 off. Those are the
+  scene's own: two runs of the build before differ in the same ones, as they do in the hummer's death scene
+  ([captures.md](../testtools/captures.md), "What still differs"). The fix for a ride dropped under him, against the build before it: 1,110
+  pictures of eight scenes (the hummer driven, Hawk in the bed, a flight, the pilot's death, a fight on foot, and the three ways out), 0 differ.
+* **`BF_SCHEDULE_DUMP`**, sorted (sdm_e34): all there is more is `CockpitUpdate`'s `look_out` and a sync point before it.
+* **Loading and the frame time** (`BF_FRAME_TIME_LOG=1`, the two builds in turn, six runs each, while others built on the machine, so only what is
+  far out would show): mp8 from the program's start to its first frame 6.4 s in the middle against 6.2. A frame, without VSync, the medians of
+  frames 601 to 2,000: hovering in sdm_e10's chopper 6.5 ms in the third person against 7.3, and 6.9 from the pilot's seat; at the wheel on mp8
+  7.7 against 7.4, and 7.7 from the driver's seat; single runs were between 4.2 and 15 ms.
+* **Unit tests**: the eyes' place in their seat's room, the look's limits and its way back, the horizon's share of a slope and a lean, a bump felt
+  and a turn followed at once, a gunner's aim going round with the vehicle and its view staying on it while its orders are blocked, a look that
+  goes on with the body that had it and no other's.
+
+#### Guessed, not done, found
+
+* **Reloaded's own**, all of it. Fits by eye, each labelled in its comment: how far ahead of the neck the eyes are, the room each seat has for
+  them, the limits, how much of the hummer's tilt the view takes and how soon, the clear glass.
+* **The horizon** is the product owner's to settle ("What Reloaded does").
+* **Not done** (other tickets'): a wheel and sticks that turn, gauges and screens that show something true; the getting in and out itself
+  (#877); the troop ship and the big ships (#983, #988, #989) and the Grav Rider (#971).
+* **Known**: at the look's limit a big body's own shoulder takes up to a fifth of the picture. A bed rider who looks straight ahead sees the
+  back of the cab, which is higher than a sitting body's eyes; it can't fire over it either, in either view.
+
+### Vehicles: the pilot's HUD (#1036)
+
+While the player flies a chopper he has the flight's HUD: how fast, how high, where to, how the craft stands to the horizon and what is left of
+its hull. There are two, one from the cockpit and one from behind the craft, and P changes them with the view. The hummer's HUD, the HUD on
+foot and the turret's are as they were.
+
+#### What the real game does
+
+Nothing of it: nobody flies in it and it has no vehicle's HUD. **Reloaded's own**, all of it. What each HUD shows and where is the product
+owner's choice of two drafts (2026-12-26: 1A for the cockpit, 2A for the third person), and so is that they look like Brute Force's own HUD.
+
+#### What Reloaded does
+
+* **From the cockpit** (the first-person view, [above](#vehicles-the-view-from-the-seats-1002)): light on the canopy's glass, in the green the cockpit's
+  sight has on the screen. The speed's scale at the left (km/h) and the height's at the right (metres from the lowest foot to the ground under
+  it), each with its reading in a box; the heading along the top; at the foot the hull, a hundred when whole, and HOVER ASSIST while the craft
+  keeps itself where it is (in the air with neither the climb nor the way forward pushed).
+  * **The horizon lines.** The long one lies on the world's horizon, the others are 5 degrees apart, dashed under it, their ends turned toward it.
+  * **On the glass** means fixed to the craft and as if far ahead, as a real one is focused: it goes off to the side as he looks round. It ends at
+    the bars round the canopy's front pane, which come before it then (`front_pane`: the lines the bars' edges are on as his eyes have them).
+  * **Against a bright sky** each line and letter has a narrow dark rim, as the game's texts have a dark edge, and the glass behind it is dimmed a
+    little; over a dark map a soft glow round it is what one sees.
+* **From behind the craft** (the third person): two tall arcs beside it, the speed's (full at the top speed, 104 km/h) and the height's (full at
+  100 m), each with its number on a plate; the heading in a frame along the top, its number under it; the hull in the top left corner; the
+  radar and "to get out", "to climb" and "to descend" as before. The arcs stand a little further out and higher than in the draft, where they
+  were over the wing tips of a parked chopper.
+* **Made to look like the game's** (`TINTS`, play_hud_shapes.rs). The arcs and the heading are the game's bar frame (h_17f34cbe) in shape, with
+  its end pieces, its cut corner, and its layers from the edge in: a line, a lit one, a dark one, the glass, the channel's lip. The arcs' fill is
+  the stamina bar's, row by row, as wide as that is, and the hull's the health bar's. The numbers' plates are the weapon panel's glass, the numbers orange as its count is, the
+  rest pale blue. The letters are the game's body font in both. In the cockpit the boxes have that frame's cut corners and its fine line inside
+  the edge.
+* **Sharp at any size.** None of it is a picture: a shader draws each piece from a list of shapes at the size of the screen, with edges a pixel
+  wide. The letters are made at run time from the player's own font atlas, as distances from their edges, so they stay sharp four times as
+  large. Nothing of the game's is in the repository.
+* **The numbers** roll to the next one as a counter's do; one that changes faster than six a second shows a whole number each tenth of a second, so that it can
+  be read, and one that stands still settles on a whole number. Scales, arcs and marks move without steps.
+* **The hull** from behind is a bar with the craft's name in the top left corner, where the body's bars are on foot, in the heading's frame and with the
+  health bar's red. It goes by the rules the ride's HUD's bar had ([Vehicles 10](#vehicles-10-fly-the-chopper-562)), which are the game's own bar's: at a
+  hit its fill flashes white, and at a quarter its frame blinks red. On the glass its line does the same.
+* **What gives way.** The body's bars and the weapon panel fade out as the pilot's HUD fades in: the body takes no harm aboard and its gun is put
+  away, and those corners are the craft's in the draft. In the cockpit the radar goes too, as the draft has none there, and the row of buttons is there only on
+  the ground, since he can't get out in the air and it would lie over the sight. All of it is back in the frame the ride ends in, and while the Squad
+  Command menu is up.
+* **It comes and goes with the ride's HUD**: fades in over a second, is hidden under the Squad Command menu, in the map editor and under the
+  OPTIONS over the paused game, goes in the frame the ride ends in, and isn't made with the HUD off. A cutscene's letterbox takes it out as it does the
+  rest of the HUD.
+* **North** is the world's -z: the game has no compass, so that is our own choice.
+
+**Not shown, as nothing is behind it yet**:
+
+| In the drafts | Why not | What it needs |
+|---|---|---|
+| Where the guns point, their heat, where to aim at a moving target, where the player is looking | the chopper has no guns | the guns (#820). A piece of the HUD is a list of shapes (`Drawing`), so they are a circle, an arc and a diamond more |
+| LOCKING, LOCKED, INCOMING | no missile can follow a craft the player flies: a missile's targets are characters and mines, and both the missiles (play_missile.rs) and the turrets (play_turret_ai.rs) pass over whoever is aboard a vehicle | a missile that takes a craft for its target |
+| Brackets round a target, with its name, distance and health | nobody aboard has a target: the lock is the crosshair's (play_reticle.rs), which the pilot hasn't, and it knows characters and level objects, not a craft as one | the guns' line of aim (#820) as the lock's ray, and the lock keeping a craft with its hit points; its name and distance are there to read |
+
+#### Where it runs
+
+* `play_flight_hud.rs`: both HUDs, one system (`update`) in the ride's schedule (`VehicleUpdate`) after the ride's own HUD, under whose root its five
+  nodes hang. `play_hud_shapes.rs` and `hud_shapes.wgsl`: the shapes, each with the box it is in, the letters, the material.
+* `PiecesUpdate`, a schedule of its own after `PostUpdate`, has the two systems bevy makes for every kind of asset. bevy puts them in `PreUpdate` and
+  `PostUpdate`, where one system more moves others that have nothing to do with it (play_hud_shapes.rs `plugin`).
+* `play_chopper.rs` `Fleet::reading`: what the instruments read, straight from the flight. `play_vehicle_hud.rs`: the hull's rules
+  (`RideHud::hull`), the bottom row in the cockpit (`step_row`). `play_hud_fade.rs` `HudFade::aside`: what gives way. `play_cockpit.rs` `bars`: the canopy's.
+* A piece is written, and so sent to the renderer, only in a frame it changes in: not in a paused game, nor for a craft at rest.
+* The letters take 60 to 220 ms to make, on a thread of their own begun with a map that has a chopper (`Letters::begin`).
+
+#### Test hooks
+
+* `BF_VEHICLE_LOG=1`: twice a second what it shows, beside the flight's own line: `t 8.53: flight HUD on the glass: 43.6 km/h, 19.0 m over the ground, heading 47.2,
+  nose -8.1, bank +6.3, hull 100, hover assist` ("round the craft" from behind; ", red" while the hull's blink is).
+* The flight's and the view's hooks: `BF_TEST_VEHICLE_ENTER=<s>,fv_chopper_<n>`, `BF_TEST_PILOT`, `BF_TEST_FIRST_PERSON` (P). To hurt a chopper `BF_TEST_HIT=<s>[,<s>...]` with
+  `BF_TEST_HIT_NEAR=<x>,<z>` (50 of its 400 hit points a hit; `BF_TEST_VEHICLE_DAMAGE` hurts hummers only).
+
+#### Verified
+
+At 15 frames a second in captures (`BF_CAPTURE`), from behind the craft and from the cockpit (`BF_FIRST_PERSON=1`): `BF_TEST_VEHICLE_ENTER=1.0,fv_chopper_2
+"BF_TEST_PILOT=2.5,1,0,0;5.5,0,1,0;7.0,0,1,0.7;9.5,0,0.3,-1;12,0,0,0"` on sdm_e10, by day (`--test BF_EDITOR_LIGHTING=0.2,day
+"BF_EDITOR_FOG=0.2,colour,0.62,0.72,0.82;0.25,start,60;0.3,end,600"`), and the same flight from `fv_chopper_0` on mp6, a dark map. Frame 72 is level, frame 128
+banked at speed.
+
+* **What it says is the flight's.** Through eight flights each line of the HUD's in the log agrees with the flight's own line of the same time: speed,
+  height and nose to the last figure, heading and bank to 0.2 degrees; HOVER ASSIST is in it when nothing is pushed and never else.
+* **The horizon.** By the camera's log (`BF_CAMERA_LOG=1`) the long line is on the world's horizon to within half a pixel, all along it, on both maps, with the
+  nose up to 14.8 degrees down and the craft leaning up to 10.1 (frames 72 to 136).
+* **It can be read** on both maps, against the brightest sky there is by day (nose up, frame 240) and against e10's pale shaft of light.
+* **Sizes** (`BF_WINDOW_SIZE`): 1280x720, 1440x1080 (4:3), 2560x1080 (21:9), 2560x1440 and 3840x2160, both HUDs: sharp in each, and nothing over anything
+  else.
+* **Beside the game's own HUD** at full size, in one picture: `todo/pilot-hud/in-game/`.
+* **Its motion**, frame by frame at 1080 lines: scales, strip, arcs and lines slide without a jump, a fast number stands for two frames.
+* **P** in the air (`BF_TEST_FIRST_PERSON`): the view and the HUD change in the same frame, there and back. Looking round (`BF_TEST_RSTICK`), the light goes
+  behind the canopy's bars.
+* **Hits** (`BF_TEST_HIT` seven times, a chopper that hovers over its pad): 100, 88, 75, 63, 50, 38, 25, 13; at each the fill flashes white and is itself again in
+  2 s; from a quarter on it is red for a second and not for the next. The same in both.
+* **It goes** in the frame the ride ends in, shot down in the air or killed at the sticks, and the body's bars, its weapon panel and the radar are whole in that
+  frame. Under the Squad Command menu and in the map editor it is gone and they are there; it stays under the pause menu's list, as the ride's HUD does,
+  and is hidden under its OPTIONS (while the game stands no piece is written more than twice, and the 170 pictures are those of a build that writes
+  them all in every frame). With the HUD off there is nothing of it. A cutscene in flight (`BF_MAP=e10 BF_SCRIPT=e10_start_short,8`): no HUD at all from the first
+  frame with its bars on (121), and as they go it fades back with the rest of the HUD (209 to 212), in both, in the frames the ride's HUD did before.
+* **Nothing else moves.** The twelve scenes of [the seats' check](#vehicles-the-view-from-the-seats-1002) against the build before both tickets (d2d70b54), 1,712
+  pictures: 0 differ in ten. The flight's differ from the frame he gets in to the one he gets out in, and only where the HUD's pieces are or were; the
+  wreck's by one pixel in three of its pictures, the same ones the old build's own runs differ in. Eleven more, 1,410 pictures, for see-through things of
+  several materials and for the rest of the UI: the tutorial's opening, shots, grenades with their red tint, power-up shells, Hawk's stealth with one, the
+  Breath of Vengar, gas, the hummer into a pond, a scope, the pause menu, Squad Command: 0 differ.
+* **`BF_SCHEDULE_DUMP`**, grouped by schedule (sdm_e34): every other system in its old place; more are `VehicleUpdate`'s `flight_hud::update` and `PiecesUpdate`. The
+  renderer has schedules of its own, which the hook doesn't list: there bevy adds six systems for a material of the UI's, and some of those for the
+  other materials change places. Only see-through things at the very same distance could show that, and the eleven scenes show none.
+* **Loading and the frame time** (`BF_FRAME_TIME_LOG=1`): sdm_e10 from the program's start to its first frame, the two builds in turn, six runs each: 4.66 s in the
+  middle against 4.63. A frame hovering in its chopper without VSync (the medians of frames 601 to 2,000), the two builds side by side at the same time, so that
+  whatever else runs on the machine is in both, six pairs: from behind the craft 0.04 ms more than the build before both tickets at 1280x720, of 5.7, and none more at
+  3840x2160; from the cockpit 0.09 ms more than #1002's build, of 5.2, and at 3840x2160 0.14 (four pairs). There it was 2.5 ms until the shader passed over the shapes a
+  point is nowhere near (`Shape::round`).
+* **Unit tests**: the horizon's line on the world's horizon however the craft is turned and wherever he looks; every piece inside the front pane from every
+  body's eyes (with the player's files); no two pieces over each other nor over the radar, the bottom row or the hull's bar, at 4:3, 16:9, 16:10 and
+  21:9; the figures' roll and their stops; the same flight the same picture; the letters' distances against a slow, exact count; the shader's room the
+  same as the code's; the pieces' own schedule.
+
+#### Guessed, not done, found
+
+* **Reloaded's own**, all of it. What is shown and where is the product owner's choice; the sizes, the places and the fades are fits by eye to the
+  drafts and to the game's own pieces, each labelled in its comment.
+* **Not done**: what the table above has. The HUD is the chopper's: the troop ship's and the big ships' come with them (#974, #975, #982).
+* **Found**: `BF_TEST_VEHICLE_DAMAGE` takes hummers only, so a chopper is hurt by `BF_TEST_HIT` with `BF_TEST_HIT_NEAR`.
+
 ### Vehicles: climbing in and out of the chopper, and the transport's doors and ladder (#985, #973)
 
 The body now gets in and out of the chopper and the transport by the design's own moves (`todo/chopper-interior/anim/`,

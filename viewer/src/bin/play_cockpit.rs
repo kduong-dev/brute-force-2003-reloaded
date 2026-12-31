@@ -30,7 +30,8 @@
 //!
 //! **Where it runs**: `fit`, `seat_pilot` and `shade_pilot`, in that order, in `CockpitUpdate`, a schedule of its own just after the hummer's
 //! cab's (`vehicle_cab::CabUpdate`), so no other system's order moves (#240), a chopper drawn, or drawn again, in a frame has its cockpit in
-//! that frame, and the pilot is where the frame's flight has taken the chopper.
+//! that frame, and the pilot is where the frame's flight has taken the chopper. After them comes what both vehicles' windows need for the
+//! first-person view (play_interior.rs `look_out`, #1002).
 //!
 //! **Hooks.** BF_CAB_LOG=1: what was read and from where, what is missing, each chopper fitted (play_interior.rs), and how the pilot fits
 //! (play_vehicle_cab_fit.rs). docs/play/vehicles.md, "The chopper's cockpit (#985)", has the recipes.
@@ -71,7 +72,8 @@ pub struct CockpitUpdate;
 pub fn plugin(app: &mut App) {
     app.init_schedule(CockpitUpdate);
     app.world_mut().resource_mut::<MainScheduleOrder>().insert_after(CabUpdate, CockpitUpdate);
-    app.init_resource::<Cockpits>().add_systems(CockpitUpdate, (fit, seat_pilot, shade_pilot).chain().run_if(in_state(AppState::Playing)));
+    app.init_resource::<Cockpits>()
+        .add_systems(CockpitUpdate, (fit, seat_pilot, shade_pilot, super::interior::look_out).chain().run_if(in_state(AppState::Playing)));
     if super::interior::log() {
         app.add_systems(CockpitUpdate, super::vehicle_cab_fit::measure_pilot.after(seat_pilot).run_if(in_state(AppState::Playing)));
     }
@@ -92,6 +94,15 @@ impl Cockpits {
     pub(super) fn spaces(&self) -> &[(Fitting, Space)] {
         self.0.as_ref().map_or(&[], |c| &c.1)
     }
+}
+
+/// The bars of the canopy's frames, of all a cockpit's parts take up (`spaces`): each one's middle, its axes, the last of them along it, and half
+/// its size along each. The light of the pilot's HUD ends at them (play_flight_hud.rs `front_pane`).
+pub(super) fn bars(spaces: &[(Fitting, Space)]) -> impl Iterator<Item = (Vec3, [Vec3; 3], Vec3)> + '_ {
+    spaces.iter().filter_map(|part| match *part {
+        (Fitting::Frames, Space::Block { middle, axes, half }) => Some((middle, axes, half)),
+        _ => None,
+    })
 }
 
 /// The triangles of hull geoset `g` that `keep` passes, as a mesh drawn from outside, or with `inside` from within; None with none.

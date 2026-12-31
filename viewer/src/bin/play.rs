@@ -1915,6 +1915,9 @@ fn main() {
         .add_plugins(driving::plugin)
         .add_plugins(vehicle_camera::plugin)
         .add_plugins(vehicle_hud::plugin)
+        // (the pilot's HUD, #1036: in the ride's schedule too, after the ride's own)
+        .add_plugins(hud_shapes::plugin)
+        .add_plugins(flight_hud::plugin)
         // (the hummer's sound: in the ride's schedule too, after the view)
         .add_plugins(vehicle_sound::plugin)
         // (the hummer's horn, #645: in the ride's schedule too, after the view)
@@ -2381,8 +2384,14 @@ mod vehicles;
 mod driving;
 #[path = "play_vehicle_camera.rs"]
 mod vehicle_camera;
+#[path = "play_vehicle_eyes.rs"]
+mod vehicle_eyes;
 #[path = "play_vehicle_hud.rs"]
 mod vehicle_hud;
+#[path = "play_flight_hud.rs"]
+mod flight_hud;
+#[path = "play_hud_shapes.rs"]
+mod hud_shapes;
 #[path = "play_vehicle_sound.rs"]
 mod vehicle_sound;
 #[path = "play_vehicle_horn.rs"]
@@ -4520,6 +4529,11 @@ struct Player {
     /// poses hang the hands by the hip). Set only on the controlled character while that view is up and
     /// no cutscene holds or walks it (`step_player`'s `upper_aim`)
     fp_ready: bool,
+    /// the first-person view is this character's from its seat in a vehicle (play_first_person.rs `begin_seat`, #1002, **Reloaded's own**), as
+    /// `follow_camera` last placed it: one who shoots from there then keeps the view of its aim while its orders are blocked
+    /// (play_vehicle_gunners.rs `own_view`). Set only on the controlled character; not on foot, in the third person, or while the view is
+    /// suspended
+    fp_seat: bool,
     /// the first-person view's state on this character (play_first_person.rs `Raise`, #465, #482,
     /// **demo-own**): while that view draws its body, its step moves the clips' arms and gun up into the
     /// picture as one piece and places the eyes at its head's `los`, smoothed (`first_person::raise`).
@@ -4720,6 +4734,7 @@ impl Player {
             lock_aim: None,
             view_near: None,
             fp_ready: false,
+            fp_seat: false,
             fp_body: None,
             enemy: Default::default(),
             stand_in: false,
@@ -9747,9 +9762,10 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     // the ready timer's 4 s after the off, `skills::gun_raised`; the camera comes in with it,
     // play_camera.rs)
     // (a rider drawn in a hummer's seat, #668, keeps the calm idle's arms, the gun down, play_vehicle_seated.rs `seated`, unless it aims
-    // or has just fired from it, #679: an AI rider at its target, the player's aim; never by a skill's raise or the first-person view)
+    // or has just fired from it, #679: an AI rider at its target, the player's aim; never by a skill's raise, and by the first-person view in
+    // the bed alone, #1002, play_vehicle_eyes.rs `armed`)
     let upper_aim = if vehicle_seated::seated(p) {
-        armed && (p.aim || p.aim_hold > 0.0)
+        armed && (p.aim || p.aim_hold > 0.0 || p.fp_ready)
     } else {
         p.aim || (p.aim_hold > 0.0 && armed) || (armed && skills::gun_raised(p)) || (armed && p.fp_ready)
     };
@@ -11027,7 +11043,7 @@ fn editor_dt(time: &Time) -> f32 {
 fn follow_camera(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<GameData>,
                  mut cam: Query<(&mut Transform, &mut Projection), With<MainCamera>>, mut vis: Query<&mut Visibility>,
                  mut view: ResMut<first_person::FirstPerson>, cutscenes: Res<script::Cutscenes>, tools: Res<testtools::Tools>,
-                 editor: Res<editor::Editor>) {
+                 editor: Res<editor::Editor>, ride: Res<vehicles::VehicleControl>) {
     let dt = frame_dt(&time);
     // the scope: none in Tex's berserk either, from the accepted press to the second gun's
     // stowing (his toggle only refuses a press made scoped, 0x13d490): the demo's choice until a
@@ -11124,13 +11140,17 @@ fn follow_camera(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     // (the first-person view, #268: the eyes the camera sits at while the character is seen from
     // them, unless a cutscene's camera or the test tools' free camera is the view, play_first_person.rs)
     // (or the map editor's camera flies back to play, or a turret's is the view: play_turret_control.rs)
-    // (in the player's hummer, in any seat: #554's driver, #561's riders)
-    let blocked = cutscenes.camera_shown(player.sim_time) || tools.freecam.is_some() || editor.flying() || turret_control::connected()
-        || vehicle_riders::aboard(&player);
+    // (in the player's vehicle, in any seat, the eyes are the seat's: #1002, play_vehicle_eyes.rs)
+    let blocked = cutscenes.camera_shown(player.sim_time) || tools.freecam.is_some() || editor.flying() || turret_control::connected();
     // (a pitch the view left under the game's limit eases back up to it, #465)
     camera::ease_pitch(&mut player, dt);
     let was_seen = view.is_seen();
-    let eye = view.begin(&player, &game.0, blocked);
+    let eye = if vehicle_riders::aboard(&player) {
+        view.begin_seat(&mut player, ride.session.as_ref(), blocked)
+    } else {
+        view.step_out(&mut player, ride.session.as_ref(), blocked);
+        view.begin(&player, &game.0, blocked)
+    };
     // (a view the character's death or fall, a cutscene or a flight suspends is cut to the follow camera's place, not
     // eased out from the eyes through the body: it would draw the head's insides for the frames the camera takes)
     if was_seen && eye.is_none() && view.is_on() {

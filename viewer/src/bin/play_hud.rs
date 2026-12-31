@@ -1282,8 +1282,18 @@ impl HudHidden {
 
 /// The radar panel: the radar, its portraits and what's drawn on them (the game's one widget,
 /// 0xc2d40), a node the size of the screen that slides with the Squad Command menu (RADAR_SLIDE).
+/// A pilot's view from his cockpit hasn't it (#1036, play_hud_fade.rs `HudFade::aside`).
 #[derive(Component)]
-struct RadarPanel;
+pub(super) struct RadarPanel;
+
+/// Where the radar's panel has its portraits and their command tabs, each one's box (screen units): what a pilot's HUD has to keep clear of
+/// (#1036, play_flight_hud.rs's test).
+#[cfg(test)]
+pub(super) fn radar_boxes() -> Vec<Rect> {
+    let from = Vec2::from(RADAR_FRAME_AT);
+    let boxed = |(x, y): (f32, f32), size: f32| Rect::from_corners(from + Vec2::new(x, y), from + Vec2::new(x + size, y + size));
+    FACE_AT.iter().map(|&at| boxed(at, PORTRAIT_BOX)).chain(TAB_AT.iter().map(|&at| boxed(at, 14.0))).collect()
+}
 
 /// A game texture as a UI image (cached; None if the texture isn't found).
 pub(super) fn texture(game: &mut Game, images: &mut Assets<Image>, cache: &mut HudImages, name: u32) -> Option<Handle<Image>> {

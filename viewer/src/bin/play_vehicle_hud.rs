@@ -48,12 +48,12 @@
 //!    hummer's frame is one bar's, so all of it. The game ties neither to a vehicle (it has no vehicle HUD): taking the widget's
 //!    rules for the hummer's bar is the product owner's call (2026-12-10).
 //!
-//!  - **A chopper's** (#562, play_chopper.rs): the same HUD, its bar labelled "Chopper" (`chopper::HUD_LABEL`) and full at its type's 400
-//!    hit points (`BAR_FULL` long; the block that long, centred, would start under the radar's frame, so it starts clear of it,
-//!    `BAR_CLEAR`), and its bottom row the leave line with the flight's two lines beside it, "[RT] to climb." and "[LT] to
-//!    descend." (`chopper::CLIMB`, `chopper::DESCEND`: the triggers' glyphs, the right trigger's 'F' and the left's 'E', play_hints.rs's
-//!    VB 5 and 7), the three centred with the turret's 25 units between, clear of the radar too (`row_place`). Reloaded's own English and
-//!    layout; the left stick's flying goes without saying, as on foot.
+//!  - **A chopper's** (#562, play_chopper.rs): its bottom row is the leave line with the flight's two lines beside it, "[RT] to climb." and
+//!    "[LT] to descend." (`chopper::CLIMB`, `chopper::DESCEND`: the triggers' glyphs, the right trigger's 'F' and the left's 'E',
+//!    play_hints.rs's VB 5 and 7), the three centred with the turret's 25 units between, clear of the radar (`row_place`). Reloaded's own
+//!    English and layout; the left stick's flying goes without saying, as on foot. In the first-person view the row isn't there in the air, where it
+//!    would lie over the sight (#1036, `RideHud::step_row`). Its bar is a piece of the pilot's HUD since #1036 (play_flight_hud.rs), by this
+//!    one's rules (`RideHud::hull`): full at its type's 400 hit points, with the flash and the blink.
 //!
 //! Test hooks: BF_VEHICLE_LOG logs the HUD made (the bar's full and its place), each change of the hummer's hit points it shows with
 //! the flash it starts, the flash's end and each turn of the blink; BF_TEST_HIT with BF_TEST_HIT_NEAR and BF_TEST_HIT_ANY
@@ -92,6 +92,8 @@ const LABEL_DROP: f32 = 1.0;
 /// +0x6c); holding the hummer's bar to it is **the demo's own** choice (the game has no hummer bar), so a hummer given more than 150
 /// hit points (BF_SCENERY_HP) has a bar of that length, filled by its share.
 const BAR_FULL: f32 = 249.0;
+/// How soon a chopper's bottom row goes as it takes off and comes back as it lands, in the first-person view (s): **Reloaded's own**.
+const ROW_FADE: f32 = 0.3;
 
 /// The HUD of a ride (`Session::hud`, play_vehicles.rs): its root once made, the fade's alpha (the turret widget's: -1 made, 0 at
 /// its first update) and the hummer's full hit points (`full`) and the ones last shown (the log's); the bar widget's state (#663:
@@ -116,12 +118,24 @@ pub(super) struct RideHud {
     texels: Vec<u8>,
     /// the frame's pieces, each with its glass image and its red copy (the blink's)
     frames: Vec<(Entity, Handle<Image>, Handle<Image>)>,
+    /// how strong the bottom row is (0 to 1), and whether the last frame was seen from the pilot's eyes (#1036)
+    row: f32,
+    glass: bool,
+}
+
+/// A chopper's hull for its pilot's HUD (`RideHud::hull`, #1036): the share of its full hit points left, how far its fill is flashed toward white (0 to 1)
+/// and whether the low blink has it red.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Hull {
+    pub share: f32,
+    pub flash: f32,
+    pub red: bool,
 }
 
 impl Default for RideHud {
     fn default() -> Self {
         RideHud { root: None, alpha: -1.0, full: 0.0, shown: None, value: None, brighten: 0.0, drawn: 0.0, blink: 0.0, blink_dir: -1.0, red: false,
-                  fill: None, texels: vec![], frames: vec![] }
+                  fill: None, texels: vec![], frames: vec![], row: 1.0, glass: false }
     }
 }
 
@@ -144,6 +158,24 @@ impl RideHud {
         hud::low_blink_step(&mut self.blink, &mut self.blink_dir, low, dt);
         flashed
     }
+
+    /// The hull as the bar's rules have it (`Hull`), for the pilot's HUD (#1036). None for a craft with no hit points.
+    pub(super) fn hull(&self) -> Option<Hull> {
+        self.value.map(|v| Hull { share: (v / self.full.max(1.0)).clamp(0.0, 1.0), flash: self.brighten, red: self.blink < 0.0 })
+    }
+
+    /// How far the HUD has faded in (0 to 1, `level`): the pilot's fades in with it.
+    pub(super) fn level(&self) -> f32 {
+        level(self.alpha)
+    }
+
+    /// One frame (`dt` s) of the bottom row's strength: whole, but in the view from a pilot's eyes (`glass`) only on the ground (not `aloft`), as he
+    /// can't get out in the air and the row lies over the cockpit's sight. It fades, but not where the view itself has changed.
+    fn step_row(&mut self, glass: bool, aloft: bool, dt: f32) {
+        let to = if glass && aloft { 0.0 } else { 1.0 };
+        self.row = if glass != self.glass { to } else { self.row + (to - self.row).clamp(-dt / ROW_FADE, dt / ROW_FADE) };
+        self.glass = glass;
+    }
 }
 
 /// The ride's HUD's root: what the ride's end removes. pub(crate) for the settings screen over the paused
@@ -154,7 +186,7 @@ pub(crate) struct VehicleHudRoot;
 /// A node of the ride's HUD that the fade tints: a glyph line's cell (its colour at full alpha, and whether it is a shadow), a piece
 /// of the bar's frame (glass), the bar's fill (its length set each frame).
 #[derive(Component, Clone, Copy)]
-enum Part {
+pub(super) enum Part {
     Cell { colour: Color, shadow: bool },
     Frame,
     Fill,
@@ -164,7 +196,7 @@ enum Part {
 /// leave line and the righting's side by side, placed as the turret's two lines are (`Paired`, play_turret_hud.rs `lines_place`). The pair
 /// shows while the righting is offered (play_vehicle_righting.rs `Righting::offered`), the leave line alone otherwise (`update`).
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
-enum Lines {
+pub(super) enum Lines {
     Alone,
     Paired,
 }
@@ -202,13 +234,13 @@ struct Layout {
 /// How far right of the screen's left edge (units) the bar's label starts at least (#562), clear of the radar's frame: its lower right
 /// edge reaches about x 172 at the label's top row (384) and runs down and left from there, measured on #562's first flight's frames
 /// (frame 60: the chopper's label, centred with its 249 unit bar, started at 150, under that edge); 4 units more. **Reloaded's own.**
-/// The hummer's block, centred, starts right of it (about 190).
+/// The hummer's block, centred, starts right of it (about 190); the chopper's bar is the pilot's HUD's since #1036.
 const BAR_CLEAR: f32 = 176.0;
 
 /// The bar's place (`Layout`): its length `hud::BAR_PER_HP` a hit point, `BAR_FULL` at most; the frame's middle stretched so the
 /// bar's end meets the channel's (as play_hud.rs `frame_stretch` does the body's), the bar starting a unit before the channel as the
 /// body's does (`hud::BAR_X`'s 73 against the channel's 74); label, gap and frame centred together, `BAR_GAP` over the line, a block
-/// that would start left of `BAR_CLEAR` (a long bar's: a chopper's, #562) starting there.
+/// that would start left of `BAR_CLEAR` (a long bar's) starting there.
 fn layout(full: f32, label_w: f32, line_top: f32) -> Layout {
     let piece = |(a, b): (u32, u32)| (b - a) as f32;
     let length = (full.max(1.0) * hud::BAR_PER_HP).min(BAR_FULL);
@@ -255,9 +287,10 @@ fn bar_piece(w: u32, h: u32, px: &[u8], (x0, x1): (u32, u32), red: bool) -> Imag
 /// level, `off`), removed when it ends (also on the frame it is left: the body's HUD is the HUD again); the fade stepped, each node
 /// tinted by it, the bar's fill set to the hummer's hit points and drawn with its flash, its frame red while the blink is (#663,
 /// `RideHud::step`), the leave line alone or beside the righting's (`Lines`, #635), and the whole hidden while the Squad Command menu,
-/// the map editor's edit mode or a turret's HUD is up.
+/// the map editor's edit mode or a turret's HUD is up. A chopper's has no bar here, and its bottom row goes in the air in the view from its pilot's eyes
+/// (#1036).
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
-fn update(mut commands: Commands, mut ctl: ResMut<VehicleControl>, mut game: ResMut<GameData>, mut images: ResMut<Assets<Image>>,
+pub(super) fn update(mut commands: Commands, mut ctl: ResMut<VehicleControl>, mut game: ResMut<GameData>, mut images: ResMut<Assets<Image>>,
           mut cache: ResMut<HudImages>, font: Option<Res<FontAtlas>>, menu: Res<super::squad_menu::SquadMenu>, hidden: Res<HudHidden>,
           time: Res<Time>, player: Res<Player>, scenery: Res<super::scenery::Scenery>, off: Res<hud::HudOff>,
           mut roots: Query<(Entity, &mut Visibility), With<VehicleHudRoot>>, mut parts: Query<(Entity, &Part, &mut ImageNode, &mut Node)>,
@@ -280,8 +313,7 @@ fn update(mut commands: Commands, mut ctl: ResMut<VehicleControl>, mut game: Res
         hud.full = ty.max(hp.unwrap_or(0.0));
         make(&mut commands, &mut game.0, &mut images, &mut cache, &font.0, hud, hp.is_some() && !off.0, craft);
         if log && craft == Craft::Chopper {
-            let l = layout(hud.full, hints::text_line(label_of(craft)).1, line_top(&game.0));
-            let bar = if off.0 { "no bar (the HUD is off)".to_string() } else { format!("the bar {:.1} units at {:.1}, the frame at {:.1}", l.length, l.bar, l.frame) };
+            let bar = if off.0 { "no bar (the HUD is off)" } else { "the bar the pilot's HUD's" };
             let widths = flight_lines(&game.0.strings).map(|(_, w)| w);
             let (xs, _) = row_place(&widths, super::turret_hud::safe_bottom(game.0.hud_safe[1]));
             println!("t {:.2}: {} HUD: health {} of {:.1} (its type's {ty:.1}), {bar}, the leave line and the flight's two beside it at x {:.0?} ({:.0?} units wide)",
@@ -299,13 +331,15 @@ fn update(mut commands: Commands, mut ctl: ResMut<VehicleControl>, mut game: Res
     }
     let dt = frame_dt(&time);
     hud.alpha = faded(hud.alpha, dt);
-    let lv = level(hud.alpha);
+    hud.step_row(craft == Craft::Chopper && s.chase.eyes.seeing(), super::chopper::aloft(s.vehicle.object as u32), dt);
+    // (whole for a hummer, whose view from the seat has its HUD as the third person's has: #1036)
+    let lv = level(hud.alpha) * hud.row;
     // the bar: the hummer's share of its full hit points (`hud::BAR_MIN` at least above none, as the body's)
     let full_len = layout(hud.full, 0.0, 0.0).length;
     let fill = hp.map_or(0.0, |h| if h > 0.0 { (full_len * h / hud.full.max(1.0)).clamp(hud::BAR_MIN, full_len) } else { 0.0 });
-    // the widget's flash and blink (#663), said only where there is a bar to show them (none with the HUD off)
+    // the widget's flash and blink (#663), said only where there is a bar to show them (none with the HUD off; a chopper's is the pilot's HUD's, #1036)
     let flashed = hud.step(hp, dt);
-    let drawn = hud.fill.is_some();
+    let drawn = if craft == Craft::Chopper { hp.is_some() && !off.0 } else { hud.fill.is_some() };
     let name = vehicles::name_of(s.vehicle.name);
     if log && hp != hud.shown {
         if hud.shown.is_some() {
@@ -314,8 +348,11 @@ fn update(mut commands: Commands, mut ctl: ResMut<VehicleControl>, mut game: Res
                                    hud::BRIGHTEN_FADE),
                 None => String::new(),
             };
-            println!("t {:.2}: {name} HUD: health {} of {:.1}, the bar {fill:.1} of {full_len:.1} units{flash}", player.sim_time,
-                     hp.map_or("none".to_string(), |h| format!("{h:.1}")), hud.full);
+            let bar = match hud.hull().filter(|_| craft == Craft::Chopper) {
+                Some(hull) => format!("{:.1} % of it", hull.share * 100.0),
+                None => format!("the bar {fill:.1} of {full_len:.1} units"),
+            };
+            println!("t {:.2}: {name} HUD: health {} of {:.1}, {bar}{flash}", player.sim_time, hp.map_or("none".to_string(), |h| format!("{h:.1}")), hud.full);
         }
         hud.shown = hp;
     }
@@ -388,11 +425,6 @@ fn line_top(game: &Game) -> f32 {
     (super::turret_hud::safe_bottom(game.hud_safe[1]) - super::turret_hud::LINE_HEIGHT).trunc()
 }
 
-/// The bar's label for a ride in `craft` (#562): "Hummer" (`LABEL`) or "Chopper" (`chopper::HUD_LABEL`).
-fn label_of(craft: Craft) -> &'static str {
-    if craft == Craft::Chopper { super::chopper::HUD_LABEL } else { LABEL }
-}
-
 /// A chopper's bottom row (#562): the leave line ("[X] to get out.", #826) and the flight's two, "[RT] to climb." (the right
 /// trigger, VB_FIRE 5's glyph 'F') and "[LT] to descend." (the left trigger, VB 7's glyph 'E'), each with its width
 /// (`hints::glyph_line`).
@@ -426,8 +458,8 @@ fn row_place(widths: &[f32], bottom: f32) -> (Vec<f32>, f32) {
 /// alpha 0 until `update` tints it: the root (a `hud::HudRoot`, the screen's 4:3 box in it), the leave line, for a hummer with hit
 /// points with the HUD on (`bar`) its label, frame (each piece with its red copy) and fill (on an image of its own, a copy of the
 /// health fill's texels, so its flash leaves the body's bar alone), and last the leave line and the righting's side by side, hidden
-/// until the righting is offered (`Lines`, #635). A chopper's (`craft`, #562) has its own label and, for its bottom row, the leave
-/// line beside the flight's two (`flight_lines`), and no righting.
+/// until the righting is offered (`Lines`, #635). A chopper's (`craft`, #562) has, for its bottom row, the leave line beside the flight's two
+/// (`flight_lines`), no righting, and since #1036 no bar.
 #[allow(clippy::too_many_arguments)]
 fn make(commands: &mut Commands, game: &mut Game, images: &mut Assets<Image>, cache: &mut HudImages, font: &Handle<Image>, ride: &mut RideHud, bar: bool,
         craft: Craft) {
@@ -449,9 +481,9 @@ fn make(commands: &mut Commands, game: &mut Game, images: &mut Assets<Image>, ca
         let (cells, width) = hints::glyph_line(VB_X, GET_OUT, &game.strings);
         spawn_cells(commands, screen, cells, Vec2::new(((SCREEN.x - width) * 0.5).trunc(), top), icons.as_ref(), font, Some(Lines::Alone));
     }
-    if bar {
+    if bar && craft == Craft::Hummer {
         // the hummer's bar: its label, its frame's three pieces (the middle stretched) and its fill
-        let (label, label_w) = hints::text_line(label_of(craft));
+        let (label, label_w) = hints::text_line(LABEL);
         let l = layout(full, label_w, top);
         spawn_cells(commands, screen, label, l.label, icons.as_ref(), font, None);
         game.load_textures_for(&super::data_dir(), "tutorial", hud::TUTORIAL_BAR);
@@ -552,16 +584,36 @@ mod tests {
         assert_eq!((l.bar.y, l.high), (l.frame.y + 10.0, 6.0));
         // (a hummer given 1000 hit points keeps the game's longest bar)
         assert_eq!(layout(1000.0, 50.0, 414.0).length, BAR_FULL);
-        // (the hummer's real label, centred, clear of the radar's frame; a chopper's, #562, with its 400 hit points' longest bar, held
-        // clear of it, its frame's end inside the screen's right margin)
+        // (the hummer's real label, centred, clear of the radar's frame; with the longest bar held clear of it, its frame's end inside the screen's
+        // right margin)
         let label = |s: &str| hints::text_line(s).1;
         let hummer = layout(100.0, label(LABEL), 414.0);
         let width = label(LABEL) + LABEL_GAP + 29.0 + hummer.middle + 27.0;
         assert_eq!(hummer.label.x, ((640.0 - width) * 0.5).trunc());
         assert!(hummer.label.x > BAR_CLEAR, "{hummer:?}");
-        let chopper = layout(400.0, label(super::super::chopper::HUD_LABEL), 414.0);
-        assert_eq!((chopper.length, chopper.label.x), (BAR_FULL, BAR_CLEAR));
-        assert!(chopper.frame.x + 29.0 + chopper.middle + 27.0 <= 600.0, "{chopper:?}");
+        let long = layout(400.0, label(LABEL), 414.0);
+        assert_eq!((long.length, long.label.x), (BAR_FULL, BAR_CLEAR));
+        assert!(long.frame.x + 29.0 + long.middle + 27.0 <= 600.0, "{long:?}");
+    }
+
+    /// A chopper's bottom row (#1036): always there from behind the craft; from the pilot's eyes it fades out as he takes off and in as he lands, in `ROW_FADE`, and
+    /// changes at once with the view.
+    #[test]
+    fn the_row_is_there_on_the_ground_and_from_behind() {
+        let (dt, mut r) = (1.0 / 15.0, RideHud::default());
+        let mut go = |glass, aloft, n: usize| {
+            for _ in 0..n {
+                r.step_row(glass, aloft, dt);
+            }
+            r.row
+        };
+        assert_eq!(go(true, false, 3), 1.0);
+        let half = go(true, true, 2);
+        assert!(half > 0.5 && half < 0.6, "{half}");
+        assert_eq!(go(true, true, 4), 0.0);
+        assert_eq!(go(false, true, 1), 1.0, "from behind, at once");
+        assert_eq!(go(true, true, 1), 0.0, "and from the seat again");
+        assert!(go(true, false, 1) > 0.0 && go(true, false, 5) == 1.0);
     }
 
     /// The bar widget's flash and blink on the hummer's bar (#663): none at the first frame; a fall flashes 1.0 and a rise 0.5, fading

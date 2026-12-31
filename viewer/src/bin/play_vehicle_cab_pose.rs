@@ -222,6 +222,9 @@ pub(super) struct Sitter {
     /// how far its head reaches over its hips, and how far ahead of them, in its idles (m; `LOOKS` looks at each)
     head_up: f32,
     head_ahead: f32,
+    /// where its eyes are from its hips as it sits looking ahead, and from its head's joint (m; `looks_from`)
+    eyes: Vec3,
+    over_joint: Vec3,
     /// what hangs of its robe from the waist, and down its back
     robe: Vec<Cloth>,
     cape: Vec<Cloth>,
@@ -425,7 +428,7 @@ impl Sitter {
             clavicles: [named("Bip01 L Clavicle")?, named("Bip01 R Clavicle")?], shoulders: [named("Bip01 L UpperArm")?, named("Bip01 R UpperArm")?],
             legs: [Leg::new(model, &bind, &skin, -1.0)?, Leg::new(model, &bind, &skin, 1.0)?],
             hands: [1.0, -1.0].into_iter().filter_map(|side| Hand::new(model, &bind, &skin, side)).collect(), head_up: 0.0, head_ahead: 0.0,
-            robe: vec![], cape: vec![],
+            eyes: Vec3::ZERO, over_joint: Vec3::ZERO, robe: vec![], cape: vec![],
         };
         if s.spine.is_empty() {
             return None;
@@ -444,8 +447,34 @@ impl Sitter {
             of_head.iter().map(|&(b, p)| world[b].transform_point3(p) - hips).fold(most, |most, at| most.max(Vec3::new(0.0, at.y, -at.z)))
         });
         (s.head_up, s.head_ahead) = (reach.y, reach.z);
+        (s.eyes, s.over_joint) = s.looks_from(model, &bind, &poses);
         (s.robe, s.cape) = s.hang(model, &skin, &mut poses[0]);
         Some(s)
+    }
+
+    /// Where its eyes are from its hips as it sits looking ahead (m; #1002, the first-person view's: play_vehicle_eyes.rs): its head's joint in
+    /// the middle of its idles' looks (`poses`, settled and straightened), then on to its head's line-of-sight point (play_first_person.rs
+    /// `LOS`, what the view on foot looks from; without one, `EYE_UP` over the joint) as its head is in the bind pose, facing ahead; on the
+    /// body's middle line. One place for every look: a camera carried by the head would go round with each glance and bob with each breath.
+    /// With it, how far that point is from the joint.
+    fn looks_from(&self, model: &Character, bind: &[Mat4], poses: &[Vec<(Quat, Vec3)>]) -> (Vec3, Vec3) {
+        let over = poses.iter().map(|pose| {
+            let world = model.world(pose);
+            joint(&world, self.head) - joint(&world, self.pelvis)
+        }).sum::<Vec3>() / poses.len().max(1) as f32;
+        let on = model.hardpoints.get(&first_person::LOS).filter(|&&(b, _)| b < bind.len())
+            .map_or(Vec3::Y * first_person::EYE_UP, |(b, los)| bind[*b].transform_point3(los.point) - joint(bind, self.head));
+        (Vec3::new(0.0, over.y + on.y, over.z + on.z), on)
+    }
+
+    /// Its eyes from its hips, as `looks_from` has them.
+    pub(super) fn eyes(&self) -> Vec3 {
+        self.eyes
+    }
+
+    /// Its eyes from its head's joint, as `looks_from` has them.
+    pub(super) fn eyes_over_joint(&self) -> Vec3 {
+        self.over_joint
     }
 
     /// Where its hips' joint is in `world`, its bones in the model's frame, and whether it wears a robe (`hang`): for the clearances' test

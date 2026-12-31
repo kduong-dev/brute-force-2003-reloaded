@@ -720,7 +720,7 @@ pub(super) fn update_reticle(player: Res<Player>, squad: Res<Squad>, game: Res<G
     // while the controlled character is the body parked in it: a hand-over's first frames and a ride's blend in have the body's, or
     // another's, camera; in a passenger's seat too, #561; the player aiming from a passenger's seat with its own view passes the
     // hummer it rides whatever the ride's view does, #679: play_vehicle_gunners.rs `ride_past`)
-    let gunner = super::vehicle_gunners::gunner(&player).then(|| super::vehicle_gunners::ride_past(&player));
+    let gunner = super::vehicle_gunners::own_view(&player).then(|| super::vehicle_gunners::ride_past(&player));
     let own = match &gunner {
         Some(objects) => &objects[..],
         None if super::vehicle_riders::aboard(&player) => super::vehicle_camera::ridden_objects(&ride),

@@ -37,6 +37,8 @@
 //!    tools' free camera is on, the player runs a turret (its view, play_turret_control.rs, #476), the
 //!    character is dead (the death camera, or the follow camera on the body), or it isn't in the
 //!    world. It resumes by itself after them, the camera easing back in.
+//!  - **In a vehicle's seat** (#1002) the view is from the eyes of the body in the seat (`begin_seat`, play_vehicle_eyes.rs), and goes there and back
+//!    to the ones on foot at once. The head is cut out there too; the arms are the seat's own.
 //!  - The scope is the scope: scoping in takes the follow camera's scope view as it does (the body and
 //!    the guns out of the picture, the field of view narrowed) and scoping out returns to the eyes.
 //!  - The low-health blur (play_dof.rs) focuses on the crosshair's point in the view: its game focus,
@@ -91,7 +93,7 @@ pub const KEY: KeyCode = KeyCode::KeyP;
 /// clip-plane-near, play_camera.rs `NEAR`); the arms and the gun's stock come closer than that to
 /// the eyes. The projection is reverse-z with no far plane, so a closer one costs no precision. The demo's
 /// choice.
-const NEAR: f32 = 0.03;
+pub(super) const NEAR: f32 = 0.03;
 
 /// The eyes of a body with no head to take them from (no `los` hardpoint and no `Bip01 Head`; none of the
 /// squad's): the game's head pivot (char+0x48c, the follow camera's own, `camera::pivot_with`: over the
@@ -99,7 +101,7 @@ const NEAR: f32 = 0.03;
 /// the head bone's origin, the base of the skull; the head's `los` hardpoint, h_0b51deb8, is 0.07 m over the
 /// origin for Tex, 0.09 for Flint, 0.07 for Hawk (todo/268 leads 1.3). The demo's choice: the leads' number,
 /// rounded.
-const EYE_UP: f32 = 0.07;
+pub(super) const EYE_UP: f32 = 0.07;
 /// How far short of a wall the eyes are kept (m): a ray from the root's column at the eyes' height toward
 /// the eyes, and their distance from the column held to what it leaves less this (the pre-#126 scope eye's
 /// guard, `camera_pose`'s EYE_CLEARANCE 0.25). The body's collision radius is 0.4 m, but the `los` eye
@@ -421,7 +423,7 @@ fn log_every() -> f32 {
 /// The head's line-of-sight hardpoint, `los` (h_0b51deb8, recovered by hashing: todo/268 leads 1.3): a
 /// point and a frame on every head part, in the head bone's frame, which the AI's field-of-view test
 /// takes its look from (0x3d300). The squad's four have one.
-const LOS: u32 = 0x0B51_DEB8;
+pub(super) const LOS: u32 = 0x0B51_DEB8;
 
 /// The render layer of the body view's shadow copies (`ShadowCopy`, #497): one no camera has (the follow camera
 /// draws layer 0, every entity's without a `RenderLayers`; the Vengar view's heat camera play_vengar.rs's HEAT_LAYER,
@@ -454,6 +456,12 @@ pub struct FirstPerson {
     setting: bool,
     /// this frame: the controlled character is seen from its eyes (`begin`)
     seen: bool,
+    /// this frame the eyes are those of a body in a vehicle's seat (`begin_seat`, #1002): where they are in the world and the vehicle's
+    /// heading, as the follow camera found them
+    seat: Option<(Vec3, f32)>,
+    /// whose eyes those were as of the last frame aboard, and which way they looked (yaw and pitch, radians): what `step_out` goes on from in
+    /// the first frame on foot, and lets go of in any case
+    sat: Option<(Who, Vec2)>,
     /// the view was turned off and the camera hasn't yet come out of the body (BODY_OUT)
     leaving: bool,
     /// whether the view keeps the character in its aimed stance all the time (`Player::fp_ready`; BF_FIRST_PERSON_READY=1
@@ -485,7 +493,7 @@ impl FromWorld for FirstPerson {
         let setting = world.get_resource::<Settings>().is_some_and(|s| s.first_person);
         let start = std::env::var("BF_FIRST_PERSON").ok().map(|v| v.trim().to_ascii_lowercase());
         FirstPerson {
-            on: start.as_deref().map_or(setting, |v| matches!(v, "1" | "body")), setting, seen: false, leaving: false,
+            on: start.as_deref().map_or(setting, |v| matches!(v, "1" | "body")), setting, seen: false, seat: None, sat: None, leaving: false,
             ready: std::env::var("BF_FIRST_PERSON_READY").map_or(false, |v| v.trim() == "1"),
             presses: 0, headless: headless::Filter::default(), out: out_from_env(),
         }
@@ -591,7 +599,7 @@ impl FirstPerson {
     pub fn begin(&mut self, p: &Player, game: &Game, blocked: bool) -> Option<camera::Eye> {
         // (turned off: the body stays out of the picture until the camera is out of it)
         self.leaving = !self.on && (self.leaving || self.seen) && near_eyes(p);
-        self.seen = false;
+        (self.seen, self.seat) = (false, None);
         let l = p.loaded.as_ref()?;
         if !self.on || suspended(p, blocked).is_some() || p.last_world.is_empty() {
             return None;
@@ -608,6 +616,50 @@ impl FirstPerson {
         Some(camera::Eye { at: at + camera::aim_turn(p) * self.out })
     }
 
+    /// `begin` for the controlled character aboard the vehicle of `ride` (#1002, play_vehicle_eyes.rs): its eyes in its seat, where the last
+    /// frame's drive left the vehicle, which the view goes to at once (play_vehicles.rs `control` cuts the camera on every frame of a ride).
+    /// None as `begin`'s is, and for one in no seat. For one that only looks round, it is where its follow camera is kept: the picture is
+    /// play_vehicle_camera.rs `place_view`'s, after the drive. Sets `Player::fp_seat`.
+    pub(super) fn begin_seat(&mut self, p: &mut Player, ride: Option<&vehicles::Session>, blocked: bool) -> Option<camera::Eye> {
+        let was = self.seat.take().map(|(_, heading)| heading);
+        (self.seen, self.sat, self.leaving, p.fp_seat) = (false, None, false, false);
+        if !self.on || suspended(p, blocked).is_some() {
+            return None;
+        }
+        let ride = ride.filter(|s| !s.ending)?;
+        let (eye, heading) = vehicle_eyes::seated(ride, p, was)?;
+        (self.seen, self.seat, self.sat) = (true, Some((eye, heading)), Some((p.who(), vehicle_eyes::looking(ride, p, heading))));
+        p.fp_seat = true;
+        Some(camera::Eye { at: eye + camera::aim_turn(p) * self.out })
+    }
+
+    /// The first frame on foot again of a character that was seen from its eyes in the seat of `ride`'s vehicle (#1002): it looks on the way it
+    /// looked from there, with its body turned there, at rest. The exit itself (play_vehicles.rs `Exit`) faces the body out and looks back at
+    /// the vehicle, which is for the follow camera's picture: from the eyes that was the hull close up, with the gun swinging past for three
+    /// frames as the body came round to it. Nothing for one that isn't seen from its eyes on foot (`suspended`: it is dead), nor for a new body
+    /// in its place, which faces as its start point has it: that one's ride went with the old map or round (None), or has ended because the
+    /// body is another (`Session::same_body`).
+    pub(super) fn step_out(&mut self, p: &mut Player, ride: Option<&vehicles::Session>, blocked: bool) {
+        p.fp_seat = false;
+        let look = self.sat.take().filter(|s| s.0 == p.who() && ride.is_some_and(vehicles::Session::same_body));
+        let Some((_, look)) = look.filter(|_| self.on && suspended(p, blocked).is_none()) else { return };
+        (p.cam_yaw, p.cam_pitch) = (look.x, look.y);
+        if let Some(yaw) = p.loaded.as_ref().map(|l| eye_heading(p, l, turn_yaw(p))) {
+            p.yaw = yaw;
+        }
+    }
+
+    /// Where the eyes in the vehicle's seat are this frame, and the vehicle's heading, as `begin_seat` found them; None on foot, and in the
+    /// third person.
+    pub(super) fn in_seat(&self) -> Option<(Vec3, f32)> {
+        self.seat
+    }
+
+    /// BF_FIRST_PERSON_OUT's offset of the camera from the eyes (`out`).
+    pub(super) fn out(&self) -> Vec3 {
+        self.out
+    }
+
     /// Whether the view is asked for (P, the hook): a hand-over's cut then goes to the new character's eyes,
     /// facing its own heading (play.rs `squad_control`).
     pub fn is_on(&self) -> bool {
@@ -622,9 +674,12 @@ impl FirstPerson {
     /// Whether the follow camera leaves the controlled character's body undrawn: its own rule
     /// (`camera::hides_body`: in the scope, or the camera at its near plane), widened to `BODY_OUT` in the view and
     /// while leaving it. The view draws it again once the camera has come in to the eyes (`ARRIVED`) and the step has
-    /// raised its arms (`raised`), its head cut out of the meshes (`headless`), but for the scope.
+    /// raised its arms (`raised`), its head cut out of the meshes (`headless`), but for the scope. In a vehicle's seat (`begin_seat`) it has
+    /// no way in to come, and no arms to raise.
     pub fn hides_body(&self, p: &Player) -> bool {
-        if self.seen {
+        if self.seat.is_some() {
+            p.zoom > 1.0
+        } else if self.seen {
             p.zoom > 1.0 || (near_eyes(p) && (camera::boom_now(p) > ARRIVED || !raised(p)))
         } else if self.leaving {
             near_eyes(p)
@@ -2195,6 +2250,10 @@ pub fn raise(p: &mut Player, l: &Loaded, game: &Game, pose: &mut [(Quat, Vec3)],
     p.fp_body = Some(r);
 }
 
+/// What the cut leaves of a body, for a test of what one sees of oneself (play_vehicle_cab_fit.rs, #1002).
+#[cfg(test)]
+pub(super) use headless::beheaded;
+
 /// The body view's mesh cut: the head and the neck out of the controlled character's skinned meshes, the rest of the
 /// body drawn on its own clips. A triangle is the head's by its vertices' skin weights on the
 /// head's bones (`head_bones`: Bip01 Head and every bone under it, the face's, the hair's and the helmet's, and Bip01
@@ -2506,6 +2565,22 @@ mod headless {
         (out, loops.len())
     }
 
+    /// The triangles of `model`'s skin with the head cut out (`cut`), its bones as `world` has them (the model's frame): what a body in a
+    /// vehicle's seat can see of itself (#1002: play_vehicle_cab_fit.rs's test).
+    #[cfg(test)]
+    pub fn beheaded(model: &Character, world: &[Mat4]) -> Vec<[Vec3; 3]> {
+        let src: Vec<Arrays> = model.geosets.iter().map(|g| Arrays { positions: g.positions.clone(), normals: g.normals.clone(), uvs: g.uvs.clone(),
+                                                                    joints: g.joints.clone(), weights: g.weights.clone(), indices: g.indices.clone() }).collect();
+        let skin: Vec<Mat4> = world.iter().zip(&model.inverse_bind).map(|(w, ib)| *w * *ib).collect();
+        cut(&src, &head_bones(model)).0.iter().flat_map(|a| {
+            let at: Vec<Vec3> = (0..a.positions.len()).map(|v| {
+                a.joints[v].iter().zip(a.weights[v]).filter(|(_, w)| *w > 0.0)
+                    .filter_map(|(&j, w)| skin.get(j as usize).map(|m| m.transform_point3(Vec3::from(a.positions[v])) * w)).sum()
+            }).collect();
+            a.indices.chunks_exact(3).map(|t| [at[t[0] as usize], at[t[1] as usize], at[t[2] as usize]]).collect::<Vec<_>>()
+        }).collect()
+    }
+
     /// The meshes cut and the meshes as they were, for putting them back; the parts that cast no shadow meanwhile and
     /// their whole copies that cast it (#497).
     pub struct Filter {
@@ -2517,6 +2592,9 @@ mod headless {
         no_shadow: Vec<Entity>,
         /// their whole copies (`ShadowCopy`), which cast the shadow in their place
         copies: Vec<Entity>,
+        /// it was made while the body cast no shadow at all, at a chopper's sticks (#985, play_cockpit.rs `shade_pilot`), so with no copies:
+        /// made again once he is out of there (#1002), or his shadow on the ground would have no head
+        bare: bool,
         /// BF_FIRST_PERSON_HEADLESS=1 (a test hook): the controlled character's head is cut out in the third person too,
         /// to look at the cut from outside
         always: bool,
@@ -2525,7 +2603,7 @@ mod headless {
     impl Default for Filter {
         /// Nothing cut; the hook read.
         fn default() -> Self {
-            Filter { root: None, cut: vec![], no_shadow: vec![], copies: vec![], always: std::env::var("BF_FIRST_PERSON_HEADLESS").is_ok_and(|v| v.trim() == "1") }
+            Filter { root: None, cut: vec![], no_shadow: vec![], copies: vec![], bare: false, always: std::env::var("BF_FIRST_PERSON_HEADLESS").is_ok_and(|v| v.trim() == "1") }
         }
     }
 
@@ -2556,7 +2634,9 @@ mod headless {
     /// #497); at any other time (the view off or suspended, control passed to another character, or a new body)
     /// none of them, the meshes put back whole and casting their own shadow, the copies gone, and the arms the step moved
     /// for the eyes put back as the game posed them (`Raise::restore`; not on a body its ragdoll poses), so a cut to
-    /// another camera, which shows the body from outside at once, has no frame of them (#484). The copies and the parts'
+    /// another camera, which shows the body from outside at once, has no frame of them (#484). In a vehicle's seat (`begin_seat`, #1002) the
+    /// meshes are cut the same way and nothing else is done: the seat has its own pose (play_vehicle_seated.rs), and the shots of one who
+    /// fires from there leave the gun in its hand. The copies and the parts'
     /// flags are commands, made at `Update`'s next sync point (`plugin`), before the frame is drawn: the frame the cut is
     /// made in draws the cut meshes with the copies' shadow, and the frame it ends in the whole ones with theirs.
     #[allow(clippy::too_many_arguments)]
@@ -2567,9 +2647,11 @@ mod headless {
                  lights: Query<(Entity, Option<&RenderLayers>), With<DirectionalLight>>, mut meshes: ResMut<Assets<Mesh>>,
                  mut joints: Query<&mut Transform>) {
         let root = player.loaded.as_ref().map(|l| l.root);
-        let body = fp.seen && near_eyes(&player);
-        let wanted = if body || (fp.headless.always && !player.dead) { root } else { None };
-        player.fp_ready = body && fp.ready && !player.held && player.script_walk.is_empty();
+        let body = fp.seen && fp.seat.is_none() && near_eyes(&player);
+        let wanted = if body || fp.seat.is_some() || (fp.headless.always && !player.dead) { root } else { None };
+        let at_the_sticks = vehicle_riders::in_seat(&player) == Some(vehicle_riders::Seat::Pilot);
+        let armed = fp.seat.is_some() && vehicle_riders::in_seat(&player).is_some_and(vehicle_eyes::armed);
+        player.fp_ready = (body && fp.ready || armed) && !player.held && player.script_walk.is_empty();
         if body {
             player.fp_body.get_or_insert_with(Raise::default).at = None;
         } else if let Some(r) = player.fp_body.take() {
@@ -2582,14 +2664,14 @@ mod headless {
             }
         }
         for u in squad.0.iter_mut() {
-            (u.fp_ready, u.view_near, u.fp_body) = (false, None, None);
+            (u.fp_ready, u.fp_seat, u.view_near, u.fp_body) = (false, false, None, None);
         }
         // (and the shots' rule: they leave the eye when a wall or a body is nearer than the hand's muzzle)
         player.view_near = body.then(|| {
             let (eye, turn) = camera::view(&player);
             body_ahead(&player, &squad, eye, turn * camera::crosshair_local(&player), BODY_LOOK).unwrap_or(f32::INFINITY)
         });
-        if fp.headless.root == wanted {
+        if fp.headless.root == wanted && (at_the_sticks || !fp.headless.bare) {
             if !fp.headless.copies.is_empty() {
                 light_copies(&mut commands, &lights);
             }
@@ -2671,7 +2753,7 @@ mod headless {
                       {} whole copies, the camera {:.3} m out from the eyes", player.sim_time, triangles.0, triangles.1, kept.len(),
                      touched.iter().filter(|&&t| t).count(), copies.len(), camera::boom_now(&player));
         }
-        fp.headless = Filter { root: Some(root), cut: kept, no_shadow, copies, always: fp.headless.always };
+        fp.headless = Filter { root: Some(root), cut: kept, no_shadow, copies, bare: at_the_sticks, always: fp.headless.always };
     }
 }
 
@@ -3325,6 +3407,118 @@ mod tests {
         let (j, w) = headless::heaviest([(5, 0.1), (4, 0.2), (3, 0.3), (2, 0.15), (1, 0.25)].into_iter());
         assert_eq!(j, [3, 1, 4, 2]);
         assert!((w.iter().sum::<f32>() - 1.0).abs() < 1e-6);
+    }
+
+    /// A body of no model and no guns, facing `yaw`: all that the view from a seat asks of one (`a_look_from_a_seat_stays_with_its_body`,
+    /// `a_gunners_view_stays_on_its_aim_while_its_orders_are_blocked`).
+    fn standing(character: usize, yaw: f32) -> Player {
+        let model = Character { bones: vec![], parent: vec![], bind_rows: vec![], bind_pos: vec![], parent_point: vec![], child_point: vec![],
+                                inverse_bind: vec![], geosets: vec![], anims: vec![], face_anims: vec![], default_face: None, face: None,
+                                hardpoints: default(), part_collision: vec![], part_mass_centre: vec![], part_spheres: vec![], bounds: None };
+        let seated = vehicle_seated::Body::new(&model, &Game::empty(default()), None, None, None, None);
+        let body = Loaded { index: 0, kind: 0, flesh: 0, root: Entity::PLACEHOLDER, joints: vec![], model, clips: default(), aim_chain: vec![], arm_chain: vec![],
+                            arm_aim: None, mirror_arm: None, holsters: None, reach: None, feet: [0, 0], lift: 0.0, weapon_dropped: false, crouch_lift: default(),
+                            foot_rest: [0.0; 2], foot_range: default(), footstep_type: 0, jump_sound: 0, ready_pc: (0.0, 0.0), ready_npc: (0.0, 0.0),
+                            weapons: vec![], switch_clips: [None, None], reload_clips: [None, None], use_clips: [None, None], face_clips: [None, None],
+                            throw_clips: [None, None], place_clips: [None, None], alert_clips: [None, None], throw_hand: None, skill_clips: default(),
+                            pose_clips: [None, None], eat_clips: [None, None, None], special_clips: default(), blade_clips: default(), motions: default(), seated };
+        Player { loaded: Some(body), yaw, cam_yaw: yaw, ..Player::new(character) }
+    }
+
+    /// A hummer of the levels' size with its front at `heading` (radians), for the view from its seats.
+    fn hummer(heading: f32) -> vehicles::Vehicle {
+        let hull = vehicles::Hull { lo: Vec3::new(-1.72, 0.01, -2.88), hi: Vec3::new(1.73, 2.27, 2.97) };
+        vehicles::Vehicle { name: 0, object: u32::MAX as usize, rest: Mat4::from_rotation_translation(Quat::from_rotation_y(heading), Vec3::new(20.0, 16.9, -23.0)),
+                            hull, drawn: hull, door_z: -0.42, rig: None, wreck: None }
+    }
+
+    /// **One who shoots from its seat keeps the view of its aim while its orders are blocked** (#1002: a squad deathmatch's round-end banner,
+    /// the score board), as on foot: from the front passenger's seat and from both in the bed its eyes stay where they were, it looks as far
+    /// round and as far up as it aimed, and that turns with the hummer, as before; its controls don't reach it (play_vehicle_gunners.rs
+    /// `gunner`), but the picture stays its own (`own_view`). In the third person that is the ride's chase view then (`chase_view`), as #679
+    /// had it. Blocked here by a script's hold, which is the body's own (`Player::held`): the cutscene bit, which the banner sets, and the
+    /// score board are the process's. Uses a character number (26) no other test does, as the riders are the process's.
+    #[test]
+    fn a_gunners_view_stays_on_its_aim_while_its_orders_are_blocked() {
+        use vehicle_gunners::{chase_view, gunner, own_view};
+        use vehicle_riders::Seat;
+        use vehicles::{Craft, Session};
+        const HEADING: f32 = 0.5;
+        const TURN: f32 = 0.3;
+        // (the aim from the hummer's front: 69 degrees round to the right, 11 up)
+        const AIM: Vec2 = Vec2::new(-1.2, 0.2);
+        for seat in [Seat::Front, Seat::BackLeft, Seat::BackRight] {
+            let mut p = Player { controlled: true, seated: Some(vehicle_seated::drawn_at(seat, Mat4::IDENTITY)), cam_pitch: AIM.y, ..standing(26, HEADING + AIM.x) };
+            let mut fp = FirstPerson::from_world(&mut World::new());
+            vehicle_riders::with_rider(p.who(), seat, || {
+                // (a frame of the view with the hummer's front at `heading`: where the eyes are from the hummer's middle, in its own frame, and
+                // which way it looks from its front)
+                let mut frame = |on: bool, held: bool, heading: f32| {
+                    (fp.on, p.held) = (on, held);
+                    let ride = Session::of(hummer(heading), Craft::Hummer, Who::Squad(25));
+                    let eye = fp.begin_seat(&mut p, Some(&ride), false).map(|e| ride.vehicle.rest.inverse().transform_point3(e.at));
+                    let look = fp.sat.map(|(_, look)| look - Vec2::X * heading);
+                    (eye.zip(look), gunner(&p), own_view(&p), chase_view(&p))
+                };
+                let Some((at, look)) = frame(true, false, HEADING).0 else { panic!("{seat:?}: no view") };
+                assert!(look.abs_diff_eq(AIM, 1e-5), "{seat:?}: looks {look}, not {AIM}");
+                for heading in [HEADING, HEADING, HEADING + TURN] {
+                    let (seen, orders, own, chase) = frame(true, true, heading);
+                    let Some((eye, look)) = seen else { panic!("{seat:?}: no view with its orders blocked") };
+                    assert!(eye.abs_diff_eq(at, 1e-4) && look.abs_diff_eq(AIM, 1e-5), "{seat:?}, blocked: from {eye} looking {look}, not {at} and {AIM}");
+                    assert!(!orders && own && !chase, "{seat:?}, blocked: its orders {orders}, its own view {own}, the chase's {chase}");
+                }
+                let (seen, orders, own, chase) = frame(false, true, HEADING);
+                assert!(seen.is_none() && !orders && !own && chase, "{seat:?}, blocked in the third person: its own view {own}, the chase's {chase}");
+            });
+            // (and nothing of it is left on foot)
+            p.fp_seat = true;
+            fp.step_out(&mut p, None, false);
+            assert!(!p.fp_seat);
+        }
+    }
+
+    /// Out of a vehicle's seat a body looks on the way it looked from there, once (#1002, `begin_seat`, `step_out`): got out, in a wreck, or
+    /// thrown out of an overturned hummer, whose ride has no end yet in that frame. No other body does, but faces as it was put down: a new
+    /// one of the same character's, whose ride is gone, with the map or with squad deathmatch's round, or ends because the body is another
+    /// (the round on a map with choppers and no hummer), or a mate; nor one in the third person. Uses character numbers (24, 25) no other
+    /// test does, as the riders are the process's.
+    #[test]
+    fn a_look_from_a_seat_stays_with_its_body() {
+        use vehicles::{Craft, End, Session};
+        const HEADING: f32 = 0.5;
+        const START: f32 = 2.0;
+        // (one frame looking ahead from the front passenger's seat, one after half a second of the stick to the right; and in the next `who` is
+        // on foot, at a start point, the ride as it is by then, `ride`: which way that one looks and faces)
+        let on_foot = |on: bool, who: usize, ride: Option<Option<End>>| {
+            let mut fp = FirstPerson::from_world(&mut World::new());
+            fp.on = on;
+            let (mut p, mut s) = (standing(24, 0.0), Session::of(hummer(HEADING), Craft::Hummer, Who::Squad(25)));
+            vehicle_riders::with_rider(p.who(), vehicle_riders::Seat::Front, || {
+                assert_eq!(fp.begin_seat(&mut p, Some(&s), false).is_some(), on);
+                s.chase.eyes.swing(vehicle_riders::Seat::Front, Vec2::X, Vec2::ZERO, true, 0.5, 0.0, 1.0);
+                assert_eq!(fp.begin_seat(&mut p, Some(&s), false).is_some(), on);
+            });
+            assert_eq!(fp.in_seat().map(|(_, heading)| heading), on.then_some(HEADING));
+            let mut next = standing(who, START);
+            s.end = ride.flatten();
+            fp.step_out(&mut next, ride.map(|_| &s), false);
+            let looks = (next.cam_yaw, next.yaw);
+            // (and no longer in the frame after that)
+            let mut later = standing(24, START);
+            fp.step_out(&mut later, Some(&s), false);
+            assert_eq!((later.cam_yaw, later.yaw), (START, START));
+            looks
+        };
+        for end in [Some(End::Button), Some(End::Wrecked), Some(End::Gone), None] {
+            let (view, body) = on_foot(true, 24, Some(end));
+            let seen = HEADING - vehicle_camera::STICK_TURN * 0.5;
+            assert!((view - seen).abs() < 1e-5 && (body - seen).abs() < 1e-5, "{end:?}: looks {view} and faces {body}, not {seen}");
+        }
+        for (why, on, who, ride) in [("the ride is gone", true, 24, None), ("the body is another", true, 24, Some(Some(End::Body))),
+                                     ("a mate", true, 25, Some(Some(End::Button))), ("the third person", false, 24, Some(Some(End::Button)))] {
+            assert_eq!(on_foot(on, who, ride), (START, START), "{why}");
+        }
     }
 
     /// The hooks' times: `<s>,<s>...` read in order, what isn't a number left out.

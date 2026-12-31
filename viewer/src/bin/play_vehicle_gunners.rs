@@ -46,13 +46,15 @@
 //!    follow camera (play.rs `follow_camera`; the ride's chase view is the driver's alone, `chase_view`) over the front passenger's roof
 //!    (`pivot`), the usual crosshair and the lock; a gun's scope from the bed, none in front (`scopes`: its eye is in the cab). It can't
 //!    sprint, dodge or crouch, use items or skills (play_script.rs `blocks_input` holds). Its trigger is held off while its gun's line is
-//!    blocked (`gate`), the press raising the gun and, in front, leaning it out.
+//!    blocked (`gate`), the press raising the gun and, in front, leaning it out. While its orders are blocked (play_script.rs
+//!    `blocks_orders`: a squad deathmatch's round-end banner, the score board) it neither turns nor fires, and the picture is the ride's chase
+//!    view in the third person; seen from its own eyes (#1002) the view stays where it aims, as on foot (`own_view`).
 //!
 //! **Where it runs.** No system of its own (a system added to a schedule can reorder its others: docs/testtools/captures.md): play.rs
 //! `update_player` calls `think` for each AI rider and `gate` for the player, and its hitscan asks `spares`, as play_bolts.rs
 //! `units_met` does; `step_player` holds each shot (`holds_shot`), takes its `past` and aims past the ride (`ride_past`); play.rs
 //! `read_input` reads the gunner's controls (`read`) and `follow_camera`, the HUD, the depth of field, the stealth fade and the reticle
-//! ask `chase_view` and `gunner`; play_camera.rs takes the pivot; play_vehicle_riders.rs `all_out` and `forget` let the log's last lines
+//! ask `chase_view` and `own_view`; play_camera.rs takes the pivot; play_vehicle_riders.rs `all_out` and `forget` let the log's last lines
 //! go (`forget`).
 //!
 //! **Hooks.** None of its own: BF_TEST_VEHICLE_ENTER, BF_TEST_DRIVE, BF_TEST_ORDER, BF_TEST_COMMAND (a hand-over to a rider), BF_TEST_NPC
@@ -92,27 +94,42 @@ const PIVOT_OVER: f32 = 0.6;
 /// map's (`forget`).
 static SAID: Mutex<Vec<(Who, String)>> = Mutex::new(Vec::new());
 
-/// Whether `p` is the controlled character (`Player::controlled`) and aims and fires from a passenger's seat (see the module notes): it
-/// rides in one (play_vehicle_riders.rs `rides`), is drawn there (play_vehicle_seated.rs `shown`), and nothing else holds its controls (a
-/// cutscene, a script's hold, a turret: play_script.rs `blocks_orders`). The driver, and a rider that rides hidden, have the ride's view
-/// (#561).
+/// Whether `p` is the controlled character (`Player::controlled`) in a passenger's seat it aims and fires from (see the module notes),
+/// whether or not anything holds its controls just now (`gunner`): it rides in one (play_vehicle_riders.rs `rides`), is drawn there
+/// (play_vehicle_seated.rs `shown`) and lives. The driver, and a rider that rides hidden, have the ride's view (#561).
+pub(super) fn gunners_seat(p: &Player) -> bool {
+    p.controlled && vehicle_riders::rides(p) && super::vehicle_seated::shown(p) && !p.dead
+}
+
+/// Whether `p` aims and fires from a passenger's seat (`gunners_seat`): nothing else holds its controls (a cutscene, a squad deathmatch's
+/// round-end banner, the score board, a script's hold, a turret: play_script.rs `blocks_orders`). What its controls and its trigger ask;
+/// what the picture is asks `own_view`.
 pub(super) fn gunner(p: &Player) -> bool {
-    p.controlled && vehicle_riders::rides(p) && super::vehicle_seated::shown(p) && !p.dead && !script::blocks_orders(p)
+    gunners_seat(p) && !script::blocks_orders(p)
+}
+
+/// Whether the picture is `p`'s own view from a passenger's seat (`gunners_seat`), its follow camera (play.rs `follow_camera`), and not the
+/// ride's: while it aims and fires from there (`gunner`), and seen from its own eyes (`Player::fp_seat`, #1002) while its orders are blocked
+/// too, as the first-person view on foot stays where it is then. (Without that, the banner and the score board turned the view to the
+/// hummer's front, with its body still turned to its aim: from the bed's left seat Brutus had himself across two thirds of the picture.) In
+/// the third person the ride's chase view is the picture then.
+pub(super) fn own_view(p: &Player) -> bool {
+    gunner(p) || (p.fp_seat && gunners_seat(p))
 }
 
 /// Whether the ride's chase view is `p`'s picture (play_vehicle_camera.rs `place_view`): aboard the player's hummer (play_vehicle_riders.rs
-/// `aboard`) and not a gunner in its seat (`gunner`), whose own follow camera is.
+/// `aboard`) and without a view of its own from its seat (`own_view`).
 pub(super) fn chase_view(p: &Player) -> bool {
-    vehicle_riders::aboard(p) && !gunner(p)
+    vehicle_riders::aboard(p) && !own_view(p)
 }
 
 /// Whether `p` may use its gun's scope where it is (play.rs `scope_levels`): not as the gunner in the hummer's front passenger's seat
-/// (`gunner`), whose scope's camera, hung over the body's root node (play_camera.rs `SCOPE_PIVOT`, `SCOPE_BOOM`), would be inside the
+/// (`gunners_seat`), whose scope's camera, hung over the body's root node (play_camera.rs `SCOPE_PIVOT`, `SCOPE_BOOM`), would be inside the
 /// cab, as would the shot the scope sends from the eye (play.rs `step_player`); its right button raises the gun, and leans it out, as
 /// with a gun that has none. **The demo's own** (#679: the first build's, the aim helper's scope on Hawk's Foley 356 Tact, looked at
 /// the inside of the cab and every shot from it was held). A bed rider's scope is as on foot's, its camera over its seat in the bed.
 pub(super) fn scopes(p: &Player) -> bool {
-    !(gunner(p) && vehicle_riders::riding_in(p) == Some(Seat::Front))
+    !(gunners_seat(p) && vehicle_riders::riding_in(p) == Some(Seat::Front))
 }
 
 /// The placed objects a rider's own aim and shots pass (`step_player`'s crosshair ray and `past`, play_brain.rs's aim helper): the
@@ -553,7 +570,7 @@ pub(super) fn past(p: &Player) -> Option<Vec<u32>> {
 /// the view looks over the roof and at the body leaning out of its window. None for anyone else: a bed rider's view pivots over its own
 /// head, which is over the cab's roof already.
 pub(super) fn pivot(p: &Player) -> Option<Vec3> {
-    if vehicle_riders::riding_in(p) != Some(Seat::Front) || !gunner(p) {
+    if vehicle_riders::riding_in(p) != Some(Seat::Front) || !own_view(p) {
         return None;
     }
     let f = vehicle_ai::ride_frame()?;
