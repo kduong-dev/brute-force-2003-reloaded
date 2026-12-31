@@ -13,7 +13,7 @@ struct Layout {
     landmarks: Option<[(f32, f32); 7]>,
 }
 
-/// Display positions rounded to the nearest metre from the #900 guides and Canyon draft 5.
+/// Display positions rounded to the nearest metre from the #900 guides and Deadwater Gorge draft 9.
 /// These are diagram coordinates, never spawn positions.
 const MAPS: &[Layout] = &[
     Layout {
@@ -102,7 +102,7 @@ const MAPS: &[Layout] = &[
         landmarks: None,
     },
     Layout {
-        name: "Caspian Canyon",
+        name: "Deadwater Gorge",
         landmarks: Some([
             (-335., -335.),
             (335., 335.),
@@ -1043,11 +1043,11 @@ mod tests {
         }
     }
 
-    /// The two Canyon bases were off the card at the original scale. Preserve smaller maps.
+    /// The two Deadwater Gorge bases were off the card at the original scale. Preserve smaller maps.
     #[test]
     fn large_map_fits_the_mission_card() {
-        let canyon = MAPS.iter().find(|m| m.name == "Caspian Canyon").unwrap();
-        let points = canyon.landmarks.unwrap();
+        let gorge = MAPS.iter().find(|m| m.name == "Deadwater Gorge").unwrap();
+        let points = gorge.landmarks.unwrap();
         let scale = diagram_scale(&points);
         for (x, z) in points {
             assert!(x.abs().max(z.abs()) * scale <= 57.01);

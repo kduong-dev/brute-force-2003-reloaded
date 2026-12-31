@@ -71,15 +71,15 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   No session is advertised or joined and no match starts. The last page states what's pending.
   * SELECT MISSION uses the versus carousel for all twelve #1028 gallery maps. Temple Bay,
     Broken Spire, Ember Isles, Long Array and Shrike Landing come first, followed by Hollow
-    Vein, Cold Drift, Canopy, Heartwood, Deep Relay, Blackout and Caspian Canyon. Every map can advance through
+    Vein, Cold Drift, Canopy, Heartwood, Deep Relay, Blackout and Deadwater Gorge. Every map can advance through
     the rules and squad pages. As requested for the preview, setup does not require an installed
     map or a Conquest guide. Join still leaves the map to the host.
   * Local cover drafts (#1028). `BF_PLATOON_COVERS=<folder>` names a folder of covers by its
     absolute path. At menu installation, each map looks up its
     upright `<name>-128.png` in that directory. The images stay on the local machine.
-    A missing image falls back to an objective diagram for the first five maps and Caspian
-    Canyon, and a name card for the other six. Canyon uses the bases and points A to E from
-    draft 5. Its bases are 335 m from the centre along each axis, so the diagram scales to
+    A missing image falls back to an objective diagram for the first five maps and Deadwater
+    Gorge, and a name card for the other six. Deadwater Gorge keeps the bases and points A to E
+    from the earlier Caspian Canyon drafts. Its bases are 335 m from the centre along each axis, so the diagram scales to
     keep both markers inside the picture. The five smaller diagrams keep their old scale.
     The optional `texts.json` supplies each map's planet, recommended player range and description
     by name. The draft recommendations include bots and may exceed the current rules preview's
@@ -90,7 +90,7 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     a truncated picture. Before Canyon was added, a private mp1 return with `BF_TEST_BACK=30` checked the six new
     covers and briefings, wrap from Blackout to Temple Bay and back, then Blackout through
     PLATOON RULES and SELECT SQUAD to the last page, then titled JOIN PLATOON.
-  * Checked the Caspian Canyon addition with a private mp1 return at frame 30. In Local Play
+  * Checked the original Caspian Canyon addition with a private mp1 return at frame 30. In Local Play
     the picture and briefing appeared between Blackout and Temple Bay. Both directions wrapped.
     In Host Session without a local gallery the fallback showed both bases and all five points.
     Both paths kept the map selection through PLATOON RULES and SELECT SQUAD.
