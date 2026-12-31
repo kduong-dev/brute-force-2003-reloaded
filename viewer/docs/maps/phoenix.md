@@ -16,8 +16,11 @@ The ship starts parked, its legs and its ramp down, and people walk through it. 
 as many as a map wants, and the map files keep it (#1016: [editor.md](../editor.md), "Ships"); the test hook `BF_PHOENIX` parks one on any
 map. The wrecks stay as the game has them, and a map without the ship is as it was: no file is read for it, and nothing of it is drawn, lit
 or solid. Hold E (pad X) at the left pilot seat to fly. Its engines respond to thrust and height.
-See [large aircraft](../play/vehicles.md#large-aircraft) for controls and checks. G at the pilot seat raises the ramp and stows the nose wheels and both skids.
-Press again to deploy them. The one-piece ramp in the #1043 ramp-and-gear design
+See [large aircraft](../play/vehicles.md#large-aircraft) for controls and checks. At the pilot seat use G for the wheels and skids and R for the ramp.
+In the rear hold, tap E (pad X) at the existing left wall switch beside the open panel.
+It operates the same boarding ramp with the gear up or down. The rear engine-room door
+stays shut. The switch position follows the wall panel in phoenix/props.rs. Its 1.65 m
+reach and deck tolerance follow Atlas. Press again to reverse the ramp. The one-piece ramp in the #1043 ramp-and-gear design
 is 7.28 m by 1.60 m, with a lowered toe, two pistons and the hull's plate texture below.
 The wheels separate, turn flat, shorten toward the trunnion and swing aft. Two bay doors
 open to let them pass and shut behind them. The rigid shoes follow the ankle curves
@@ -25,6 +28,9 @@ in rig.py and the flaps swing into place. The borrowed welded legs telescope as 
 an approximation of the separate sleeves in the design. The bay lining is visual.
 Checked the walkable surface with the Phoenix library tests, including slopes, jumps and
 boarding. The hinge collision reaches the deck edge to keep feet from falling into a gap.
+On flat, starting at `BF_TEST_SHIP_WALK="-0.68,4.6,-3.1;-0.95,4.55"` with
+`BF_TEST_USE="2,0.25;6,0.25"` closed then opened the ramp from the panel. Walking back
+from the pilot seat with the gear stowed also worked. The open angle on the belly was 13.7 degrees.
 
 Checked on the flat map from the front, side, rear and above. With `BF_PHOENIX=60,0`,
 `BF_TEST_SHIP_WALK="-0.95,-7.65,-2.3"`, `BF_TEST_USE="2,0.5"`,

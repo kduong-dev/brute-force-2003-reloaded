@@ -318,7 +318,7 @@ fn station(mut pilot: ResMut<Pilot>, mut player: ResMut<Player>, mut panel: ResM
         && player.scope < 0.5 && player.special.is_none() && ctl.driver().is_none() && panel.prompt.is_none() && panel.target.is_none();
     if offer && !score_board::is_open() && skills::lets_act(&player) {
         for (root, s, _) in stations.iter() {
-            if s.craft != Craft::Atlas || s.lost(&arena) { continue; }
+            if s.craft.shrike() || s.lost(&arena) { continue; }
             let (Ok(frame), Ok(mut ship)) = (frames.get(s.frame), ships.get_mut(root)) else { continue };
             let local = frame.affine().inverse().transform_point3(feet + Vec3::Y * player.height);
             if let Some((point, closed)) = ship.ramp_panel(local, press_panel) {

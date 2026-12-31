@@ -1,4 +1,4 @@
-//! Pilot-operated gear and the Atlas hold panel (#1043).
+//! Pilot-operated gear and hold panels (#1043).
 use super::*;
 use bf_viewer::ship_rooms::{pieces, Sheet, Triangle};
 
@@ -49,9 +49,22 @@ fn reach(feet: Vec3, closing: bool) -> Option<Vec3> {
     } else { None }
 }
 
+/// Centre of the existing left wall switch in the rear hold (phoenix::props).
+/// Use the same reach and deck tolerance as Atlas, restricted to the hold.
+fn phoenix_reach(feet: Vec3) -> Option<Vec3> {
+    use bf_viewer::phoenix::rooms::{DECK, HOLD, WAY_IN};
+    let point = Vec3::new(0.05 - WAY_IN.0, DECK + 1.4, 4.5);
+    ((feet.y - DECK).abs() <= 0.85 && (WAY_IN.1..HOLD.0).contains(&feet.z)
+        && feet.xz().distance(point.xz()) < 1.65).then_some(point)
+}
+
 /// Conservative crew envelope from the deck extents in maps/troop-ship.md.
 /// Empty parked ships must be boardable again even if the last occupant respawns.
-fn aboard(p: Vec3) -> bool {
+fn aboard(model: Model, p: Vec3) -> bool {
+    if model == Model::Phoenix {
+        // Reloaded margins around the cockpit, deck and hold in maps/phoenix.md.
+        return (-3.6..0.5).contains(&p.y) && p.x.abs() < 3. && (-11.0..7.0).contains(&p.z);
+    }
     (2.2..11.9).contains(&p.y) && p.x.abs() < 5. && (-20.0..10.9).contains(&p.z)
 }
 
@@ -63,8 +76,11 @@ fn in_door(p: Vec3) -> bool {
 
 /// Test the sweep from the folded ramp to the ground. The margin allows for the
 /// player's radius and the arc of the foot between poses (Reloaded estimates).
-fn in_ramp(p: Vec3, body: &Body, down: f32) -> bool {
-    if p.x.abs() > 2.5 || p.z > -3. || p.y > 4. { return false; }
+fn in_ramp(model: Model, p: Vec3, body: &Body, down: f32) -> bool {
+    if model == Model::Phoenix {
+        // Include the crew standing on the closed leaf and below the opening.
+        if p.x.abs() > 1.3 || !(-6.6..1.9).contains(&p.z) { return false; }
+    } else if p.x.abs() > 2.5 || p.z > -3. || p.y > 4. { return false; }
     let mut low = Vec3::MAX;
     let mut high = Vec3::MIN;
     for angle in [0., down] {
@@ -80,11 +96,14 @@ impl Ship {
     /// Offer a single press on this ship only. The caller owns the normal E/X prompt priority.
     pub(crate) fn ramp_panel(&mut self, feet: Vec3, press: bool) -> Option<(Vec3, bool)> {
         let gear = &mut self.gear;
-        let point = reach(feet, gear.panel_closed)?;
+        let point = match self.model {
+            Model::Atlas => reach(feet, gear.panel_closed)?,
+            Model::Phoenix => phoenix_reach(feet)?,
+        };
         if press {
             gear.panel_closed = !gear.panel_closed;
             if std::env::var_os("BF_VEHICLE_LOG").is_some() {
-                println!("Atlas panel: {}", if gear.panel_closed { "close" } else { "open" });
+                println!("{:?} panel: {}", self.model, if gear.panel_closed { "close" } else { "open" });
             }
         }
         Some((point, gear.panel_closed))
@@ -261,9 +280,9 @@ pub(super) struct Gear {
     parts: Vec<(usize, Entity)>,
     down: f32,
     closed: bool,
-    // Shared by the hold switch and the Atlas pilot's R control.
+    // Shared by the hold switch and the pilot's R control.
     panel_closed: bool,
-    // Ground clearance may shorten the open angle as the Atlas lowers onto its belly.
+    // Ground clearance may shorten the open angle as the ship lowers onto its belly.
     drawn_down: f32,
     door: f32,
     leaves: [Option<Entity>; 2],
@@ -281,10 +300,8 @@ impl Ship {
     /// The next action for the pilot's G hint is the opposite of the current target.
     pub(crate) fn stowing(&self) -> bool { self.gear.closed }
 
-    /// Only Atlas has a separate ramp key. The panel and HUD show the same target.
-    pub(crate) fn atlas_ramp_closed(&self) -> Option<bool> {
-        (self.model == Model::Atlas).then_some(self.gear.panel_closed)
-    }
+    /// The panel and pilot HUD show the same target for the entrance.
+    pub(crate) fn ramp_closed(&self) -> bool { self.gear.panel_closed }
 }
 
 impl Gear {
@@ -312,10 +329,10 @@ impl Gear {
         if !self.panel_closed && self.door > 0. {
             self.door = (self.door - dt / 0.75).max(0.);
         } else if !self.blocked {
-            if self.panel_closed && self.ramp == 1. {
+            if model == Model::Atlas && self.panel_closed && self.ramp == 1. {
                 self.door = (self.door + dt / 0.75).min(1.);
             } else {
-                let step = if self.panel_closed || (model == Model::Phoenix && self.closed) { dt } else { -dt };
+                let step = if self.panel_closed { dt } else { -dt };
                 self.ramp = (self.ramp + step / duration).clamp(0., 1.);
             }
         }
@@ -458,7 +475,7 @@ fn motion_cue(last: &mut i8, delta: f32, ramp: bool, distance: f32, game: &Game,
     }
 }
 
-/// Pilot G controls the undercarriage. The Atlas switch can keep a parked ramp closed while occupied.
+/// Pilot G controls the undercarriage. R and the hold switch can keep a parked ramp closed while occupied.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn animate(mut commands: Commands, pilot: Res<ship_flight::Pilot>, keys: Res<ButtonInput<KeyCode>>,
     time: Res<Time>, blocks: driving::Blocks, mut ships: Query<(Entity, &mut Ship, Has<ship_flight::Airborne>)>,
@@ -471,10 +488,10 @@ pub(super) fn animate(mut commands: Commands, pilot: Res<ship_flight::Pilot>, ke
         let ship = &mut *ship;
         let gear = &mut ship.gear;
         let piloted = pilot.aircraft() == Some(root);
-        if piloted && controls && ship.model == Model::Atlas && keys.just_pressed(KeyCode::KeyR) {
+        if piloted && controls && keys.just_pressed(KeyCode::KeyR) {
             gear.panel_closed = !gear.panel_closed;
             if std::env::var_os("BF_VEHICLE_LOG").is_some() {
-                println!("Atlas pilot ramp: {}", if gear.panel_closed { "close" } else { "open" });
+                println!("{:?} pilot ramp: {}", ship.model, if gear.panel_closed { "close" } else { "open" });
             }
         }
         if piloted && controls && keys.just_pressed(KeyCode::KeyG) {
@@ -499,19 +516,19 @@ pub(super) fn animate(mut commands: Commands, pilot: Res<ship_flight::Pilot>, ke
             at.mul_transform(local)
         };
         gear.blocked = false;
-        if ship.model == Model::Atlas {
+        {
             let inv = place.compute_affine().inverse();
             let crew = std::iter::once(&*player).chain(&squad.0)
                 .filter(|p| !p.dead && !p.absent && p.loaded.is_some())
                 .map(|p| inv.transform_point3(p.position + Vec3::Y * (GROUND + p.height)));
-            if gear.panel_closed && !piloted && !airborne && !crew.clone().any(aboard) {
+            if gear.panel_closed && !piloted && !airborne && !crew.clone().any(|p| aboard(ship.model, p)) {
                 gear.panel_closed = false;
             }
             let raising = gear.panel_closed;
-            if gear.panel_closed && gear.ramp == 1. && gear.door < 1. {
+            if ship.model == Model::Atlas && raising && gear.ramp == 1. && gear.door < 1. {
                 gear.blocked = crew.clone().any(in_door);
             } else if (raising && gear.ramp < 1.) || (!raising && gear.door == 0. && gear.ramp > 0.) {
-                gear.blocked = crew.clone().any(|p| in_ramp(p, body, gear.down));
+                gear.blocked = crew.clone().any(|p| in_ramp(ship.model, p, body, gear.down));
             }
             // Blink the panel's own glow mask at 2 Hz (Reloaded tuning), including
             // while blocked. Keep its original red when shut and swap channels for green.
@@ -551,7 +568,7 @@ pub(super) fn animate(mut commands: Commands, pilot: Res<ship_flight::Pilot>, ke
         let mut down = gear.down * (1. - eased(gear.ramp));
         // With the wheels tucked up the normal open ramp would pass through the ground.
         // Use the editor's foot test against the landing plane, excluding our own deck.
-        if ship.model == Model::Atlas && gear.legs > 0. && down > 0. {
+        if gear.legs > 0. && down > 0. {
             let foot = |angle| place.transform_point(body.ramp.foot(angle));
             let p = foot(gear.down);
             let top = place.translation.y + gear.landing(ship.model).0 + 0.5;
@@ -678,6 +695,22 @@ mod tests {
         assert_eq!(door_solid(1.).len(), 8);
     }
 
+    /// The Phoenix rear switch works from the hold and drives only the leaf.
+    #[test]
+    fn phoenix_panel_and_stowed_gear() {
+        use bf_viewer::phoenix::rooms::DECK;
+        let feet = Vec3::new(-0.6, DECK, 4.6);
+        assert!(phoenix_reach(feet).is_some());
+        assert!(phoenix_reach(feet.with_z(3.)).is_none());
+        assert!(phoenix_reach(feet.with_y(DECK - 2.)).is_none());
+        let mut g = Gear { closed: true, legs: 1., ..default() };
+        for closed in [true, false] {
+            g.panel_closed = closed;
+            for _ in 0..150 { g.step(Model::Phoenix, 0.02); }
+            assert_eq!((g.ramp, g.legs, g.door), (if closed { 1. } else { 0. }, 1., 0.));
+        }
+    }
+
     /// The Atlas pilot and panel can cycle the ramp with the wheels tucked away.
     #[test]
     fn atlas_gear_and_ramp_are_independent() {
@@ -698,7 +731,7 @@ mod tests {
         for model in Model::ALL {
             for fps in [15, 30, 60] {
                 let dt = 1. / fps as f32;
-                let mut g = Gear { closed: true, panel_closed: model == Model::Atlas, ..default() };
+                let mut g = Gear { closed: true, panel_closed: true, ..default() };
                 for _ in 0..fps { g.step(model, dt); }
                 assert!((g.legs - 1. / 3.).abs() < 1e-5);
                 let midway = (g.ramp, g.legs);
@@ -707,7 +740,7 @@ mod tests {
                 g.step(model, dt);
                 assert!(g.ramp < midway.0 && g.legs < midway.1);
                 g.closed = true;
-                g.panel_closed = model == Model::Atlas;
+                g.panel_closed = true;
                 g.step(model, dt);
                 assert!((g.ramp - midway.0).abs() < 1e-5 && (g.legs - midway.1).abs() < 1e-5);
                 for _ in 0..fps * 3 { g.step(model, dt); }

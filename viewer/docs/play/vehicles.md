@@ -6352,11 +6352,11 @@ Load the saved map with `BF_TEST_MAP_FILE` and the matching walk above. With `BF
 
 ### Pilot ramp and landing gear (#1043)
 
-In either flight layout the Atlas pilot presses G for the nose wheels and both skids, and R
-for the ramp and inner door. R uses the same target and obstruction checks as the Atlas panel.
-The Phoenix keeps G for its combined ramp and gear. The HUD shows the next action for each key.
+In either flight layout the Atlas and Phoenix pilots press G for wheels and skids and R
+for the boarding ramp. On Atlas the ramp also operates the inner door. R and the rear
+hold switch share the same target. The HUD shows the next action for each key.
 Pressing again during travel reverses the motion. Both ships start deployed. Landing and leaving
-the seat preserve the gear setting. An empty parked Atlas reopens its entrance.
+the seat preserve the gear setting. An empty parked ship reopens its entrance.
 Shrike bridges, helicopters and scripted ships do not have this control.
 
 `play_ship_gear.rs` separates the legs from the exterior using the welded pieces and bounds
@@ -6364,8 +6364,17 @@ from `phoenix/hull.rs`. The Atlas uses the original ramp hinge and 1.47 s from e
 The Phoenix uses the single 2.5 s leaf, wheel doors and folding sequence from
 [the ramp-and-gear design](../maps/phoenix.md). Both undercarriages take 3 s per #1043. The [Atlas hold panel](../maps/troop-ship.md#ramp-panel-1043)
 can operate the ramp and inner door on foot without stowing the legs. Collision is refitted under the ship's existing arena
-number at the ends of travel. During motion the previous fit remains. Atlas checks the player and squad at the ramp.
-The Phoenix pilot control has no obstacle check.
+number at the ends of travel. During motion the previous fit remains. Both ships check the player and squad at the ramp.
+Use E (pad X) beside the [Phoenix rear wall switch](../maps/phoenix.md) to operate its ramp.
+The open angle follows ground clearance as the gear retracts. On a belly landing, the
+shallower ramp may leave too little room under the hull to walk through.
+
+Checked both ships on flat at 15 fps. With `BF_TEST_KEYS="3,w,4;5,v,13;6,g,0.4;7,r,0.4;10,r,0.4;12,s,6"`
+or Classic `BF_TEST_KEYS="3,space,4;6,g;7,r;10,r;12,shift,6"`, each R changed the ramp once
+and the gear remained retracted on landing. In separate runs, `BF_TEST_KEYS="3,g;4,r"`
+and `BF_TEST_VB="6,7"` let the pilot leave the controls and walk to the rear panel.
+With `BF_TEST_USE="2,0.5;15,0.25;18,0.25"` the switch reopened then closed the ramp
+on both ships. The panel prompt followed the new target each time.
 
 Ramps on both crewed ships and the Atlas sliding leaves play the level's automatic
 military door pair (metal_door_1 and metal_gate_05_close). The placed-door loader supplies
