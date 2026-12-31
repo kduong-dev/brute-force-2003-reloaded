@@ -855,7 +855,11 @@ bots it held that had somewhere to go. Deathmatch bots only and Reloaded's own, 
 * **Its way on tested again** (`leave_edge`): once the stop has taken back the whole of its moves on its route for 0.5 s in a row
   (`EDGE_OUT`), the way to what it walks to is tested from where it stands, for the ground and for its body. Walkable: its feelers go off for 1.5 s, as the
   game's do at a shut door (brain+0x924, FUN_00026820), and it turns to its point. Not walkable: the route is planned again from there, once
-  at a spot, with its own point kept first where its body can't get to the next one (`keep_first`'s `body`).
+  at a spot, with its own point kept first where its body can't get to the next one (`keep_first`'s `body`). Since #944 a bot whose walk was
+  to that own point itself plans from the nearest other point its body can walk to first (`unreachable_own`, as the stuck rule does 2 s later), and
+  while it is there its walk doesn't catch the route up to a point its body can't get to (`catch_up`, FUN_00041ff0): the upkeep gives it the old one,
+  the nearest, again in the next frame. mp6's Feral Meancast (seed 4, 112.0 s) stood between a pad's plate and a pillar of its arch with his own
+  point behind the pillar; he is on his way 1.2 s after the plate stopped him.
 * **From its feet** (`ground_way`): the drop probe and the burning liquids at the way's start are asked from the feet, as the stop asks them.
 * **The walls' turn at a drop** (`body_walk`): in the bots' own checks a step the walls turn out over a drop is the stop's, as it is when they walk.
   mp6's Sgt. Gonzales (seed 4, 101.0 s) dashed for 1.5 s at a wall beside him on the walkway's edge at (27.6, 12.1), which his way on read
@@ -1039,8 +1043,10 @@ campaign brain: a base goal, which every other goal of the brain outranks.
     the fight runs. The 1.5 s come before the stuck rule's 2, which end the route: the next can start with a leg to a point.
     A look that has begun by then goes on all the same (#951). A bot that was held on this same way, from where it stands, before
     the hunt began has had its time at the wall and looks at once (`held_before`, #951): its chase mostly, which #933 ends there
-    after 2.5 s ([above](#held-at-a-wall-a-truss-or-a-shore-933)). A teleporter pad on the straight line at him takes a bot off,
-    76 to 91 m on mp6 and mp8. Over 10 m (`AWAY`) from where the count started it stands still until that route has ended:
+    after 2.5 s ([above](#held-at-a-wall-a-truss-or-a-shore-933)). A teleporter pad on the straight line at him took a bot off,
+    76 to 91 m on mp6 and mp8, till #944, since when the line goes round the pad's plate
+    ([nav/graph.md](../nav/graph.md#the-teleporter-pads-858-reloadeds-own), "A bot's straight ways"). Over 10 m (`AWAY`) from where the count
+    started (a fall onto a plate could still take it there) it stands still until that route has ended:
     from the pad's far side the bot runs on straight at him until the stuck rule ends it, and held there it would have found
     no point that sees him.
   * **The look** (`Search`) takes the world points round the bot's own, fewest links first (`Graph::flood`, as the cover
@@ -1573,7 +1579,7 @@ BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="hunter lord" BF_TEST_GOTO=-47.5,-10.1,-47.5,
   * **A way lost at a corner**, on mp8, the bot put beside the wall at 2.7 s. In the north-east
     (`BF_TEST_GOTO=45.5,34.5,45.5,34.5,19.9 BF_TEST_WARP=2.7,npc1,43.1,33.1,60,20.2`) the Fire Hound's way is lost at 7.67 s,
     planned again, and it fights from 11.20 s; Brutus, whom a pad takes off first, is held at the corner on his until #933's count
-    puts him on at 27.53 s, and fights from 28.40 s. Main's left the player alone at 7.73 and 27.67 s and never fought him. In the
+    puts him on at 27.53 s, and fights from 28.40 s (since #944 the pad's plate stops him instead, and he fights from 18.67 s). Main's left the player alone at 7.73 and 27.67 s and never fought him. In the
     south-west (`-55.5,-36.5` and `-52.9,-35.3,-115,20.6`) Brutus's is lost at 11.07 s, planned again, and he fights from 15.67 s,
     where main's left him alone at 10.80 s.
   * **#914's close-in** pushes on at a target it can't get to for 3.5 s at most (within 1 m; 4.7 s within 2 m) before
@@ -1701,7 +1707,8 @@ BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="hunter lord" BF_TEST_GOTO=-47.5,-10.1,-47.5,
   * **A hound that stands by him and doesn't strike**: a Fire Hound or a Shrike Hound 3 to 5 m from the player, him its target, can stand
     in its attack goal without hurting him, for 21 s at most in the matches round him at a wall (mp6's north-west), on main for 93 s there.
     Its cause isn't traced.
-  * **A pad on the straight line at him** (mp6, mp8): from the far side the bot runs on by the old route for 2 s, as before.
+  * **A pad on the straight line at him** (mp6, mp8), which took the bot off and had it run on by the old route for 2 s from the far side: done
+    in #944, the line goes round the pad's plate.
   * **The 0.4 s at 60 fps** (`LINES_HOLD`): it is a fit to runs at 15 fps; of the staged hits only five were run at 60 (two first hurt him 3 to
     4 s sooner than main's, two within 0.5 s, and Tex at mp1's wall 5.8 s later).
   * **What the casts of every frame cost** ([pair-table.md](pair-table.md)) is counted there, not timed.

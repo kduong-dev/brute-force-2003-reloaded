@@ -8042,13 +8042,17 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             let stood = u.prev_xz;
             let edge = |dir: Vec2| if bot { bot_edge(&a, stood, dir, moved.length(), feet, who) } else { ledge_ahead(&a, stood, dir, feet) };
             let drop = !off && !through && !burns && probe && tested && edge(moved.normalize());
+            // (#944) nor, a deathmatch bot, onto the plate of a teleporter pad its route doesn't take: an edge to it too (play_routes.rs `plate_ahead`)
+            let pads = nav.graph.as_ref().filter(|g| bot && !g.pads.is_empty());
+            let warps = |u: &Player, to: Vec2| pads.is_some_and(|g| routes::plate_ahead(u, g, stood, to, feet));
+            let plate = !off && !through && !burns && !drop && tested && warps(u, Vec2::new(u.position.x, u.position.z));
             // (#674) one found standing past the edge of a map that ends at its ground, beyond the ledge grace where it stood
             // too (a squad put in formation before a map file's ground came), is put on the ground inside it: the hold below
             // would keep it standing on nothing (play_editor_edge.rs `put_on_ground`)
             if off && editor_edge::put_on_ground(&a, u) {
                 continue;
             }
-            if off || burns || drop {
+            if off || burns || drop || plate {
                 // a drop is a wall to slide along, as a real wall is (`walls`: the game's sweep leaves
                 // a body pressed into one moving along it, FUN_00153810): only the part of the move
                 // that goes over the edge is undone (#539, `ledge_slide`, which sweeps the slid step
@@ -8056,8 +8060,10 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
                 // LEDGE_SLIDE_MIN of it along the edge). An `off` or a `burns` hold is the whole
                 // move back
                 // (#943: a deathmatch bot's kept to the floor it's on, `keeps_floor`)
-                let slid = if drop { ledge_slide(&a, u.prev_xz, moved, feet, who, edge).filter(|&to| !bot || keeps_floor(&a, u, to, feet)) } else { None };
-                stop_log(u, if off { "no floor under it" } else if burns { "a liquid that burns ahead" } else { "a drop ahead" }, moved, slid);
+                let held = |dir: Vec2| probe && edge(dir) || warps(u, stood + dir * moved.length());
+                let slid = if drop || plate { ledge_slide(&a, u.prev_xz, moved, feet, who, held).filter(|&to| !bot || keeps_floor(&a, u, to, feet)) } else { None };
+                stop_log(u, if off { "no floor under it" } else if burns { "a liquid that burns ahead" } else if drop { "a drop ahead" } else { "a teleporter pad's plate ahead" },
+                         moved, slid);
                 match slid {
                     Some(to) => {
                         u.position.x = to.x;
@@ -8073,7 +8079,7 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
                             // (#943) counted for its way on to be tested again (play_routes.rs `leave_edge`); one held in the
                             // side of a floor over its feet is stood on that, but not at a liquid that burns, whose curb it is
                             u.router.at_edge = true;
-                            if !burns {
+                            if !burns && !plate {
                                 stand_on_side(&a, u, feet);
                             }
                         }

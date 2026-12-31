@@ -238,7 +238,7 @@ const HARD_TURN_WALK: f32 = 1.0;
 /// blocked the pace level 1 with its timer at this (s, 0x3f000000)...
 const DOOR_STAND: f32 = 0.5;
 /// ...and the feelers off for this (s, brain+0x924 = 0x3fc00000); a deathmatch bot's as long where they keep it at an edge
-/// (#943, `leave_edge`).
+/// (#943, `leave_edge`), at each turn of its wait on a teleporter pad and on its way round one's plate (#944, `step`, `round_plate`).
 const DOOR_FEELERS_OFF: f32 = 1.5;
 /// FUN_00041870: a friend within 8 m (3D, 64 its square), its pace level under 3, whose own point is
 /// the member's current point, its own point or its skipped one, and lying the member's way (the
@@ -339,9 +339,12 @@ pub struct Router {
     pub off_level: f32,
     /// ...and with no point it can walk to at each look, counted to STRANDED_OUT (#942); the time its own point is on its level comes off it
     stranded: f32,
-    /// its own point picked again by `relevel` while it walked a route (#915): the route is planned again from it to its
-    /// destination at its next AI update (`ai_update`), where the graph is at hand
-    pub replan: bool,
+    /// why a route it walks is to be planned again to its destination at its next AI update (`ai_update`), where the graph is at hand: its own
+    /// point picked again by `relevel` (#915), or a teleporter pad given up (#944, `step`)
+    pub replan: Option<&'static str>,
+    /// a teleporter pad a deathmatch bot gave up waiting at (#944, `nav::PadTurn::GivesUp`): its entry, and until when (the simulation clock, s) its
+    /// plans leave it out (`search`)
+    shut: Option<(u32, f32)>,
     /// whether its brain is a deathmatch bot's (`Brain::is_bot`, #915: `bot`), kept by `keep_point` each frame before the
     /// brains think, for the route code their goals call while the brain is out of the Player (play_brain.rs `think`
     /// takes it out for its update)
@@ -390,8 +393,8 @@ impl Default for Router {
     fn default() -> Self {
         Router { own: OwnPoint::spawned(), own_at: None, own_hides: false, walker: None, dest: None, within: None, ordered: None, last: None, stuck_at: None, stuck_count: 0,
                  cap: 1, cap_left: PACE_STAND, asked: 1, wait: 0.0, stale: false, avoid: avoid::Avoid::default(), stop: None, step_time: -1.0, holds: [None; 2],
-                 stood: None, passed: None, ashore: false, no_way: None, at_edge: false, edge: 0.0, edge_tried: None, off_level: 0.0, stranded: 0.0, replan: false,
-                 bot: false }
+                 stood: None, passed: None, ashore: false, no_way: None, at_edge: false, edge: 0.0, edge_tried: None, off_level: 0.0, stranded: 0.0, replan: None,
+                 shut: None, bot: false }
     }
 }
 
@@ -646,7 +649,7 @@ pub fn keep_point(u: &mut Player, g: &Graph, dt: f32) {
         let at = u.position;
         if let Some(done) = relevel(world::arena().as_deref(), u, g, dt) {
             // (only a route under way: its destination outlives one that has ended, `Router::dest`)
-            u.router.replan = u.router.walking();
+            u.router.replan = u.router.walking().then_some("its own point picked again (#915)");
             if log_level() > 0 {
                 match done {
                     Relevel::Picked(was, p) => println!("t {:.2}: {}: its own point {} is off its level ({:.1} m from its height): {} it can walk to in its place (#915)", u.sim_time,
@@ -707,7 +710,7 @@ fn points_near(g: &Graph, at: Vec3) -> Vec<(u32, f32)> {
 fn nowhere_to_walk(a: &world::Arena, m: &Player, g: &Graph) -> bool {
     let at = m.position;
     !points_near(g, at).into_iter().take(STRANDED_TRIES)
-        .any(|(i, _)| super::nav::body_way(a, at.xz(), at.y + GROUND, &g.nodes[i as usize], m.ledge_grace).is_ok())
+        .any(|(i, _)| super::nav::body_way(a, at.xz(), at.y + GROUND, &g.nodes[i as usize], m.ledge_grace, floor_to(g, i)).is_ok())
 }
 
 /// The world point a deathmatch bot `m` can walk to from where it stands (#915, Reloaded's own; `relevel` and
@@ -729,7 +732,7 @@ fn walkable_point(a: &world::Arena, m: &Player, g: &Graph, but: &[u32], stays: b
     points_near(g, at).into_iter().filter(|&(i, _)| !but.contains(&i) && !level_off(at, g.nodes[i as usize].at))
         .filter(|&(i, d)| super::nav::clear(Some(a), at, g.nodes[i as usize].at, d + WALK_SLACK)).take(WALK_TRIES)
         .filter(|&(i, _)| !stays || upkeep_stays(m, g, i))
-        .find(|&(i, _)| super::nav::body_way(a, at.xz(), at.y + GROUND, &g.nodes[i as usize], m.ledge_grace).is_ok()).map(|(i, _)| i)
+        .find(|&(i, _)| super::nav::body_way(a, at.xz(), at.y + GROUND, &g.nodes[i as usize], m.ledge_grace, floor_to(g, i)).is_ok()).map(|(i, _)| i)
 }
 
 /// Whether the own point upkeep (FUN_0014f860, `OwnPoint::update`) given the point `q` keeps a deathmatch bot `m` on its
@@ -911,7 +914,7 @@ fn hard_turn(m: &mut Player, dt: f32) {
 
 /// The AI update's route steps for `m` before its goal (FUN_0001afe0, 0x1b17f-0x1b18b), when the
 /// character has an own point: a route its goal dropped, the route round a friend in the way
-/// (`blocker`, FUN_00041870), the catch-up (FUN_00041ff0, `Walker::resync`) and the stuck
+/// (`blocker`, FUN_00041870), the catch-up (`catch_up`, FUN_00041ff0) and the stuck
 /// handling (`stuck`, FUN_000426b0). `mates`: this frame's friends (`mates`). The pace ramp before
 /// them is `pace_ramp`.
 pub fn ai_update(m: &mut Player, mates: &[Mate], g: &mut Graph, dt: f32) {
@@ -923,9 +926,10 @@ pub fn ai_update(m: &mut Player, mates: &[Mate], g: &mut Graph, dt: f32) {
         return;
     }
     // (#915) a deathmatch bot's own point picked again (`relevel`): the route it walks planned again from it, as the
-    // re-route plans (FUN_00042490), without the re-route's stand; one that ended or was dropped since stays so
-    if let Some(dest) = (std::mem::take(&mut r.replan) && r.walking()).then_some(r.dest).flatten() {
-        plan_again(m, g, dest, "its own point picked again (#915)");
+    // re-route plans (FUN_00042490), without the re-route's stand; one that ended or was dropped since stays so (#944: and one
+    // whose next teleporter pad it gave up, `step`)
+    if let Some((why, dest)) = r.replan.take().filter(|_| r.walking()).zip(r.dest) {
+        plan_again(m, g, dest, why);
     }
     // (the level's arena for a deathmatch bot's own rules, None for everyone else)
     let arena = world::arena().filter(|_| bot(m));
@@ -934,15 +938,31 @@ pub fn ai_update(m: &mut Player, mates: &[Mate], g: &mut Graph, dt: f32) {
         leave_edge(a, m, g);
     }
     blocker(m, mates, g, dt);
+    catch_up(arena.as_deref(), m, g);
+    stuck(arena.as_deref(), m, g, dt);
+}
+
+/// The catch-up of `m`'s walk (FUN_00041ff0, `Walker::resync`): with its own point one or two entries past its current one, the walk goes on from
+/// there. Not (#944, Reloaded's own) for a deathmatch bot that is still where an edge held it (#943, `Router::edge_tried`), to a point its body can't walk
+/// to from there: the upkeep gives it the nearest point in sight again at every frame, which is then the one `leave_edge` has just planned its route
+/// round, and the walk was back at that a frame later (its case, mp6's Feral Meancast, 113.07 s). `a`: the level's arena, None for anyone but a deathmatch bot.
+fn catch_up(a: Option<&world::Arena>, m: &mut Player, g: &Graph) {
     let own = m.router.own.point;
-    let who = unit_name(m);
-    if let Some(w) = m.router.walker.as_mut() {
-        let was = w.index;
-        if w.resync(own) && log_level() > 0 {
-            println!("t {:.2}: {who}: catches its route up: its own point {} is entry {} (was {was})", m.sim_time, label(g, own), w.index);
+    let Some(w) = m.router.walker.as_mut() else { return };
+    let was = (w.index, w.best, w.skipped);
+    if !w.resync(own) {
+        return;
+    }
+    if let Some((a, p)) = a.filter(|_| m.router.edge_tried.is_some()).zip(own) {
+        if super::nav::body_way(a, m.position.xz(), m.position.y + GROUND, &g.nodes[p as usize], m.ledge_grace, floor_to(g, p)).is_err() {
+            (w.index, w.best, w.skipped) = was;
+            return;
         }
     }
-    stuck(arena.as_deref(), m, g, dt);
+    if log_level() > 0 {
+        let now = w.index;
+        println!("t {:.2}: {}: catches its route up: its own point {} is entry {now} (was {})", m.sim_time, unit_name(m), label(g, own), was.0);
+    }
 }
 
 /// A route walk's step for `m` (FUN_00026d80 at `radius`, `last_radius` for the route's last
@@ -996,6 +1016,23 @@ pub(super) fn step(m: &mut Player, g: &mut Graph, radius: f32, last_radius: f32)
         if !s.walking {
             println!("t {now:.2}: {who}: the route's end ({at})");
         }
+    }
+    // (#944) beside a teleporter pad its feelers go off for DOOR_FEELERS_OFF, as the game's do at a shut door (brain+0x924, FUN_00026820): at each
+    // turn of the wait on it, and as the walk sets out for a corner of a way round a plate (`nav::Graph::corners`) or on from one. Their rays meet
+    // the pad's arch beside the plate and turn it away from that: on mp2's plateau, whose way round has 0.6 m of floor past its corner, over the edge,
+    // where the stop held a bot for a second. The way has been tested for its body. A pad given up is left out of its plans for PAD_SHUT, and its route planned
+    // again without it
+    let corner = |p: Option<u32>| p.is_some_and(|p| g.corners.contains(&p));
+    if s.reached.is_some_and(|(p, _)| corner(p) || corner(w.current())) {
+        m.router.avoid.feelers_off = DOOR_FEELERS_OFF;
+    }
+    match s.pad {
+        Some(nav::PadTurn::GivesUp) => {
+            m.router.shut = w.current().map(|entry| (entry, now + PAD_SHUT));
+            m.router.replan = Some("a teleporter pad given up (#944)");
+        }
+        Some(_) => m.router.avoid.feelers_off = DOOR_FEELERS_OFF,
+        None => {}
     }
     if !s.walking {
         m.router.walker = None;
@@ -1073,10 +1110,10 @@ pub(super) fn bot_step(a: &world::Arena, w: &mut Walker, g: &mut Graph, (me, las
 fn keep_skipped(a: &world::Arena, w: &mut Walker, g: &Graph, (me, grace): (Vec3, f32), s: &mut Step) -> Option<Refused> {
     let k = s.skipped?;
     let on = w.current()?;
-    let (from, feet, to) = (me.xz(), me.y + GROUND, &g.nodes[on as usize]);
-    let why = match super::nav::ground_way(a, from, feet, to, grace) {
+    let (from, feet, to, whose) = (me.xz(), me.y + GROUND, &g.nodes[on as usize], floor_to(g, on));
+    let why = match super::nav::ground_way(a, from, feet, to, grace, whose) {
         Err(why) => format!("isn't walkable: {why} (#915)"),
-        Ok(()) => format!("isn't clear for its body: {} (#920)", super::nav::body_on(a, from, feet, to, grace).1.err()?),
+        Ok(()) => format!("isn't clear for its body: {} (#920)", super::nav::body_on(a, from, feet, to, grace, whose).1.err()?),
     };
     w.index -= 1;
     w.skipped = None;
@@ -1111,7 +1148,7 @@ fn hold_corner(a: &world::Arena, w: &mut Walker, g: &Graph, (me, grace): (Vec3, 
     if s.skipped.is_some() || nav::special(kind) || g.pad_entry(p).is_some() || me.xz().distance(at.xz()) <= nav::CORNER_RADIUS {
         return None;
     }
-    let why = super::nav::ground_way(a, me.xz(), me.y + GROUND, &g.nodes[on as usize], grace).err()?;
+    let why = super::nav::ground_way(a, me.xz(), me.y + GROUND, &g.nodes[on as usize], grace, floor_to(g, on)).err()?;
     take_back(w, p, at, was, s);
     Some((p, on, why))
 }
@@ -1182,8 +1219,9 @@ fn hold_to_link(a: &world::Arena, w: &mut Walker, g: &Graph, (me, last, grace): 
     if held.map_or(d > off(last), |before| d >= before) {
         return None;
     }
-    let (short, there) = super::nav::body_on(a, me.xz(), me.y + GROUND, next, grace);
-    if short <= LINK_TOUCH || !super::nav::body_link(a, point, next, grace).is_some_and(|short| short <= LINK_TOUCH) {
+    let whose = floor_to(g, on);
+    let (short, there) = super::nav::body_on(a, me.xz(), me.y + GROUND, next, grace, whose);
+    if short <= LINK_TOUCH || !super::nav::body_link(a, point, next, grace, whose).is_some_and(|short| short <= LINK_TOUCH) {
         return None;
     }
     w.close = Some((p, d));
@@ -1208,7 +1246,78 @@ pub(super) fn pad_turn(turn: nav::PadTurn, entry: String) -> String {
         nav::PadTurn::Off(q) => format!("no warp in {} s on the pad at {entry}: steps off toward ({:.1}, {:.1}) (#858, Reloaded's own)", nav::PAD_WAIT, q.x, q.z),
         nav::PadTurn::Back => format!("off the pad {} s: back onto {entry} (#858, Reloaded's own)", nav::PAD_OFF),
         nav::PadTurn::Stays => format!("no warp in {} s on the pad at {entry}, and no place to step off to: waits on (#858, Reloaded's own)", nav::PAD_WAIT),
+        nav::PadTurn::GivesUp => format!("no warp in {} s at the pad at {entry}: gives it up (#944, Reloaded's own)", nav::PAD_GIVE_UP),
     }
+}
+
+/// How long (s) a deathmatch bot's plans leave out a teleporter pad it gave up waiting at (#944, `Router::shut`): long enough to be well on
+/// another way before that one may be the shortest again. Reloaded's own.
+const PAD_SHUT: f32 = 10.0;
+
+/// The graph's plan for `m` from its own point `own` to `to` (`nav::Graph::plan`, `within` as `plan_within` takes it), a teleporter pad it gave up a moment ago
+/// left out (#944, `Router::shut`): its entry marked `AVOID` for the search, as `blocker` marks a friend's point.
+fn search(m: &Player, g: &mut Graph, own: Option<u32>, to: Dest, within: Option<f32>) -> Result<(Route, nav::Found), NoRoute> {
+    let shut = m.router.shut.filter(|&(_, until)| m.sim_time < until).map(|(entry, _)| (entry, g.nodes[entry as usize].state));
+    if let Some((entry, state)) = shut {
+        g.nodes[entry as usize].state = state | nav::AVOID;
+    }
+    let found = g.plan(m.position, own, to, within, &ray);
+    if let Some((entry, state)) = shut {
+        g.nodes[entry as usize].state = state;
+    }
+    found
+}
+
+impl Router {
+    /// Whether the walk takes teleporter pad `pad` next (#944, `nav::Walker::takes`), so its plate isn't one to keep off.
+    fn takes(&self, pad: &nav::Pad) -> bool {
+        self.walker.as_ref().is_some_and(|w| w.takes(pad))
+    }
+}
+
+/// Whether a deathmatch bot `m`'s step from `from` to `to`, its feet at `feet`, goes onto the plate of a teleporter pad its route doesn't take (#944, Reloaded's
+/// own; play.rs's ground loop holds it there as at an edge): one that's on is warped off its way 0.1 s in, across the map. Its route's lines have
+/// kept off the plates since #858; a wide turn, a dodge, a side step in a fight or a hunt's straight run at someone didn't: of 98 warps in 5 matches of db880acb
+/// on mp7 3 were such, and 8 of 40 in 10 on mp2. One already on a plate walks on it and off it as it likes, and one that comes down on a plate from the air isn't held.
+pub fn plate_ahead(m: &Player, g: &Graph, from: Vec2, to: Vec2, feet: f32) -> bool {
+    let at = |p: Vec2| Vec3::new(p.x, feet - GROUND, p.y);
+    g.pads.iter().any(|p| p.plate.enters(at(from), at(to)) && !m.router.takes(p))
+}
+
+/// Where a deathmatch bot `m` walking straight at `target` goes (#944, Reloaded's own; play_goals.rs `walk`): to the corner of the shortest way round a teleporter pad's
+/// plate that lies on its line and isn't its route's (`nav::Graph::round_plate`), where its body gets there on the ground (play_nav.rs `body_by`); else the target.
+/// The lines a route goes by are kept off the plates when it's planned (`nav::Graph::crosses_plate`), but not a walk to its first point, a hunt's last leg
+/// straight at whoever it's after, or the way on for a bot that a turn or a fight has taken off its line; `plate_ahead` alone would stand it at the plate's side.
+/// Its feelers are off on the way round, as at the corners of a route's (`step`).
+pub(super) fn round_plate(m: &mut Player, g: &Graph, target: Vec3) -> Vec3 {
+    if g.pads.is_empty() || !bot(m) {
+        return target;
+    }
+    world::arena().map_or(target, |a| go_round(&a, m, g, target))
+}
+
+/// `round_plate` on the level's arena `a`.
+fn go_round(a: &world::Arena, m: &mut Player, g: &Graph, target: Vec3) -> Vec3 {
+    let to = round_on(a, m, g, target);
+    if to != target {
+        m.router.avoid.feelers_off = DOOR_FEELERS_OFF;
+    }
+    to
+}
+
+/// Whose floor the tests of a deathmatch bot's straight way to point `p` go along (#944, play_nav.rs `Floor`): its own to a corner of a way round a teleporter
+/// pad's plate (`nav::Graph::corners`), as the links there were made on it (mp2's plateau has a crack between its two, which only a bot's ledge
+/// grace takes it over), and the links' to any other, as before. On #944's first rounds they went along the bot's own everywhere, and the stop at an edge held bots
+/// on ways the tests passed, where the grace reaches past a rim: mp6's Hawk (`BF_BOTS_SEED=3`, 25.60 s), over a slope of 62 degrees at the deck's
+/// side, was told four times that his way was walkable (`leave_edge`) and put 8 m on by #869's rule, and mp1's Hunter Lord (seed 1, 98.60 s) stood 2.1 s.
+fn floor_to(g: &Graph, p: u32) -> super::nav::Floor {
+    if g.corners.contains(&p) { super::nav::Floor::Bot } else { super::nav::Floor::Under }
+}
+
+/// `round_plate`'s way round for `m` on the level's arena `a`.
+fn round_on(a: &world::Arena, m: &Player, g: &Graph, target: Vec3) -> Vec3 {
+    let (at, feet) = (m.position.xz(), m.position.y + GROUND);
+    g.round_plate(m.position, target, |p| m.router.takes(p), |by| super::nav::body_by(a, at, feet, by, m.ledge_grace)).unwrap_or(target)
 }
 
 /// The walk's door step (FUN_00026820, from FUN_00026d80 at 0x27059 on a door point reached;
@@ -1253,7 +1362,7 @@ pub(super) fn plan_within(m: &mut Player, g: &mut Graph, to: Dest, why: &str, wi
     let me = m.position;
     let mut own = m.router.own.point;
     let clock = std::time::Instant::now();
-    let plan = g.plan(me, own, to, within, &ray);
+    let plan = search(m, g, own, to, within);
     let us = clock.elapsed().as_secs_f64() * 1e6;
     let log = log_level() > 0;
     let dest = match to {
@@ -1352,7 +1461,10 @@ fn plan_again(m: &mut Player, g: &mut Graph, to: Dest, why: &str) {
 ///  - not walkable: its route is planned again from there (`plan_again`), which starts from a point it can walk to
 ///    (`keep_first`, its body asked for too here, and `plan_afoot`), once at a spot, and its feelers go off for that way
 ///    where it's walkable. mp2's Hunter Lord (`BF_BOTS_SEED=1`, 28.07 s), stepping aside in a fight to a point 12.7 m off (`Graph::away`'s route, which nothing
-///    tests), was held 3.3 s at the same place, till #869's rule put it on 8.7 m.
+///    tests), was held 3.3 s at the same place, till #869's rule put it on 8.7 m. On its way to its own point itself that plan would start with
+///    it again, so its own point is first the nearest one it can walk to (#944, `unreachable_own`, which the stuck rule asks 2 s later): on #944's
+///    first rounds mp6's Feral Meancast (`BF_BOTS_SEED=4`, 112.00 s) stood between its pad's plate and a pillar of the pad's arch, its own point 2.5 m
+///    off behind the pillar, and was held till #869's rule put it there. Nor does its walk catch up past the new first point while it is there (`catch_up`).
 ///
 /// Where neither gets it away the stuck rule and `walk_held` go on as they did. `a`: the level's arena.
 fn leave_edge(a: &world::Arena, m: &mut Player, g: &mut Graph) {
@@ -1363,8 +1475,14 @@ fn leave_edge(a: &world::Arena, m: &mut Player, g: &mut Graph) {
     let (at, feet, grace) = (m.position.xz(), m.position.y + GROUND, m.ledge_grace);
     let way = |m: &Player, g: &Graph| {
         let (point, to) = m.router.walker.as_ref().and_then(|w| Some((w.current(), w.target_now(g)?))).ok_or_else(String::new)?;
-        match point.map(|p| &g.nodes[p as usize]).filter(|n| n.at == to) {
-            Some(n) => super::nav::body_way(a, at, feet, n, grace),
+        // (#944: held at a plate in its way, or that its target is on, with no way round it that it can walk: `round_plate`)
+        let (me, level) = (m.position, Vec3::new(to.x, m.position.y, to.z));
+        let held = |p: &nav::Pad| !m.router.takes(p) && !p.plate.holds(me) && (p.plate.holds(level) || p.plate.between(me, level));
+        if round_on(a, m, g, to) == to && g.pads.iter().any(held) {
+            return Err("a teleporter pad's plate on the way (#944)".to_string());
+        }
+        match point.filter(|&p| g.nodes[p as usize].at == to) {
+            Some(p) => super::nav::body_way(a, at, feet, &g.nodes[p as usize], grace, floor_to(g, p)),
             None => super::nav::body_way_to(a, at, feet, to, grace),
         }
     };
@@ -1373,6 +1491,12 @@ fn leave_edge(a: &world::Arena, m: &mut Player, g: &mut Graph) {
         m.router.edge_tried = Some(at);
         if log_level() > 0 {
             println!("t {:.2}: {}: held {EDGE_OUT} s at an edge at ({:.1}, {:.1}): its way on isn't walkable from there: {why} (#943)", m.sim_time, unit_name(m), at.x, at.y);
+        }
+        // (#944: on its way to its own point itself, from another)
+        let own = m.router.own.point.filter(|&p| m.router.walker.as_ref().is_some_and(|w| w.current() == Some(p)));
+        if let Some((was, p)) = own.and_then(|p| unreachable_own(a, m, g, p)).filter(|_| log_level() > 0) {
+            println!("t {:.2}: {}: can't walk to its own point {}: {} in its place, which the route is planned from (#944)", m.sim_time, unit_name(m), label(g, Some(was)),
+                     label(g, Some(p)));
         }
         plan_again(m, g, dest, "held at an edge (#943)");
         on = way(m, g);
@@ -1405,7 +1529,7 @@ fn keep_first(a: &world::Arena, g: &Graph, (me, grace): (Vec3, f32), body: bool,
         return None;
     }
     let way = if body { super::nav::body_way } else { super::nav::ground_way };
-    let why = way(a, me.xz(), me.y + GROUND, &g.nodes[first as usize], grace).err()?;
+    let why = way(a, me.xz(), me.y + GROUND, &g.nodes[first as usize], grace, floor_to(g, first)).err()?;
     route.entries.insert(0, Entry { at: g.nodes[d as usize].at, point: Some(d) });
     route.dropped = None;
     Some(why)
@@ -1421,10 +1545,10 @@ fn keep_first(a: &world::Arena, g: &Graph, (me, grace): (Vec3, f32), body: bool,
 /// side, under its route. Held to that point (`hold_corner`) a bot put on the same spot pushed at the walkway's side for
 /// the stuck rule's 2 s. The point the route starts from, the route and its search; None, the own point as it was, where
 /// the bot can walk to it, can walk to no other in sight or has no route from the other. `a`: the level's arena.
-fn plan_afoot(a: &world::Arena, m: &mut Player, g: &Graph, to: Dest, within: Option<f32>) -> Option<(u32, Route, nav::Found)> {
+fn plan_afoot(a: &world::Arena, m: &mut Player, g: &mut Graph, to: Dest, within: Option<f32>) -> Option<(u32, Route, nav::Found)> {
     let (own, own_at) = (m.router.own.point?, m.router.own_at);
     let (_, p) = unreachable_own(a, m, g, own)?;
-    let Ok((route, found)) = g.plan(m.position, Some(p), to, within, &ray) else {
+    let Ok((route, found)) = search(m, g, Some(p), to, within) else {
         (m.router.own.point, m.router.own_at) = (Some(own), own_at);
         return None;
     };
@@ -1979,7 +2103,7 @@ fn stuck(a: Option<&world::Arena>, m: &mut Player, g: &mut Graph, dt: f32) {
 /// the third stuck there still puts the bot on (FUN_000425b0). Where the way is walkable, or it finds no other point,
 /// the rule goes on as the game's. The point it had and the one it has now. `a`: the level's arena.
 fn unreachable_own(a: &world::Arena, m: &mut Player, g: &Graph, own: u32) -> Option<(u32, u32)> {
-    super::nav::body_way(a, m.position.xz(), m.position.y + GROUND, &g.nodes[own as usize], m.ledge_grace).err()?;
+    super::nav::body_way(a, m.position.xz(), m.position.y + GROUND, &g.nodes[own as usize], m.ledge_grace, floor_to(g, own)).err()?;
     let p = walkable_point(a, m, g, &[own], false)?;
     m.router.own.point = Some(p);
     m.router.own_at = Some(g.nodes[p as usize].at);
@@ -3142,9 +3266,9 @@ mod tests {
             let (s, taken) = bot_step(&a, &mut w, &mut g, (at(to, 0.0), at(from, 0.0)), GRACE, false, nav::ARRIVE, 0.0, &|_, _, _| true);
             assert!(s.reached.is_some() && !taken.held() && w.index == 1, "going from it at {to}: {taken:?}");
         }
-        let short = |x: f32, z: f32| super::super::nav::body_on(&a, Vec2::new(x, z), 0.0, &g.nodes[2], GRACE);
+        let short = |x: f32, z: f32| super::super::nav::body_on(&a, Vec2::new(x, z), 0.0, &g.nodes[2], GRACE, floor_to(&g, 2));
         assert!(short(3.2, 0.0).1.is_err() && short(4.2, 0.0).1.is_ok() && short(4.2, 0.0).0 > LINK_TOUCH, "{:?}, {:?}", short(3.2, 0.0), short(4.2, 0.0));
-        assert!(matches!(short(4.9, 0.4), (s, Ok(())) if s < 0.01) && super::super::nav::body_link(&a, &g.nodes[1], &g.nodes[2], GRACE).is_some_and(|s| s < 0.01));
+        assert!(matches!(short(4.9, 0.4), (s, Ok(())) if s < 0.01) && super::super::nav::body_link(&a, &g.nodes[1], &g.nodes[2], GRACE, floor_to(&g, 2)).is_some_and(|s| s < 0.01));
         assert_eq!(walked(&mut g, &[(4.2, 0.0)]), [begun], "it would touch the boxes");
         assert_eq!(walked(&mut g, &[(4.9, 0.4)]), [(1, None)], "clear of them");
         let behind = route_of(&g, &[1, 3], None);
@@ -3191,9 +3315,9 @@ mod tests {
         let mut g = Graph::new(&[up(point(1, 3.0, -1.0, &[2]), 0.5), up(point(2, 3.0, 3.9, &[1, 3]), 0.5), up(point(3, 8.0, 0.0, &[2]), 4.5)]);
         let (p, q, z) = (Vec3::new(4.0, 0.0, -4.0), Vec3::new(12.0, 8.0, -4.0), Vec3::Z * 12.0);
         let a = world::Arena::flat(0.0).with_piece(&[([p, q + z, q], 0), ([p, p + z, q + z], 0)], Mat4::IDENTITY).0;
-        let (short, there) = super::super::nav::body_on(&a, Vec2::new(3.0, 1.99), 0.0, &g.nodes[2], GRACE);
+        let (short, there) = super::super::nav::body_on(&a, Vec2::new(3.0, 1.99), 0.0, &g.nodes[2], GRACE, floor_to(&g, 2));
         assert!(short < 0.01 && there.as_ref().is_err_and(|why| why.contains("under the far end's floor")), "{short} {there:?}");
-        assert!(super::super::nav::body_link(&a, &g.nodes[1], &g.nodes[2], GRACE).is_some_and(|s| s < 0.01));
+        assert!(super::super::nav::body_link(&a, &g.nodes[1], &g.nodes[2], GRACE, floor_to(&g, 2)).is_some_and(|s| s < 0.01));
         let route = route_of(&g, &[1, 2], None);
         let mut w = Walker::start(&mut g, &route, false, Some(0));
         let me = Vec3::new(3.0, -GROUND, 1.99);
@@ -3262,15 +3386,15 @@ mod tests {
         assert_eq!((points(&route), route.dropped), (vec![1, 2], Some(0)), "the game's drop: walls alone");
         assert!(keep_first(&a, &g, (m.position, GRACE), false, &mut route).is_some());
         g.nodes[3].state &= !nav::VALID;
-        assert!(plan_afoot(&a, &mut m, &g, to, None).is_none(), "no point it can walk to");
+        assert!(plan_afoot(&a, &mut m, &mut g, to, None).is_none(), "no point it can walk to");
         assert_eq!(m.router.own.point, Some(0));
         g.nodes[3].state |= nav::VALID;
-        let (p, mut route, _) = plan_afoot(&a, &mut m, &g, to, None).unwrap();
+        let (p, mut route, _) = plan_afoot(&a, &mut m, &mut g, to, None).unwrap();
         assert_eq!((p, m.router.own.point), (3, Some(3)));
         assert!(keep_first(&a, &g, (m.position, GRACE), false, &mut route).is_some(), "the walkway's side");
         assert_eq!(points(&route), [3, 0, 1, 2], "by the ground's point, then up");
         (m.position, m.router.own.point) = (Vec3::new(1.0, 3.5 - GROUND, 0.5), Some(0));
-        assert!(plan_afoot(&a, &mut m, &g, to, None).is_none(), "beside its own point");
+        assert!(plan_afoot(&a, &mut m, &mut g, to, None).is_none(), "beside its own point");
         assert_eq!(m.router.own.point, Some(0));
     }
 
@@ -3281,16 +3405,16 @@ mod tests {
         let mut g = Graph::new(&[point(1, 0.0, 0.0, &[2]), point(2, 10.0, 0.0, &[1, 3]), point(3, 20.0, 0.0, &[2])]);
         let mut m = Player::new(2);
         m.position = Vec3::new(4.0, 1.0, 5.0);
-        (m.router.own.point, m.router.dest, m.router.replan) = (Some(0), Some(Dest::Point(2)), true);
+        (m.router.own.point, m.router.dest, m.router.replan) = (Some(0), Some(Dest::Point(2)), Some("test"));
         ai_update(&mut m, &[], &mut g, 0.1);
-        assert!(!m.router.walking() && !m.router.replan, "no route: none planned");
+        assert!(!m.router.walking() && m.router.replan.is_none(), "no route: none planned");
         let was = route_of(&g, &[1, 2], None);
         m.router.walker = Some(Walker::start(&mut g, &was, true, Some(0)));
         m.router.walker.as_mut().unwrap().index = 1;
-        m.router.replan = true;
+        m.router.replan = Some("test");
         ai_update(&mut m, &[], &mut g, 0.1);
         let w = m.router.walker.as_ref().unwrap();
-        assert_eq!((w.index, names(&g, w).last().copied(), m.router.replan), (0, Some(3), false), "planned again from its start");
+        assert_eq!((w.index, names(&g, w).last().copied(), m.router.replan), (0, Some(3), None), "planned again from its start");
     }
 
     /// #915: `level_off`, a deathmatch bot's own point off its level: more than LEVEL_BELOW under the position less
@@ -3335,7 +3459,7 @@ mod tests {
             plan_within(&mut m, &mut g, Dest::Point(3), "test", within).unwrap();
             assert_eq!((names(&g, m.router.walker.as_ref().unwrap()), m.router.within), (vec![2, 4], within));
             // (`relevel`'s pick)
-            (m.router.own.point, m.router.replan) = (Some(2), true);
+            (m.router.own.point, m.router.replan) = (Some(2), Some("test"));
             ai_update(&mut m, &[], &mut g, 0.1);
             assert_eq!(m.router.walking(), on, "within {within:?}");
             assert_eq!(m.router.within, within.filter(|_| on));
@@ -3371,7 +3495,7 @@ mod tests {
         let route = route_of(&g, &[entry, 1, 2], None);
         let mut w = Walker::start(&mut g, &route, false, None);
         let me = Vec3::new(8.0, 3.5 - GROUND, 0.9);
-        assert!(super::super::nav::ground_way(&a, me.xz(), 3.5, &g.nodes[1], GRACE).is_err(), "round the inner corner");
+        assert!(super::super::nav::ground_way(&a, me.xz(), 3.5, &g.nodes[1], GRACE, floor_to(&g, 1)).is_err(), "round the inner corner");
         let (s, taken) = bot_step(&a, &mut w, &mut g, (me, me), GRACE, false, nav::ARRIVE, 0.0, &|_, _, _| true);
         assert!(s.reached == Some((Some(entry), nav::kind::DIRECTION)) && !taken.held(), "{taken:?}");
         assert_eq!((w.index, w.current(), s.target), (1, Some(1), g.nodes[1].at));
@@ -3405,6 +3529,120 @@ mod tests {
         g.add_pads(&[near, far]);
         assert_eq!(g.strong().0, [0; 6], "all in one piece, by the warps");
         assert_eq!(walkable_point(&a, &m, &g, &[1, 3], false), Some(2), "past the pad");
+    }
+
+    /// #944: a teleporter pad's plate is an edge to a deathmatch bot whose route doesn't take the pad (`plate_ahead`): a step onto it from beside it,
+    /// and none along its side, on it or off it, nor 3 m over it. The pad its route takes next isn't one, and is again once the walk is past it.
+    #[test]
+    fn a_plate_off_a_bot_s_route_is_an_edge_to_it() {
+        let mut g = Graph::new(&[point(1, 0.0, 0.0, &[]), point(2, 60.0, 0.0, &[3]), point(3, 70.0, 0.0, &[])]);
+        let entry = g.add_pads(&[pad(&g, 0, 1, 1.15)])[0].entry;
+        let mut m = Player::new(2);
+        let ahead = |m: &Player, from: (f32, f32), to: (f32, f32), feet: f32| plate_ahead(m, &g, Vec2::from(from), Vec2::from(to), feet);
+        assert!(ahead(&m, (-1.5, 0.0), (-1.1, 0.0), 0.0) && ahead(&m, (0.2, 1.4), (0.2, 1.2), -0.3), "onto it");
+        for (from, to, what) in [((-1.3, 0.0), (-1.3, 0.4), "along it"), ((-1.0, 0.0), (-0.6, 0.0), "on it"), ((-1.0, 0.0), (-1.4, 0.0), "off it"), ((-3.0, 0.0), (-2.6, 0.0), "well off")] {
+            assert!(!ahead(&m, from, to, 0.0), "{what}");
+        }
+        assert!(!ahead(&m, (-1.5, 0.0), (-1.1, 0.0), 3.0), "over it");
+        let route = Route { entries: [entry, 1, 2].iter().map(|&p| Entry { at: g.nodes[p as usize].at, point: Some(p) }).collect(), dropped: None };
+        let mut other = g.clone();
+        m.router.walker = Some(Walker::start(&mut other, &route, false, None));
+        assert!(!ahead(&m, (-1.5, 0.0), (-1.1, 0.0), 0.0), "its route's");
+        m.router.walker.as_mut().unwrap().index = 1;
+        assert!(ahead(&m, (-1.5, 0.0), (-1.1, 0.0), 0.0), "its route is past it");
+    }
+
+    /// #944: a deathmatch bot walking straight at a place goes round the plate of a teleporter pad on its line (`round_plate`), by the side it can walk: on open ground the shorter
+    /// one's corner first; on `walkway`, 3.5 m up, with the plate 1 m off its middle, the side with floor enough past the plate, though the other is
+    /// shorter; and straight on, where `plate_ahead` stops it, with none on either side. Nor round the pad its route takes, nor with no pads.
+    #[test]
+    fn a_bot_walks_round_a_plate_on_its_line() {
+        let up = |p: WorldPoint, y: f32| WorldPoint { at: p.at + Vec3::Y * (y + 0.5), ..p };
+        // (the pad at (5, `z`) on a floor at `y`, and the bot from (1, `from`) to (9, `from`))
+        let round = |a: &world::Arena, y: f32, z: f32, from: f32, takes: bool| {
+            let mut g = Graph::new(&[up(point(1, 5.0, z, &[]), y), up(point(2, 60.0, 0.0, &[]), y)]);
+            let entry = g.add_pads(&[pad(&g, 0, 1, 1.15)])[0].entry;
+            let mut m = Player::new(2);
+            m.position = Vec3::new(1.0, y - GROUND, from);
+            if takes {
+                let route = route_of(&g, &[entry, 1], None);
+                m.router.walker = Some(Walker::start(&mut g, &route, false, None));
+            }
+            let to = Vec3::new(9.0, y - GROUND, from);
+            let q = go_round(a, &mut m, &g, to);
+            assert_eq!(m.router.avoid.feelers_off, if q == to { 0.0 } else { DOOR_FEELERS_OFF });
+            (q != to).then_some((q.x, q.z))
+        };
+        let out = 1.15 + nav::PLATE_ROUND;
+        let flat = world::Arena::flat(0.0);
+        assert_eq!(round(&flat, 0.0, 0.0, 0.3, false), Some((5.0 - out, out)));
+        assert_eq!(round(&flat, 0.0, 0.0, -0.3, false), Some((5.0 - out, -out)));
+        assert_eq!(round(&flat, 0.0, 0.0, 0.3, true), None, "its route's");
+        assert_eq!(round(&flat, 0.0, 6.0, 0.3, false), None, "off its line");
+        let (deck, _) = walkway(2.0);
+        assert_eq!(round(&deck, 3.5, 1.0, 1.3, false), Some((5.0 - out, 1.0 - out)), "the side with floor");
+        assert_eq!(round(&flat, 0.0, 1.0, 1.3, false), Some((5.0 - out, 1.0 + out)), "the shorter one, on open ground");
+        let (narrow, _) = walkway(1.0);
+        assert_eq!(round(&narrow, 3.5, 0.0, 0.3, false), None, "no floor on either side");
+        let mut m = Player::new(2);
+        m.router.bot = true;
+        assert_eq!(round_plate(&mut m, &line(), Vec3::X), Vec3::X, "no pads");
+    }
+
+    /// #944: a walk's feelers go off for DOOR_FEELERS_OFF as it sets out for a corner of a way round a pad's plate (`nav::Graph::corners`) and as it goes on from one,
+    /// not at a point with no corner beside it.
+    #[test]
+    fn a_walk_round_a_plate_has_its_feelers_off() {
+        // (five in a row between the test floor's pillars, none skipped)
+        let mut g = Graph::new(&[1, 2, 3, 4, 5].map(|k| WorldPoint { state: nav::VALID | nav::NO_SKIP, ..point(k, 10.0 * (k - 1) as f32, 4.5, &[k + 1]) }));
+        g.corners = vec![2];
+        let route = route_of(&g, &[0, 1, 2, 3, 4], None);
+        let mut m = Player::new(2);
+        m.router.walker = Some(Walker::start(&mut g, &route, false, None));
+        let mut off = vec![];
+        for x in [0.0, 5.0, 10.0, 15.0, 20.0, 25.0, 30.0] {
+            m.position = Vec3::new(x, 1.0, 4.5);
+            m.router.avoid.feelers_off = 0.0;
+            step(&mut m, &mut g, nav::ARRIVE, nav::ARRIVE);
+            off.push(m.router.avoid.feelers_off);
+        }
+        assert_eq!(off, [0.0, 0.0, DOOR_FEELERS_OFF, 0.0, DOOR_FEELERS_OFF, 0.0, 0.0]);
+    }
+
+    /// #944: a deathmatch bot on the plate of its route's pad that doesn't warp it. At each turn of the wait its feelers go off for DOOR_FEELERS_OFF; after PAD_GIVE_UP s
+    /// it gives the pad up, and its next AI update plans its route again without it, the 60 m way round; so does any other plan of its for PAD_SHUT s, and
+    /// then the pad is the shorter way again. The entry's own state isn't left changed.
+    #[test]
+    fn a_bot_gives_up_a_pad_and_goes_another_way() {
+        let mut g = Graph::new(&[point(1, -5.0, 0.0, &[10, 5]), point(10, 0.0, 0.0, &[1]), point(20, 60.0, 0.0, &[4]), point(4, 60.0, 10.0, &[]), point(5, -5.0, 60.0, &[4])]);
+        let entry = g.add_pads(&[pad(&g, 1, 2, 1.15)])[0].entry;
+        let mut m = Player::new(2);
+        (m.router.bot, m.router.own.point, m.position) = (true, Some(0), Vec3::new(-0.3, 1.0, 0.0));
+        let to = Dest::Point(3);
+        plan(&mut m, &mut g, to, "test").unwrap();
+        assert_eq!(names(&g, m.router.walker.as_ref().unwrap()), [0xA0, 20, 4]);
+        let (mut turns, mut frames) = (0, 0);
+        while m.router.replan.is_none() && frames < 200 {
+            m.router.avoid.feelers_off = 0.0;
+            step(&mut m, &mut g, nav::ARRIVE, nav::ARRIVE);
+            turns += (m.router.avoid.feelers_off == DOOR_FEELERS_OFF) as i32;
+            m.sim_time += 1.0 / 15.0;
+            frames += 1;
+        }
+        let gave_up = frames as f32 / 15.0;
+        assert!((nav::PAD_GIVE_UP - 0.1..nav::PAD_GIVE_UP + 0.3).contains(&gave_up), "after {gave_up} s");
+        assert!(turns >= 3, "{turns} turns with its feelers off");
+        assert!(m.router.shut.is_some_and(|(p, until)| p == entry && until > m.sim_time));
+        ai_update(&mut m, &[], &mut g, 0.1);
+        assert_eq!(names(&g, m.router.walker.as_ref().unwrap()), [5, 4], "by the way round");
+        assert!(g.nodes[entry as usize].state & nav::AVOID == 0 && m.router.replan.is_none());
+        let mut again = |m: &mut Player, after: f32| {
+            m.sim_time += after;
+            plan(m, &mut g, to, "test").unwrap();
+            names(&g, m.router.walker.as_ref().unwrap())[0]
+        };
+        assert_eq!(again(&mut m, 5.0), 5, "within {PAD_SHUT} s");
+        assert_eq!(again(&mut m, 5.0), 0xA0, "after them");
     }
 
     /// #915's count of stucks in a row stays with the point the bot was stuck at (`stuck`, brain+0x9c0 / +0x9c4) where its own point is picked
@@ -3517,6 +3755,95 @@ mod tests {
             assert_eq!(m.router.walker.as_ref().and_then(|w| w.current()), None, "a bare position");
             held(&mut m, &mut g, (6.4, 0.5));
             assert_eq!(on(&m, &g), (vec![], off), "to (10, {z})");
+        }
+    }
+
+    /// #944: a deathmatch bot's tests of its way to a corner of a way round a teleporter pad's plate go along its own floor (`floor_to`), over a crack 0.2 m wide that its ledge grace
+    /// holds it up over: its walk is let go from the point before 1.5 m off, its route starts with the corner, its own point can be the corner, and held at an edge its way on
+    /// is walkable. To any other point they go along the links' floor, into the crack: held to the point, its own point kept first, not one it can walk to, and planned again.
+    #[test]
+    fn a_bot_s_way_to_a_plate_s_corner_goes_over_a_crack() {
+        let grid = bf_viewer::arena::GroundGrid { origin: Vec2::splat(-3.2), spacing: 0.1, cells: 64 };
+        let heights: Vec<f32> = (0..grid.side().pow(2)).map(|k| if ((k % grid.side()) as f32 * 0.1 - 3.2).abs() < 0.15 { -4.0 } else { 0.0 }).collect();
+        let a = world::Arena::ending_at_ground(grid, &heights, 0.0);
+        let up = |p: WorldPoint| WorldPoint { at: p.at + Vec3::Y * 0.5, ..p };
+        for corner in [true, false] {
+            let mut g = Graph::new(&[up(point(1, -2.0, 0.0, &[2])), up(point(2, 2.0, 0.0, &[1]))]);
+            if corner {
+                g.corners = vec![1];
+            }
+            let me = Vec3::new(-0.5, -GROUND, 0.0);
+            let route = route_of(&g, &[0, 1], None);
+            let mut w = Walker::start(&mut g, &route, false, None);
+            w.index = 1;
+            let mut s = Step { walking: true, reached: Some((Some(0), nav::kind::WORLD)), radius: nav::ARRIVE, ..Step::default() };
+            assert_eq!(hold_corner(&a, &mut w, &g, (me, GRACE), (9.0, None), &mut s).is_none(), corner, "let go from the point before");
+            assert_eq!(keep_first(&a, &g, (me, GRACE), true, &mut route_of(&g, &[1], Some(0))).is_none(), corner, "its first entry");
+            let mut m = Player::new(2);
+            (m.position, m.ledge_grace, m.router.own.point) = (me, GRACE, Some(0));
+            assert_eq!(walkable_point(&a, &m, &g, &[0], false), corner.then_some(1), "a point it can walk to");
+            let entries = route_of(&g, &[1], None).entries;
+            start(&mut m, &mut g, entries, "test");
+            m.router.edge = EDGE_OUT;
+            leave_edge(&a, &mut m, &mut g);
+            assert_eq!(m.router.edge_tried.is_none(), corner, "held at an edge");
+        }
+    }
+
+    /// #944: a deathmatch bot held at an edge on its way to its own point, which it can't walk to from there, has the nearest one it can walk to for its own before its
+    /// route is planned again (`leave_edge`): on `walkway`'s second arm, 2 off its side and the bend, 3, along it. Its own point stays where the way to it is
+    /// walkable, and where the point it can't walk to is another.
+    #[test]
+    fn a_bot_held_short_of_its_own_point_plans_from_another() {
+        for ((x, z), to, own, tried) in [((9.5, 4.0), 1, 2, true), ((8.5, 0.95), 1, 1, false), ((9.5, 4.0), 0, 1, true)] {
+            let (a, mut g) = walkway(1.0);
+            let mut m = Player::new(2);
+            m.router.own.point = Some(1);
+            let entries = route_of(&g, &[to], None).entries;
+            start(&mut m, &mut g, entries, "test");
+            (m.position, m.router.edge) = (Vec3::new(x, 3.5 - GROUND, z), EDGE_OUT);
+            leave_edge(&a, &mut m, &mut g);
+            assert_eq!((m.router.own.point, m.router.edge_tried.is_some()), (Some(own), tried), "from ({x}, {z}) to {to}");
+        }
+    }
+
+    /// #944: a deathmatch bot that is still where an edge held it doesn't catch its route up to its own point where it can't walk to that from there (`catch_up`): on `walkway`'s
+    /// second arm, its route by the bend, 3, and its own point 2 again, across the inner corner. It does where no edge held it, or where the way to the point is walkable, and so does anyone
+    /// but a deathmatch bot.
+    #[test]
+    fn a_bot_an_edge_held_doesn_t_catch_its_route_up_over_it() {
+        let (a, mut g) = walkway(1.0);
+        for ((x, z), held, bot, index) in [((9.5, 4.0), true, true, 0), ((9.5, 4.0), false, true, 1), ((8.5, 0.95), true, true, 1), ((9.5, 4.0), true, false, 1)] {
+            let mut m = Player::new(2);
+            let entries = route_of(&g, &[2, 1, 0], None).entries;
+            start(&mut m, &mut g, entries, "test");
+            m.position = Vec3::new(x, 3.5 - GROUND, z);
+            m.router.own.point = Some(1);
+            m.router.edge_tried = held.then_some(Vec2::new(x, z));
+            m.router.walker.as_mut().unwrap().best = 9.0;
+            catch_up(bot.then_some(&a), &mut m, &g);
+            let w = m.router.walker.as_ref().unwrap();
+            assert_eq!((w.index, w.best), (index, if index == 0 { 9.0 } else { f32::MAX }), "from ({x}, {z}), held: {held}, a bot: {bot}");
+        }
+    }
+
+    /// #944: a deathmatch bot held at a teleporter pad's plate, right across `walkway` and so with no way round it, plans its route again (`leave_edge`), though
+    /// the ground and the walls leave its way open; at one that what it walks to is on too. Not at the plate of the pad its route takes, nor with the plate 6 m
+    /// off its way, nor on it itself.
+    #[test]
+    fn a_bot_held_at_a_plate_plans_its_way_again() {
+        let (a, _) = walkway(1.0);
+        for (what, x, to, z, takes, tried) in [("across its way", 3.4, 10.0, 0.0, false, true), ("its route's", 3.4, 10.0, 0.0, true, false), ("6 m off its way", 3.4, 10.0, 6.0, false, false),
+                                               ("what it walks to on it", 3.4, 5.5, 0.0, false, true), ("both on it", 4.5, 5.5, 0.0, false, false)] {
+            let mut g = Graph::new(&[above(1, 0.0, 0.0, &[2]), above(2, to, 0.0, &[1]), above(10, 5.0, z, &[]), above(20, 60.0, 0.0, &[])]);
+            let entry = g.add_pads(&[pad(&g, 2, 3, 1.15)])[0].entry;
+            let mut m = Player::new(2);
+            (m.router.own.point, m.position, m.router.edge) = (Some(0), Vec3::new(x, 3.5 - GROUND, 0.0), EDGE_OUT);
+            let way = if takes { vec![1, entry, 3] } else { vec![1] };
+            let entries = route_of(&g, &way, None).entries;
+            start(&mut m, &mut g, entries, "test");
+            leave_edge(&a, &mut m, &mut g);
+            assert_eq!(m.router.edge_tried.is_some(), tried, "the plate {what}");
         }
     }
 

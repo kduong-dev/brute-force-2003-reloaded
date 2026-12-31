@@ -188,11 +188,13 @@ where its move ends, that takes it down one (`slides_off`: followed to its foot;
 rays read as a slope). The probe is off only where it stood on such a surface, not where its move ends on one; it
 and the liquids' test look at its moves up to 2 m a frame (`BOT_MOVE_MOST`: a 15 fps dodge's are 1.0 to 1.36 m), not 1 m; and
 where the frame's one test would take it off a slope for a ledge it goes down with it (`bot_descend`)
-([brain/bots.md](../brain/bots.md#a-slide-off-a-deck-and-a-place-with-no-way-out-942)). The campaign's characters keep the
+([brain/bots.md](../brain/bots.md#a-slide-off-a-deck-and-a-place-with-no-way-out-942)). Since #944 the plate of a teleporter pad its route doesn't take next
+is an edge to it too (play_routes.rs `plate_ahead`): the move that would take it on is undone, or slid along the plate's
+side ([graph.md](graph.md#the-teleporter-pads-858-reloadeds-own), "A bot's straight ways"). The campaign's characters keep the
 rules above: the game's grace before a fall is everyone's, and they still fall into such cracks.
 
 **The test hook.** `BF_AI_STOP_LOG=1` (bf_play): each frame the stop undoes a steered
-character's move (a drop ahead, no floor under it, a liquid that burns ahead): who, where, the move
+character's move (a drop ahead, no floor under it, a liquid that burns ahead, a teleporter pad's plate ahead): who, where, the move
 it made, and the step it was left (`slid to`) or `held`. `stop_log`. With `BF_AVOID_LOG=1` (the
 feelers' hits and the push), `BF_GOAL_WATCH` and `BF_ROUTE_LOG=1` it names the cause of a stall at an
 edge; a stand-still on a slope with none of its rows is the collision's (`BF_HELD_LOG=1`).
