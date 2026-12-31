@@ -290,7 +290,7 @@ pub(super) mod testing {
 
     /// None of the game's props or materials.
     pub fn nothing() -> Props {
-        Props { meshes: HashMap::new(), materials: Game::empty(SchemaSet::default()), missing: vec![], archives: vec![] }
+        Props { meshes: HashMap::new(), surfaces: HashMap::new(), materials: Game::empty(SchemaSet::default()), missing: vec![], archives: vec![] }
     }
 
     /// `wants` read from the player's files `dir`: every one of them there, and in the first archive it is looked for in.

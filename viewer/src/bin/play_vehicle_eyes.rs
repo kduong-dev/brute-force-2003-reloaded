@@ -75,12 +75,13 @@ const CAB: Room = Room { up: (2.0, 2.08), along: (-0.5, -0.3) };
 /// The cockpit's: **a fit**. Everybody's own are near it; the canopy's glass is 0.45 m over it, and the gun sight's pane 1.25 ahead.
 const COCKPIT: Room = Room { up: (3.88, 4.02), along: (-5.46, -5.05) };
 
-/// The room the eyes have in `seat`; None in the hummer's bed, which is open.
+/// The room the eyes have in `seat`; None in the hummer's bed, which is open, and on the transport's cabin chairs, which only the squad's
+/// mates ever sit in (the player never does, #973).
 fn room(seat: Seat) -> Option<Room> {
     match seat {
         Seat::Driver | Seat::Front => Some(CAB),
         Seat::Pilot => Some(COCKPIT),
-        Seat::BackLeft | Seat::BackRight => None,
+        Seat::BackLeft | Seat::BackRight | Seat::Chair(_) => None,
     }
 }
 
@@ -97,14 +98,15 @@ struct Limits {
 
 /// `seat`'s limits; None for the riders in the bed, who turn all the way round, and whose pitch, like the front passenger's, is the aim's own
 /// (play_camera.rs `pitch_limits`). The front passenger, `leant` of the way out of its window (0 to 1), sees on round to that side, right out
-/// as far as it can fire from there (play_vehicle_gunners.rs `LEAN_ARC`: 80 degrees either way of straight out).
+/// as far as it can fire from there (play_vehicle_gunners.rs `LEAN_ARC`: 80 degrees either way of straight out). None too on the transport's
+/// cabin chairs, which the player never sits in (#973).
 fn limits(seat: Seat, leant: f32) -> Option<Limits> {
     const ROUND: f32 = 1.75;
     const OUT: f32 = 2.97;
     match seat {
         Seat::Driver | Seat::Pilot => Some(Limits { left: ROUND, right: ROUND, down: 1.1, up: 0.9 }),
         Seat::Front => Some(Limits { left: ROUND, right: ROUND + (OUT - ROUND) * leant, down: 1.1, up: 0.9 }),
-        Seat::BackLeft | Seat::BackRight => None,
+        Seat::BackLeft | Seat::BackRight | Seat::Chair(_) => None,
     }
 }
 

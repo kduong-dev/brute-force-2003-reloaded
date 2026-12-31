@@ -277,7 +277,7 @@ mod tests {
     fn what_is_in_a_ship_waits_for_it() {
         let crate_of = |label: &str| Thing::Object { label: label.into(), kind: Kind::Breakable(7), team: None, light: LightUse::Level };
         let npc = Thing::Npc { id: 1, kind: 2, team: 0, fight: false, follow: false, frozen: false, placement: None, weapon: None };
-        let piece = Thing::Scenery { zone: "e34".into(), kind: 3, archetype: 4, light: LightUse::Level };
+        let piece = Thing::Scenery { zone: "e34".into(), kind: 3, archetype: 4, light: LightUse::Level, door: default(), lift: None };
         let lamp = Thing::Light(super::editor_lights::Lamp { colour: [1.0; 3], intensity: 1.0, range: 8.0 });
         let asked = |id: u32, thing: &Thing, x: f32, y: f32| Remake { id, thing: thing.clone(), at: Vec3::new(x, y, 0.0), yaw: id as f32, air: false, same: true };
         let (by, off) = (Model::Phoenix.long() - 1.0, Model::Phoenix.long() + 1.0);

@@ -3428,7 +3428,7 @@ mod tests {
     /// A hummer of the levels' size with its front at `heading` (radians), for the view from its seats.
     fn hummer(heading: f32) -> vehicles::Vehicle {
         let hull = vehicles::Hull { lo: Vec3::new(-1.72, 0.01, -2.88), hi: Vec3::new(1.73, 2.27, 2.97) };
-        vehicles::Vehicle { name: 0, object: u32::MAX as usize, rest: Mat4::from_rotation_translation(Quat::from_rotation_y(heading), Vec3::new(20.0, 16.9, -23.0)),
+        vehicles::Vehicle { name: 0, object: u32::MAX as usize, arch: vehicles::HUMMER, rest: Mat4::from_rotation_translation(Quat::from_rotation_y(heading), Vec3::new(20.0, 16.9, -23.0)),
                             hull, drawn: hull, door_z: -0.42, rig: None, wreck: None }
     }
 

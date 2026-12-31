@@ -476,7 +476,7 @@ mod tests {
                         HullPart { positions: corners(3.0), left: Left::Cut(triangle(4.0)), panes: vec![], pieces: vec![(1, triangle(5.0))] }];
         let nodes = vec![Node { name: "interior", at: Vec3::ZERO, shapes }, Node { name: "door", at: Vec3::X, shapes: Shapes::default() }];
         let plan = Plan { nodes, hull, glass: &[[0.1, 0.2, 0.3, 0.4]], lamplight: |_| 0.0 };
-        let mut props = Props { meshes: HashMap::new(), materials: Game::empty(SchemaSet::default()), missing: vec![], archives: vec![] };
+        let mut props = Props { meshes: HashMap::new(), surfaces: HashMap::new(), materials: Game::empty(SchemaSet::default()), missing: vec![], archives: vec![] };
         let mut state = SystemState::<Fitter>::new(world);
         state.get_mut(world).make("test", plan, &mut props, Instant::now())
     }
