@@ -261,6 +261,13 @@ dropship (its drawn hull up to 2 m outside it) and m08_b's tree, object 326 (its
   Not modelled: on foot, the free camera and the map editor's flight fade as the follow camera does (the demo's
   own views, no game camera to copy).
 
+### Moving cockpit (#1006)
+
+After release the Atlas and Phoenix can descend more than a room height in a few frames.
+When the player stands on that deck, carry the rig's vertical smoothing bounds, pivot and
+follow view by the deck displacement after the ship moves. Independent cameras keep their
+own view. See [the pilot exit check](play/vehicles.md#leaving-the-controls-in-flight-1006).
+
 ## First person (#268, #465, demo-own)
 
 The follow camera is the demo's default and the game's only camera. P turns on **a first-person view** (the

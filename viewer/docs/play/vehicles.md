@@ -6352,6 +6352,21 @@ decks by the same height and swing (`lift`), on top of the travel across the gro
 someone in a jump by all of it, so they land with the ship and aren't hurt by its fall. A deck too steep to stand on, in a
 steep dive, still lets them go. After a change of character it is the old pilot who is set down beside the seat.
 
+If a wing or nose hits an obstacle first, the unpowered ship stops just short of the contact
+and checks for support again each frame. This prevents the ground fitting from pulling a cockpit
+through the player. The walking pilot and follow camera descend with the deck. The same five
+sweep points still limit how precisely a hull rests on scenery.
+
+To check the obstacle case on Caspian Canyon draft 8 use the Atlas walk hook with BF_TEST_USE=21,0.7,
+BF_TEST_PILOT=22,1,0,0;25,1,1,0 and BF_TEST_VB=6,27. At 15 fps for 555 frames look for an Atlas
+caught above ground in BF_VEHICLE_LOG=1. Check BF_MOVE_LOG=frame and BF_SLIDE_LOG=1 for a spurious
+fall after contact and inspect the deck view.
+
+For a helicopter hand-over run mp6 outside --test with BF_TEST_FULL_SQUAD=1, BF_TEST_VEHICLE_ENTER=1.0,fv_chopper_0,
+BF_TEST_PILOT=2.5,1,0,0;5,1,0.23,0 and BF_TEST_COMMAND=6:hawk. At 15 fps for 240 frames the ride ended
+at 6.67 s. Horizontal speed stayed at 6.67 m/s through the apex. Vertical speed went from +7.23 to -15.66 m/s
+by 9 s. The chopper came to rest against the terrain at 10.27 s.
+
 The dropship and Atlas cruise at 7 m/s (the e40 reference in #974). Reloaded gives the lighter ships 14 m/s and
 turn rates of 0.65 rather than 0.4 radians per second. The climb rate is the chopper's 8 m/s. The 90 m ceiling
 above the starting height, the Shrike hover gap of 3 m and the chase view are Reloaded's choices. Five moving

@@ -247,13 +247,17 @@ pub(super) fn shift(a: &world::Arena, object: u32, from: &Transform, to: &Transf
     }
 }
 
+/// The drawn characters, moved with the deck under them. Ships move after the frame's characters are placed.
+type Bodies<'w, 's> = Query<'w, 's, &'static mut Transform, (Without<Station>, Without<MainCamera>)>;
+
 /// How far over a deck someone in a jump still goes along with the ship (m): the height of its rooms. Reloaded's own.
 const JUMP_REACH: f32 = 3.;
 
 /// Take whoever stands on the hull along with its move, before the arena moves it: `Arena::carry` gives them the root's own travel
 /// across the ground on the next step, and this the rest, the height and the swing of a turn or a bank. Without it a deck that sinks
 /// or climbs over half a metre in a frame (STEP_UP) leaves them behind. Someone in a jump gets the whole move, as `carry` passes them by.
-fn lift<'a>(a: &world::Arena, object: u32, from: &Transform, to: &Transform, units: impl Iterator<Item = &'a mut Player>) {
+fn lift<'a>(a: &world::Arena, object: u32, from: &Transform, to: &Transform, units: impl Iterator<Item = &'a mut Player>,
+            mut bodies: Option<&mut Bodies>) {
     if from == to { return; }
     let back = from.compute_affine().inverse();
     for u in units {
@@ -267,6 +271,7 @@ fn lift<'a>(a: &world::Arena, object: u32, from: &Transform, to: &Transform, uni
         u.position += by;
         u.prev_xz += by.xz();
         u.fall_from += by.y;
+        if let Some(mut body) = u.loaded.as_ref().and_then(|l| bodies.as_mut()?.get_mut(l.root).ok()) { body.translation += by; }
     }
 }
 
@@ -330,7 +335,7 @@ fn station(mut commands: Commands, mut pilot: ResMut<Pilot>, (mut player, mut sq
         if let (Some(level), Ok((_, s, mut at))) = (r.level.filter(|_| airborne.contains(r.root)), stations.get_mut(r.root)) {
             let from = *at;
             at.rotation = level;
-            lift(&arena, s.object, &from, &at, std::iter::once(&mut *player).chain(squad.0.iter_mut()));
+            lift(&arena, s.object, &from, &at, std::iter::once(&mut *player).chain(squad.0.iter_mut()), None);
             shift(&arena, s.object, &from, &at);
         }
         // Shrikes can be exactly at their powered hover floor with no Airborne marker.
@@ -535,7 +540,8 @@ fn ballistic(v: &mut Vec3, dt: f32) -> Vec3 {
 /// Continue after release, including while another pilot is still boarding a Shrike bridge.
 #[allow(clippy::too_many_arguments)]
 fn coast(mut commands: Commands, time: Res<Time>, mut pilot: ResMut<Pilot>, mut player: ResMut<Player>, mut squad: ResMut<Squad>,
-         mut ships: Query<(Entity, &Station, &mut Transform, &mut Falling, Option<&ships::Ship>)>) {
+         mut ships: Query<(Entity, &Station, &mut Transform, &mut Falling, Option<&ships::Ship>), Without<MainCamera>>,
+         mut cameras: Query<&mut Transform, With<MainCamera>>, mut bodies: Bodies) {
     let dt = frame_dt(&time);
     if dt <= 0. || ships.is_empty() { return; }
     let Some(a) = world::arena() else { return };
@@ -563,27 +569,41 @@ fn coast(mut commands: Commands, time: Res<Time>, mut pilot: ResMut<Pilot>, mut 
         let floor = a.floor_below_except(p.x, p.z, start.y + drop + 0.5, world::Body::Player, &[s.object])
             .map_or(f32::NEG_INFINITY, |(y, _)| y + s.bottom - drop);
         next.translation.y = (start.y + step.y).max(floor);
-        let mut landed = next.translation.y <= floor && fall.0.y <= 0.;
-        if blocked(&a, s, *at, next, drop) {
-            next = *at;
-            landed = step.y < 0.;
+        // Keep 5 mm of clearance, including on the next probe. Arena rays
+        // ignore the first millimetre and would lose a closer support at rest.
+        if let Some(fraction) = sweep(&a, s, *at, next, drop, 0.005) {
+            // A wing can rest on a neighbour well above the ground under the gear.
+            // Keep checking for support in case it moves. Fitting to the ground here
+            // would drop the deck out from under the pilot.
+            if log() && step.y < 0. && fall.0.y < -flight_aim::GRAVITY * dt {
+                println!("ship: {:?} caught above ground at {:.2}", s.craft, start);
+            }
+            next.translation = start.lerp(next.translation, fraction);
             fall.0 = Vec3::ZERO;
-        }
-        if landed {
+        } else if next.translation.y <= floor && fall.0.y <= 0. {
             next.rotate_local_x(pitch);
             commands.entity(root).remove::<(Airborne, Falling)>();
             if log() { println!("ship: {:?} touched down without pilot at {:.2}", s.craft, next.translation); }
         }
-        lift(&a, s.object, &at, &next, std::iter::once(&mut *player).chain(squad.0.iter_mut()));
+        if next == *at { continue; }
+        let height = player.position.y;
+        lift(&a, s.object, &at, &next, std::iter::once(&mut *player).chain(squad.0.iter_mut()), Some(&mut bodies));
         shift(&a, s.object, &at, &next);
+        let dy = player.position.y - height;
+        if let Some(mut view) = cameras.single_mut().ok().filter(|_| dy != 0.) { camera::carry_deck(&mut player, &mut view, dy); }
         *at = next;
     }
 }
 
-/// Sweep the nose, tail, centre and wing tips through a step, including the arc of a turn.
-/// Half spans are conservative estimates from the exterior sizes in #974, #982 and #983.
+/// A piloted move is refused if any part of its sweep meets an obstacle.
 fn blocked(a: &world::Arena, s: &Station, from: Transform, to: Transform, drop: f32) -> bool {
-    if from == to { return false; }
+    sweep(a, s, from, to, drop, 0.).is_some()
+}
+
+/// First obstructed fraction of the step across nose, tail, centre and wing tips.
+/// Half spans are conservative estimates from the exterior sizes in #974, #982 and #983.
+fn sweep(a: &world::Arena, s: &Station, from: Transform, to: Transform, drop: f32, clearance: f32) -> Option<f32> {
+    if from == to { return None; }
     let (width, length) = match s.craft {
         Craft::Atlas => (19.0, 26.0),
         Craft::Phoenix => (14.0, 17.0),
@@ -591,12 +611,15 @@ fn blocked(a: &world::Arena, s: &Station, from: Transform, to: Transform, drop: 
         Craft::ShipX => (16.0, 17.0),
     };
     let y = if s.craft.shrike() { 0.0 } else { 3.0 - s.bottom + drop };
-    [(0.0, 0.0), (width, 0.0), (-width, 0.0), (0.0, length), (0.0, -length)].into_iter().any(|(x, z)| {
+    [(0.0, 0.0), (width, 0.0), (-width, 0.0), (0.0, length), (0.0, -length)].into_iter().filter_map(|(x, z)| {
         let p = Vec3::new(x, y, z);
         let start = from.transform_point(p);
         let step = to.transform_point(p) - start;
-        step.length() > 0.0001 && a.ray_past_object(start, step.normalize(), step.length(), s.object).is_some()
-    })
+        let length = step.length();
+        if length == 0. || (clearance == 0. && length <= 0.0001) { return None; }
+        let hit = a.ray_past_object(start, step / length, length + clearance, s.object)?;
+        Some(((hit - clearance) / length).clamp(0., 1.))
+    }).reduce(f32::min)
 }
 
 /// Move the arena object and its visible root together. Crew ships stand again on landing. The Shrike craft
@@ -606,7 +629,7 @@ pub(super) fn fly(aim_input: flight_aim::Input, mut commands: Commands, mut pilo
        mut ships: Query<(Entity, &Station, &mut Transform, Has<Airborne>, Option<&ships::Ship>), Without<MainCamera>>,
        mut cameras: Query<&mut Transform, With<MainCamera>>, frames: Query<&GlobalTransform>, mut engines: Query<&mut Flight>,
        keys: Res<ButtonInput<KeyCode>>, mut pad: ResMut<turret_gun::Pad>, pads: Query<&Gamepad>, blocks: driving::Blocks,
-       mut hook: Local<Option<Vec<(f32, chopper::Controls)>>>) {
+       mut hook: Local<Option<Vec<(f32, chopper::Controls)>>>, mut bodies: Bodies) {
     let Some(r) = pilot.ride.as_mut() else { return };
     let Ok((root, s, mut at, airborne, hull)) = ships.get_mut(r.root) else { return };
     let Some(arena) = world::arena() else { return };
@@ -654,7 +677,7 @@ pub(super) fn fly(aim_input: flight_aim::Input, mut commands: Commands, mut pilo
             *at = next;
         }
         if *at != before {
-            lift(&arena, s.object, &before, &at, squad.0.iter_mut());
+            lift(&arena, s.object, &before, &at, squad.0.iter_mut(), Some(&mut bodies));
             shift(&arena, s.object, &before, &at);
             let up = at.translation.y > floor + 0.01;
             if up && !airborne { commands.entity(root).insert(Airborne); }

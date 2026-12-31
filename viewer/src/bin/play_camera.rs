@@ -1237,6 +1237,18 @@ pub fn dead_moved(p: &mut Player) {
     p.rig.dead = None;
 }
 
+/// Carry the follow camera vertically with a falling ship after the player leaves
+/// its seat (#1006). Ship movement runs after the camera. Keep the smoothing
+/// relative to the deck and leave independent views such as BF_VIEW_AT alone.
+pub(super) fn carry_deck(p: &mut Player, view: &mut Transform, dy: f32) {
+    let rig = &mut p.rig;
+    if view.translation == rig.at { view.translation.y += dy; }
+    rig.at.y += dy;
+    rig.pivot.y += dy;
+    rig.height.inner += dy;
+    rig.height.outer += dy;
+}
+
 /// The view to draw: the camera's, turned BF_VIEW_YAW about the pivot (a test hook: the aim and the
 /// controls keep the camera's), or from BF_VIEW_AT's pose.
 fn drawn(p: &Player) -> (Vec3, Quat) {
