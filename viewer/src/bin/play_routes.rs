@@ -797,6 +797,9 @@ fn relevel(a: Option<&world::Arena>, u: &mut Player, g: &Graph, dt: f32) -> Opti
     let q = Some(p).filter(|&p| routes(p)).or_else(|| points_near(g, u.position).first().map(|&(i, _)| i))?;
     u.router.stranded = 0.0;
     u.router.own.point = Some(q);
+    // (what `walk_held` counted there and its passing over are done, as at its own put: they began where the bot was before this one, and one of less
+    // than a metre across, up out of a pit, would leave it due, to be put a second time)
+    (u.router.holds, u.router.passed) = ([None; 2], None);
     put_at(u, g, q);
     Some(Relevel::Put(q))
 }
@@ -3849,7 +3852,8 @@ mod tests {
 
     /// #942: a deathmatch bot with nowhere to walk to (`nowhere_to_walk`) is put at its own point after STRANDED_OUT s (`relevel`): on the ground
     /// between `walkway`'s arms, every point on its top, 3.5 m up. With a ramp up to one of them it's left to walk, though its own point is off
-    /// its level all the while; with a point on the ground it's given that (#915); on a slide or in the air it goes where that takes it.
+    /// its level all the while; with a point on the ground it's given that (#915); on a slide or in the air it goes where that takes it. What
+    /// `walk_held` had counted of it down there, and passed over, is over with the put.
     #[test]
     fn a_bot_with_nowhere_to_walk_is_put_at_its_own_point() {
         let (a, _) = walkway(1.0);
@@ -3870,11 +3874,14 @@ mod tests {
             let g = Graph::new(&points);
             let mut m = Player::new(2);
             (m.position, m.router.own.point) = (spot, Some(1));
+            m.router.holds = [Some(Hold { at: spot.xz(), held: HELD_OUT - FRAME, last: m.sim_time }), None];
+            m.router.passed = Some(Passed { from: spot.xz(), spent: FRAME, last: m.sim_time, held: HELD_OUT });
             set(&mut m);
             let done = (1..=90).find_map(|k| relevel(Some(&a), &mut m, &g, FRAME).map(|r| (k as f32 * FRAME, r)));
             assert_eq!(done.map(|d| d.1), does, "{what}");
             if let Some((t, Relevel::Put(p))) = done {
                 assert!((STRANDED_OUT..STRANDED_OUT + 0.3).contains(&t), "after {t} s");
+                assert!(m.router.holds == [None; 2] && m.router.passed.is_none(), "still counted: {:?} {:?}", m.router.holds, m.router.passed);
                 assert_eq!((m.position.xz(), m.router.own.point), (g.nodes[p as usize].at.xz(), Some(p)));
             } else {
                 assert_eq!(m.position, spot, "{what}: left where it is");

@@ -937,6 +937,7 @@ bots only and Reloaded's own, as the stop at an edge is: whether the game's bots
   step of its feet all the way goes down with it. The game's body follows a walkable slope at any pace (FUN_0012cd10). A ledge on the way is a fall as before.
 * **Put at its own point** (`relevel`): one off its own point's level for over 1 s, with no point on its own level to walk to and none of the 12 nearest on any level it can get to (`nowhere_to_walk`), is
   put at its own point once that has been so for 3 s (`STRANDED_OUT`), as the game's third stuck puts a character (FUN_000425b0). Not on a slide or in the air. A bot that can climb out, by a ramp, a bank or a step, walks.
+  What #869's rule (`walk_held`) had counted of it down there is over with that put, or one put less than a metre across could be put again at once.
 
 `BF_ROUTE_LOG=1` tells the last: `no point it can walk to from (26.6, 25.5, -20.1) for 3 s: put at its own point h_1092c3cb (29.6, 31.5, -21.5) (FUN_000425b0, #942)`.
 
@@ -952,13 +953,21 @@ bots only and Reloaded's own, as the stop at an edge is: whether the game's bots
 | stuck 2 s | 15 | 8 | 12 |
 | died with no killer | 4 | 6 | 2 |
 
+| the other six arenas, 30 matches (mp1 5, mp2 10, mp3 3, mp4 3, mp7 5, mp8 4), the same seeds on each build | db880acb | with #942 |
+|---|---|---|
+| put on, by #869's rule, a third stuck or `relevel` | 2, on mp2 | 1, on mp2 |
+| held by the stop 1 s or more, 2 s or more | 8 (15.5 s), 5, all on mp2 | 1 (1.2 s), 0 |
+| stood 3 s or more within 1 m, going | 1 (3.4 s) | 4 (14.2 s), all at mp2's ramp's foot (#943's "Not done") |
+| stuck 2 s | 30 | 32 |
+| died with no killer | none | none |
+
 | put there by the hook, a bot each 9 s | db880acb | with #942 |
 |---|---|---|
 | mp6's pit, 8 bots each | three out after 2.2 to 13.5 s, two killed, three dead with no killer, down the drop at its foot | seven out after 3.2 s, one killed as it was put |
 | mp1's ledge, 8 and 9 bots | out after 0.4 to 5.6 s | out after 0.4 to 3.2 s |
 
 As in #943's table the matches part from each other after the first bot that goes another way, so the counts are of like matches. The pit's rows are the change; the
-deaths and the other rows are small numbers. The stagings: `BF_MAP=mp6 BF_DEATHMATCH=1 BF_MATCH=3,-,7 BF_BOTS_SEED=1 BF_TEST_WARP="4,bot1,25.5,-20.5,,26.0;13,bot2,26.2,-20.5,,26.0;..."`,
+deaths and the other rows are small numbers. mp7's five are db880acb's line for line, and so are eleven more of the other arenas'. The stagings: `BF_MAP=mp6 BF_DEATHMATCH=1 BF_MATCH=3,-,7 BF_BOTS_SEED=1 BF_TEST_WARP="4,bot1,25.5,-20.5,,26.0;13,bot2,26.2,-20.5,,26.0;..."`,
 1425 frames, and on mp1 `"4,bot1,-45,-28,,31.9;13,bot2,-50,-3,,31.9;..."`. The campaign and the squad deathmatch are db880acb's frame for frame (#943's seven runs, 2,550 pictures).
 
 The unit tests, each of which fails without its rule: play.rs `a_slide_down_a_drop_is_an_edge_to_a_bot` and `a_bot_s_feet_follow_a_slope_down_with_its_move`; play_nav.rs
@@ -967,7 +976,8 @@ The unit tests, each of which fails without its rule: play.rs `a_slide_down_a_dr
 **Not done, or found on the way:**
 
 * The two put on: seed 11's Feral Shaman (116.07 s) turned wide by the ramp to the east deck and ran down the bank under it to the lava's shore at (22.6, 22.1, 16.9), where no point was one he could walk to (the
-  new rule's one put of the 12 matches); and seed 3's Gunthar Ghent (35.53 s) was held at a shore by a fight's step (MOVE_LATERAL) to a point across the lava, which asks for no way there.
+  new rule's one put of the 12 matches); and seed 3's Gunthar Ghent (35.53 s) dodged off the deck by h_1dda7f86 at 20.8 s, a hop to the bank beside it, slid down that in the pursuit after it and stood
+  at the lava's shore from 26.2 s, about 10 s: held there at the last by a fight's step (MOVE_LATERAL) to a point across the lava, which asks for no way there.
 * The two dead with no killer were at mp6's liquids that burn. Seed 8's Shrike Soldier (131.67 s) ran along a shore in a wide turn with a third of his health; seed 10's Brutus (168.53 s) dodged to where his feet were
   0.17 m over the lava, and the roll put a part of him into it: the stop reckons with 0.15 m under the feet (play_liquids.rs `PART_REACH`), a standing body's.
 * The checks are at the captures' 15 frames a second. At 60 a dodge's move is 0.34 m at most, so there the probe looked at each one, and a slope takes no bot off its feet under some 55 degrees.
