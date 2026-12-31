@@ -290,10 +290,24 @@ pub(super) struct Gear {
     blocked: bool,
     /// Previous direction per mechanism, so a held control only plays one start cue.
     motion: [i8; 2],
+    /// Someone under the hull holds the legs from folding on the ground.
+    held_up: bool,
+    /// The drawn ramp has moved on from its collision, which follows once it stops.
+    stale: bool,
     ramp: f32,
     legs: f32,
     rest: Option<Rest>,
     refit: bool,
+}
+
+/// Whether the hull would come down on someone at `p` (feet, in the ship's frame) as it sinks by `drop`: a face of it over them,
+/// within their height and the drop. The legs fold up out of the way and don't count.
+fn beneath(solid: &[([Vec3; 3], u8)], model: Model, p: Vec3, drop: f32) -> bool {
+    solid.iter().any(|(t, _)| {
+        let (lo, hi) = (t[0].min(t[1]).min(t[2]), t[0].max(t[1]).max(t[2]));
+        lo.x - BODY_RADIUS < p.x && p.x < hi.x + BODY_RADIUS && lo.z - BODY_RADIUS < p.z && p.z < hi.z + BODY_RADIUS
+            && hi.y > p.y + STEP_UP && lo.y < p.y + BODY_HEIGHT + drop && leg(model, lo, hi).is_none()
+    })
 }
 
 impl Ship {
@@ -322,7 +336,7 @@ impl Gear {
     fn step(&mut self, model: Model, dt: f32) -> bool {
         let old = (self.ramp, self.legs, self.door);
         let duration = if model == Model::Atlas { 1.47 } else { 2.5 };
-        let leg_step = if self.closed { dt } else { -dt };
+        let leg_step = if !self.closed { -dt } else if self.held_up { 0. } else { dt };
         self.legs = (self.legs + leg_step / 3.).clamp(0., 1.);
         // #1043 sequences the ramp and door. A second press retraces the same path.
         // The leaf time (0.75 s for 0.747 m) is a Reloaded estimate.
@@ -519,11 +533,17 @@ pub(super) fn animate(mut commands: Commands, pilot: Res<ship_flight::Pilot>, ke
         {
             let inv = place.compute_affine().inverse();
             let crew = std::iter::once(&*player).chain(&squad.0)
-                .filter(|p| !p.dead && !p.absent && p.loaded.is_some())
+                .filter(|p| !p.dead && !p.absent && p.loaded.is_some() && !(piloted && ship_flight::piloting(p)))
                 .map(|p| inv.transform_point3(p.position + Vec3::Y * (GROUND + p.height)));
+            // An empty ship opens its ramp again. Its legs stay as the pilot left them (the product owner's choice): only G moves
+            // them, so a ship left on its belly can't be boarded again.
             if gear.panel_closed && !piloted && !airborne && !crew.clone().any(|p| aboard(ship.model, p)) {
                 gear.panel_closed = false;
             }
+            // On the ground folding the legs lets the whole hull down: not onto anyone, as with the ramp.
+            let left = gear.rest.unwrap_or_default().drop - gear.landing(ship.model).0;
+            gear.held_up = gear.closed && !airborne && gear.legs < 1.
+                && crew.clone().any(|p| !aboard(ship.model, p) && beneath(&body.solid, ship.model, p, left));
             let raising = gear.panel_closed;
             if ship.model == Model::Atlas && raising && gear.ramp == 1. && gear.door < 1. {
                 gear.blocked = crew.clone().any(in_door);
@@ -534,7 +554,7 @@ pub(super) fn animate(mut commands: Commands, pilot: Res<ship_flight::Pilot>, ke
             // while blocked. Keep its original red when shut and swap channels for green.
             let moving = if raising { gear.ramp < 1. || (gear.panel_closed && gear.door < 1.) }
                          else { gear.ramp > 0. || gear.door > 0. };
-            let bright = !moving || (time.elapsed_secs() * 4.) as u32 % 2 == 0;
+            let bright = !moving || (player.sim_time * 4.) as u32 % 2 == 0;
             if let Some((handle, red)) = &gear.square {
                 let colour = if !bright { LinearRgba::BLACK } else if raising { *red }
                     else { LinearRgba::rgb(red.green, red.red, red.blue) };
@@ -553,7 +573,7 @@ pub(super) fn animate(mut commands: Commands, pilot: Res<ship_flight::Pilot>, ke
             at.rotate_local_x(pitch - previous.1);
             place = at.mul_transform(under(&root_pose, &place));
             commands.entity(root).insert(at);
-            if let Some(arena) = world::arena() { arena.move_object(ship.object, at.compute_matrix()); }
+            if let Some(arena) = world::arena() { ship_flight::shift(&arena, ship.object, &root_pose, &at); }
         }
         if changed || gear.motion != [0, 0] {
             let ears = player.position + Vec3::Y * (GROUND + player.height);
@@ -577,10 +597,16 @@ pub(super) fn animate(mut commands: Commands, pilot: Res<ship_flight::Pilot>, ke
                 if p.y < ground { down = down.min(turn(foot, |_| ground, gear.down)); }
             }
         }
-        if gear.ramp == 0. && gear.drawn_down != down { gear.refit = true; }
+        // The ramp is drawn on every frame it turns. Its collision waits for it to stop: fitting it stands the whole ship anew,
+        // up to 24,000 triangles.
+        let turning = gear.drawn_down != down;
+        if gear.ramp == 0. {
+            gear.refit |= gear.stale && !turning;
+            gear.stale = turning;
+        }
         gear.drawn_down = down;
-        if !changed && !gear.refit { continue; }
-        if old.0 != gear.ramp || gear.refit {
+        if !changed && !turning && !gear.refit { continue; }
+        if old.0 != gear.ramp || turning || gear.refit {
             for (&e, (mesh, at)) in ship.ramp.iter().zip(body.ramp.drawn(down)) {
                 commands.entity(e).insert((Mesh3d(meshes.add(mesh)), at));
             }
@@ -597,9 +623,11 @@ pub(super) fn animate(mut commands: Commands, pilot: Res<ship_flight::Pilot>, ke
         }
         let ramp_stop = old.0 != gear.ramp && (gear.ramp == 0. || gear.ramp == 1.);
         let legs_stop = old.1 != gear.legs && (gear.legs == 0. || gear.legs == 1.);
-        if ramp_stop || legs_stop || old.2 != gear.door || gear.refit {
-            gear.refit = false;
-            fit_collision(ship.object, body, ship.model, place, at, down, gear, airborne);
+        // The doorway is shut to walkers from the leaves' first move until they are back in the wall: nobody is in it then (`in_door`).
+        let doorway = (old.2 > 0.) != (gear.door > 0.);
+        if ramp_stop || legs_stop || doorway || gear.refit {
+            (gear.refit, gear.stale) = (false, false);
+            fit_collision(ship.object, body, ship.model, place, down, gear, airborne);
             if std::env::var_os("BF_VEHICLE_LOG").is_some() {
                 println!("ship gear: {:?} ramp {:.1} degrees, legs {:.2}, door {:.2}", ship.model, down.to_degrees(), gear.legs, gear.door);
             }
@@ -607,9 +635,8 @@ pub(super) fn animate(mut commands: Commands, pilot: Res<ship_flight::Pilot>, ke
     }
 }
 
-/// Refit the ship under its existing arena number at each stop, retaining flight and editor movement.
-#[allow(clippy::too_many_arguments)]
-fn fit_collision(object: u32, body: &Body, model: Model, place: Transform, root: Transform, down: f32, gear: &Gear, airborne: bool) {
+/// Refit the ship under its existing arena number at each stop. It lies in the arena's cells until its next move (`ship_flight::shift`).
+fn fit_collision(object: u32, body: &Body, model: Model, place: Transform, down: f32, gear: &Gear, airborne: bool) {
     let mut solid = body.solid.clone();
     if gear.legs == 1. {
         for (tri, _) in &mut solid {
@@ -623,11 +650,10 @@ fn fit_collision(object: u32, body: &Body, model: Model, place: Transform, root:
     }
     solid.extend(body.ramp.solid(down));
     let mut blocker = body.blocker.clone();
-    if gear.door > 0. { solid.extend(door_solid(gear.door)); }
+    if gear.door > 0. { solid.extend(door_solid(1.)); }
     let closed = gear.ramp == 1.;
     if !closed { blocker.extend(body.ramp.walls(down)); }
-    let (arena, _) = world::Arena::stand(&solid, &blocker, place.compute_matrix(), Some(object), GROUND);
-    let _ = arena.movable(object, root.compute_matrix());
+    world::Arena::stand(&solid, &blocker, place.compute_matrix(), Some(object), GROUND);
     let mut parked = SHIPS.write().unwrap_or_else(|e| e.into_inner());
     if let Some(entry) = parked.iter_mut().find(|s| s.object == object) {
         entry.ramp = if closed || airborne { None } else { body.ramp.way_round(down, place) };
@@ -647,6 +673,23 @@ mod tests {
         for p in &hull[..2] {
             assert!(((Quat::from_rotation_x(rest.pitch) * *p).y - rest.drop + 1.).abs() < 0.001);
         }
+    }
+
+    /// Someone under the hull stops the legs on their way up, never on their way down.
+    #[test]
+    fn legs_wait_for_people() {
+        let floor = [([Vec3::new(-2., 2.5, -2.), Vec3::new(2., 2.5, -2.), Vec3::new(0., 2.5, 2.)], 2u8)];
+        let under = |x: f32, drop: f32| beneath(&floor, Model::Atlas, Vec3::new(x, 0., 0.), drop);
+        assert!(under(0., 3.37) && under(0., 1.) && !under(0., 0.5) && !under(3., 3.37));
+        let mut g = Gear { closed: true, held_up: true, ..default() };
+        g.step(Model::Atlas, 0.5);
+        assert_eq!(g.legs, 0.);
+        g.held_up = false;
+        g.step(Model::Atlas, 0.5);
+        assert!(g.legs > 0.);
+        (g.held_up, g.closed) = (true, false);
+        for _ in 0..200 { g.step(Model::Atlas, 0.02); }
+        assert_eq!(g.legs, 0.);
     }
 
     /// The panel moves the ramp alone, waits at the seam and reverses without a jump.

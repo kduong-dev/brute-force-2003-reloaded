@@ -1,9 +1,9 @@
 //! The Phoenix (#982, its first part): what the library builds from the player's own files (`bf_viewer::phoenix`: the wreck of e40 and
 //! e06 made whole, its rooms, its ramp, its furniture, the collision) made ready for a map (play_ship_kit.rs); play_ships.rs stands it
 //! there, lights it and answers what the game asks about it. The map editor places it (#1016, play_placed_ships.rs), and the test hook
-//! `BF_PHOENIX` parks one. Where neither does, every map is as it was, the wrecks of e40 and e06 among them. The ship doesn't fly, its legs,
-//! its ramp and its guns don't move, nobody sits in its seats or fires those, and the AI knows no way through it (the parts of #982 that
-//! come later).
+//! `BF_PHOENIX` parks one. Where neither does, every map is as it was, the wrecks of e40 and e06 among them. A pilot flies it
+//! (play_ship_flight.rs) and its legs and ramp move (play_ship_gear.rs). Its guns don't, nobody else sits in its seats, and the AI knows no
+//! way through it (the parts of #982 that come later).
 //! viewer/docs/maps/phoenix.md has the whole of it.
 //!
 //!  - **How it stands**: on its legs, leaning with the ground under them, its ramp let down to the ground

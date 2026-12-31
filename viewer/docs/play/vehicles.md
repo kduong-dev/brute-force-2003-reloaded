@@ -6340,6 +6340,18 @@ Reloaded's choice to match its shells. No throttle or hover assist remains. A Sh
 clearance too. Merely visiting the bridge of a parked Shrike does not release it. Taking control again during
 a fall inherits the velocity. Collision and gear state still apply. This adds no impact damage.
 
+Checked with bf_play --test on flat at 15 fps for 165 frames, BF_VEHICLE_LOG=1 and the crew-seat hooks below.
+Use BF_TEST_USE=2,0.6, BF_TEST_PILOT=3,1,0,0;4,1,1,0 and BF_TEST_VB=6,6. For either Shrike place it
+at (60,25,0) with yaw zero, BF_TEST_GOTO=60,0,60,1,0, BF_TEST_GO_AT=99 and BF_TEST_USE=1,0.5;2,0.5.
+All four touched down ahead of release. Atlas dropped vertically with BF_TEST_PILOT=3,1,0,0;5,0,0,0.
+For recovery use BF_TEST_USE=2,0.6;6.5,0.6 and BF_TEST_PILOT=3,1,0,0;4,1,1,0;6,0,0,0.
+Atlas held height after the second hold. Unit tests cover chopper drift and ship trajectories at 15, 60 and 120 Hz.
+
+**Whoever is aboard goes along.** Each step of a ship, flown or falling, takes the player and the squad standing on its
+decks by the same height and swing (`lift`), on top of the travel across the ground that `Arena::carry` gives them, and
+someone in a jump by all of it, so they land with the ship and aren't hurt by its fall. A deck too steep to stand on, in a
+steep dive, still lets them go. After a change of character it is the old pilot who is set down beside the seat.
+
 The dropship and Atlas cruise at 7 m/s (the e40 reference in #974). Reloaded gives the lighter ships 14 m/s and
 turn rates of 0.65 rather than 0.4 radians per second. The climb rate is the chopper's 8 m/s. The 90 m ceiling
 above the starting height, the Shrike hover gap of 3 m and the chase view are Reloaded's choices. Five moving
@@ -6402,7 +6414,11 @@ Extending the legs while grounded raises the ship back onto them. The editor's n
 leg fitting waits for deployment. Checked on flat at 15 fps with the pilot seats above and
 `BF_TEST_KEYS="3,w,4;5,v,13.9;8,g,0.4;12,s,6"`, `BF_TEST_MOUSE="5.4,26,-6,1"` and
 `BF_TEST_VB="6,19"`. With Classic use `BF_TEST_KEYS="3,space,3;7,g;10,shift,6"`.
-In both layouts the gear stayed up through pilot exit. With `BF_VEHICLE_LOG=1` both
+In both layouts the gear stayed up through pilot exit. The legs stay as the pilot
+left them, by the product owner's choice: a ship left on its belly can't be boarded again, as its
+ramp is too shallow to walk up and G is the pilot's alone. Let the legs down before leaving.
+An empty ship opens only its ramp. On the ground the legs wait before folding while anyone is under
+the hull, as the ramp does, and go on once they step clear. With `BF_VEHICLE_LOG=1` both
 contacts showed zero clearance at +2.92 degrees for Atlas and -5.34 for Phoenix.
 With `BF_TEST_KEYS="3,w,3;5,v,10;7,g,0.4;10,s,5;15,g,0.35"` the second G raised
 each ship back to its original height and level attitude.

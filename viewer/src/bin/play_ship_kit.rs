@@ -141,7 +141,8 @@ pub(super) struct Part {
 }
 
 /// A piece of a ship that is to move by itself, as its guns are: an entity of its own under the ship's, with what is drawn of it under that.
-/// Always outside. `P` is a part as the ship's others are at the time (`Built::parts`, `Stock::parts`).
+/// The guns, the legs and the wheel doors are outside, the Atlas's inner door leaves inside. `P` is a part as the ship's others are at the
+/// time (`Built::parts`, `Stock::parts`).
 pub(super) struct Piece<P> {
     /// the entity's name
     pub(super) name: &'static str,

@@ -209,6 +209,8 @@ fn engines(
             println!("ship sound: {:?} engine {}", s.craft, if running { "started" } else if cut { "stopped" } else { "winding down" });
         }
         let changed = m.airborne != up;
+        // The start is the front of a nine-second takeoff: leaving the seat within its two seconds stops it too.
+        let starting = m.starting;
         m.update(running, up, shrike);
         let speed = ride.map_or(0., |r| r.velocity.length());
         let v = (speed / s.craft.top_speed()).min(1.);
@@ -221,6 +223,7 @@ fn engines(
             flight.thrust = thrust;
         }
         if !running {
+            if let Some(e) = m.voices[0].take_if(|_| starting) { commands.entity(e).try_despawn(); }
             // Crew voices 0 and 1 use DESPAWN and finish naturally. The Shrike's only
             // voice is a loop at index 0. Never start another sound during the release.
             let fading = m.tail > 0.;

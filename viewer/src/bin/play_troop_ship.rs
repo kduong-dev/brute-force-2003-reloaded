@@ -2,8 +2,9 @@
 //! (`bf_viewer::troop_ship`: the hull, the rooms, the open door, the furniture, the collision) made ready for a map
 //! (play_ship_kit.rs); play_ships.rs stands it there, lights it and answers what the game asks about it. The map editor places it
 //! (#1016, play_placed_ships.rs), and the test hook `BF_TROOP_SHIP` parks one. Where neither does, every map is as it was, the parked
-//! ships of e10 and sdm_e10 among them. The ship doesn't fly, its door and ramp don't move, nobody sits in its seats and the AI knows no
-//! way through it (the parts of #983 that come later).
+//! ships of e10 and sdm_e10 among them. A pilot flies it (play_ship_flight.rs) and its ramp, inner
+//! door and legs move (play_ship_gear.rs). Nobody else sits in its seats and the AI knows no way through it (the parts of #983 that
+//! come later).
 //! viewer/docs/maps/troop-ship.md has the whole of it.
 //!
 //!  - **How it stands**: on its feet, leaning with the ground under them, its ramp let down to the ground
