@@ -13,7 +13,7 @@ struct Layout {
     landmarks: Option<[(f32, f32); 7]>,
 }
 
-/// Display positions rounded to the nearest metre from the five #900 Conquest guides.
+/// Display positions rounded to the nearest metre from the #900 guides and Canyon draft 5.
 /// These are diagram coordinates, never spawn positions.
 const MAPS: &[Layout] = &[
     Layout {
@@ -100,6 +100,18 @@ const MAPS: &[Layout] = &[
     Layout {
         name: "Blackout",
         landmarks: None,
+    },
+    Layout {
+        name: "Caspian Canyon",
+        landmarks: Some([
+            (-335., -335.),
+            (335., 335.),
+            (-135., -255.),
+            (260., -170.),
+            (0., 0.),
+            (-260., 170.),
+            (135., 255.),
+        ]),
     },
 ];
 
@@ -406,6 +418,15 @@ fn line(
     c.entity(e).insert(ChildOf(screen));
 }
 
+/// Keep the original scale until a marker would touch the edge of the 128-unit box.
+/// Leave 5 units for half a marker and two for the frame (Reloaded layout).
+fn diagram_scale(points: &[(f32, f32)]) -> f32 {
+    let extent = points
+        .iter()
+        .fold(0_f32, |r, (x, z)| r.max(x.abs()).max(z.abs()));
+    0.30_f32.min(57. / extent.max(1.))
+}
+
 /// A north-up objective diagram in each of the three 128-unit SELECT MISSION picture boxes.
 /// #900 supplies the positions. Blue and red identify the bases. The points start neutral.
 fn diagram(c: &mut Commands, screen: Entity, a: &Assets2, x: f32, map: &Layout, d: i32) {
@@ -423,17 +444,17 @@ fn diagram(c: &mut Commands, screen: Entity, a: &Assets2, x: f32, map: &Layout, 
         rect(x + t, y, 0.65, 128., grid);
         rect(x, y + t, 128., 0.65, grid);
     }
-    if map.landmarks.is_none() {
+    let points = map.landmarks.as_slice().as_flattened();
+    if points.is_empty() {
         line(c, screen, a, x + 8., y + 56., 112., 11., ABOUT, map.name);
     }
-    for (i, ((east, south), name)) in map
-        .landmarks
+    let scale = diagram_scale(points);
+    for (i, ((east, south), name)) in points
         .iter()
-        .flatten()
         .zip(["1", "2", "A", "B", "C", "D", "E"])
         .enumerate()
     {
-        let (cx, cy) = (x + 64. + east * 0.30, y + 64. + south * 0.30);
+        let (cx, cy) = (x + 64. + east * scale, y + 64. + south * scale);
         let fill = match i {
             0 => Color::srgb_u8(33, 109, 204),
             1 => Color::srgb_u8(182, 51, 41),
@@ -1022,7 +1043,19 @@ mod tests {
         }
     }
 
-    /// All eleven drafts support the full setup preview, independently of diagram availability.
+    /// The two Canyon bases were off the card at the original scale. Preserve smaller maps.
+    #[test]
+    fn large_map_fits_the_mission_card() {
+        let canyon = MAPS.iter().find(|m| m.name == "Caspian Canyon").unwrap();
+        let points = canyon.landmarks.unwrap();
+        let scale = diagram_scale(&points);
+        for (x, z) in points {
+            assert!(x.abs().max(z.abs()) * scale <= 57.01);
+        }
+        assert_eq!(diagram_scale(&MAPS[0].landmarks.unwrap()), 0.30);
+    }
+
+    /// All drafts support the full setup preview, independently of diagram availability.
     #[test]
     fn gallery_wraps_and_accepts_every_map() {
         let mut s = Setup::default();
@@ -1035,7 +1068,7 @@ mod tests {
             ..default()
         };
         let mut seen = std::collections::HashSet::new();
-        for _ in 0..11 {
+        for _ in 0..MAPS.len() {
             let map = &MAPS[s.map];
             assert!(seen.insert(map.name));
             for session in 0..3 {
