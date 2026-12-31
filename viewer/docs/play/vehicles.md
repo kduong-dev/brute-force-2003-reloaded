@@ -6352,10 +6352,11 @@ Load the saved map with `BF_TEST_MAP_FILE` and the matching walk above. With `BF
 
 ### Pilot ramp and landing gear (#1043)
 
-In either flight layout the Atlas or Phoenix pilot presses G once to close the ramp and retract
-the nose wheels and both skids together. Press again to lower them. The HUD shows the next
-action. A press during travel reverses the motion. Both start deployed. Landing and releasing the seat keep the
-pilot's last setting, including a retracted undercarriage. Press G to change it.
+In either flight layout the Atlas pilot presses G for the nose wheels and both skids, and R
+for the ramp and inner door. R uses the same target and obstruction checks as the Atlas panel.
+The Phoenix keeps G for its combined ramp and gear. The HUD shows the next action for each key.
+Pressing again during travel reverses the motion. Both ships start deployed. Landing and leaving
+the seat preserve the gear setting. An empty parked Atlas reopens its entrance.
 Shrike bridges, helicopters and scripted ships do not have this control.
 
 `play_ship_gear.rs` separates the legs from the exterior using the welded pieces and bounds

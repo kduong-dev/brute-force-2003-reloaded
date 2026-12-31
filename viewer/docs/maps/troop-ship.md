@@ -27,8 +27,9 @@ inside the duct at z 22.6 with the glow at its mouth. Check from below in free l
 climbing with W. The rear camera check uses
 `BF_TROOP_SHIP=60,0` and the [engine check](../play/vehicles.md#large-aircraft-sound).
 
-The pilot can press G to raise the ramp, swing the nose wheels aft and draw up the skids.
-A second press lowers them again. See [pilot gear](../play/vehicles.md#pilot-ramp-and-landing-gear-1043)
+The pilot presses G to toggle the nose wheels and skids. R operates the ramp and inner
+door independently, using the same sequence as the wall panel. Both keys work in flight
+and on the ground. See [pilot gear](../play/vehicles.md#pilot-ramp-and-landing-gear-1043)
 for the timing and flight checks. The inner door has its own panel sequence (#1043).
 Nobody sits in its
 seats and the AI knows no way through it: "Not done", below.
@@ -41,14 +42,14 @@ slide together. Tap again to open the door before lowering the ramp. A press dur
 reverses it. The panel's existing square is green when open, red when shut and blinks
 while moving or waiting. Only its original glow texture changes tint. The four corners
 of material h_0d0b1e6d are about 15 cm apart on the assembled panel. The room's other
-panels keep their original materials. The wheels and skids stay down. Each ship has its
+panels keep their original materials. The switch leaves the wheels and skids alone. Each ship has its
 own control.
 
 The entrance starts open. The same use button at the seam from inside the hold lets someone
 out if the door is shut. There is no exterior switch. An empty parked ship reopens after a panel closure.
-When the pilot stows the gear with G, the ramp stays shut even after leaving the seat.
-Lower the gear with G to use the panel again. Checked by comparing the panel sequence
-with a gear-up landing and pilot exit on the flat test map.
+The panel works with the gear up or down, including after the pilot shuts the ramp with R.
+When the hull sits low, the ramp uses the editor's foot test to stop at the ground.
+Checked with the flat-map panel sequence and pilot controls in the flight checks.
 The panel checks living player and squad positions before moving the ramp or shutting the
 door. The leaves have two-sided metal collision. Their 0.75 s travel, the reach,
 blink rate and clearance margins are Reloaded estimates. The safety check

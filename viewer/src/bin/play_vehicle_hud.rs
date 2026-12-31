@@ -209,7 +209,7 @@ pub fn plugin(app: &mut App) {
 
 /// Additional pilot legend. The existing helicopter button prompts keep their own fade.
 #[derive(Component)]
-struct PilotKeys(bool, bool, Option<bool>, Option<u8>);
+struct PilotKeys(bool, bool, Option<(bool, Option<bool>)>, Option<u8>);
 
 /// Draw the live keyboard layout above the helicopter's button row, or below the large ship's view.
 /// Rebuild when the pilot changes layout, gear target or displayed throttle percentage.
@@ -217,7 +217,7 @@ fn pilot_keys(ships: Query<&ships::Ship>, mut commands: Commands, ctl: Res<Vehic
               mut rows: Query<(Entity, &PilotKeys, &mut Visibility)>, font: Option<Res<FontAtlas>>,
               hidden: Res<HudHidden>, off: Res<hud::HudOff>, menu: Res<squad_menu::SquadMenu>) {
     let ship = pilot.flying();
-    let gear = pilot.aircraft().and_then(|root| ships.get(root).ok()).map(ships::Ship::stowing);
+    let gear = pilot.aircraft().and_then(|root| ships.get(root).ok()).map(|s| (s.stowing(), s.atlas_ramp_closed()));
     let classic = settings.classic_flight;
     let throttle = pilot.throttle().filter(|_| !classic);
     let showing = !off.0 && (ship || ctl.piloted().is_some());
@@ -237,8 +237,12 @@ fn pilot_keys(ships: Query<&ships::Ship>, mut commands: Commands, ctl: Res<Vehic
     let line = if classic { "W/S Move   A/D Turn   Space/Shift Height" }
                else { "Aim Steer   W/S Height   A/D Slide   V Look" };
     let gear_hint = match gear {
-        Some(false) => "   G Close Ramp / Gear Up",
-        Some(true) => "   G Open Ramp / Gear Down",
+        Some((false, None)) => "   G Close Ramp / Gear Up",
+        Some((true, None)) => "   G Open Ramp / Gear Down",
+        Some((false, Some(false))) => "   G Gear Up   R Close Ramp",
+        Some((false, Some(true))) => "   G Gear Up   R Open Ramp",
+        Some((true, Some(false))) => "   G Gear Down   R Close Ramp",
+        Some((true, Some(true))) => "   G Gear Down   R Open Ramp",
         None => "",
     };
     if let Some(percent) = throttle {

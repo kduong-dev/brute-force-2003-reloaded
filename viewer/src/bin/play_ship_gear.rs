@@ -80,8 +80,6 @@ impl Ship {
     /// Offer a single press on this ship only. The caller owns the normal E/X prompt priority.
     pub(crate) fn ramp_panel(&mut self, feet: Vec3, press: bool) -> Option<(Vec3, bool)> {
         let gear = &mut self.gear;
-        // G locks the ramp against the belly until the pilot lowers the gear.
-        if gear.closed { return None; }
         let point = reach(feet, gear.panel_closed)?;
         if press {
             gear.panel_closed = !gear.panel_closed;
@@ -263,7 +261,10 @@ pub(super) struct Gear {
     parts: Vec<(usize, Entity)>,
     down: f32,
     closed: bool,
+    // Shared by the hold switch and the Atlas pilot's R control.
     panel_closed: bool,
+    // Ground clearance may shorten the open angle as the Atlas lowers onto its belly.
+    drawn_down: f32,
     door: f32,
     leaves: [Option<Entity>; 2],
     pub(super) square: Option<(Handle<LevelMaterial>, LinearRgba)>,
@@ -279,6 +280,11 @@ pub(super) struct Gear {
 impl Ship {
     /// The next action for the pilot's G hint is the opposite of the current target.
     pub(crate) fn stowing(&self) -> bool { self.gear.closed }
+
+    /// Only Atlas has a separate ramp key. The panel and HUD show the same target.
+    pub(crate) fn atlas_ramp_closed(&self) -> Option<bool> {
+        (self.model == Model::Atlas).then_some(self.gear.panel_closed)
+    }
 }
 
 impl Gear {
@@ -291,6 +297,7 @@ impl Gear {
     /// Settlement may change the open angle after landing on a slope.
     pub(super) fn fitted(&mut self, down: f32) {
         self.down = down;
+        self.drawn_down = down;
         self.refit = self.ramp > 0. || self.legs > 0.;
     }
 
@@ -308,7 +315,7 @@ impl Gear {
             if self.panel_closed && self.ramp == 1. {
                 self.door = (self.door + dt / 0.75).min(1.);
             } else {
-                let step = if self.closed || self.panel_closed { dt } else { -dt };
+                let step = if self.panel_closed || (model == Model::Phoenix && self.closed) { dt } else { -dt };
                 self.ramp = (self.ramp + step / duration).clamp(0., 1.);
             }
         }
@@ -459,14 +466,19 @@ pub(super) fn animate(mut commands: Commands, pilot: Res<ship_flight::Pilot>, ke
     mut materials: ResMut<Assets<LevelMaterial>>, mut player: ResMut<Player>, squad: Res<Squad>, game: Res<GameData>) {
     let dt = frame_dt(&time);
     if dt <= 0. { return; }
-    let toggle = keys.just_pressed(KeyCode::KeyG) && blocks.held() == driving::Held::None && !score_board::is_open();
+    let controls = blocks.held() == driving::Held::None && !score_board::is_open();
     for (root, mut ship, airborne) in &mut ships {
         let ship = &mut *ship;
         let gear = &mut ship.gear;
         let piloted = pilot.aircraft() == Some(root);
-        if piloted && toggle {
+        if piloted && controls && ship.model == Model::Atlas && keys.just_pressed(KeyCode::KeyR) {
+            gear.panel_closed = !gear.panel_closed;
+            if std::env::var_os("BF_VEHICLE_LOG").is_some() {
+                println!("Atlas pilot ramp: {}", if gear.panel_closed { "close" } else { "open" });
+            }
+        }
+        if piloted && controls && keys.just_pressed(KeyCode::KeyG) {
             gear.closed = !gear.closed;
-            gear.panel_closed = false;
             if std::env::var_os("BF_VEHICLE_LOG").is_some() {
                 println!("ship gear: {:?} target {}", ship.model, if gear.closed { "stowed" } else { "deployed" });
             }
@@ -495,7 +507,7 @@ pub(super) fn animate(mut commands: Commands, pilot: Res<ship_flight::Pilot>, ke
             if gear.panel_closed && !piloted && !airborne && !crew.clone().any(aboard) {
                 gear.panel_closed = false;
             }
-            let raising = gear.panel_closed || gear.closed;
+            let raising = gear.panel_closed;
             if gear.panel_closed && gear.ramp == 1. && gear.door < 1. {
                 gear.blocked = crew.clone().any(in_door);
             } else if (raising && gear.ramp < 1.) || (!raising && gear.door == 0. && gear.ramp > 0.) {
@@ -536,8 +548,21 @@ pub(super) fn animate(mut commands: Commands, pilot: Res<ship_flight::Pilot>, ke
             motion_cue(&mut gear.motion[0], gear.ramp - old.0, true, distance, &game.0, &mut player);
             motion_cue(&mut gear.motion[1], gear.door - old.2, false, ears.distance(place.transform_point(PANEL)), &game.0, &mut player);
         }
+        let mut down = gear.down * (1. - eased(gear.ramp));
+        // With the wheels tucked up the normal open ramp would pass through the ground.
+        // Use the editor's foot test against the landing plane, excluding our own deck.
+        if ship.model == Model::Atlas && gear.legs > 0. && down > 0. {
+            let foot = |angle| place.transform_point(body.ramp.foot(angle));
+            let p = foot(gear.down);
+            let top = place.translation.y + gear.landing(ship.model).0 + 0.5;
+            if let Some((ground, _)) = world::arena().and_then(|a|
+                a.floor_below_except(p.x, p.z, top, world::Body::Player, &[ship.object])) {
+                if p.y < ground { down = down.min(turn(foot, |_| ground, gear.down)); }
+            }
+        }
+        if gear.ramp == 0. && gear.drawn_down != down { gear.refit = true; }
+        gear.drawn_down = down;
         if !changed && !gear.refit { continue; }
-        let down = gear.down * (1. - eased(gear.ramp));
         if old.0 != gear.ramp || gear.refit {
             for (&e, (mesh, at)) in ship.ramp.iter().zip(body.ramp.drawn(down)) {
                 commands.entity(e).insert((Mesh3d(meshes.add(mesh)), at));
@@ -653,26 +678,43 @@ mod tests {
         assert_eq!(door_solid(1.).len(), 8);
     }
 
+    /// The Atlas pilot and panel can cycle the ramp with the wheels tucked away.
+    #[test]
+    fn atlas_gear_and_ramp_are_independent() {
+        let mut g = Gear { closed: true, ..default() };
+        for _ in 0..200 { g.step(Model::Atlas, 0.02); }
+        assert_eq!((g.legs, g.ramp, g.door), (1., 0., 0.));
+        g.panel_closed = true;
+        for _ in 0..150 { g.step(Model::Atlas, 0.02); }
+        assert_eq!((g.legs, g.ramp, g.door), (1., 1., 1.));
+        g.panel_closed = false;
+        for _ in 0..150 { g.step(Model::Atlas, 0.02); }
+        assert_eq!((g.legs, g.ramp, g.door), (1., 0., 0.));
+    }
+
     /// A held selection reaches each stop once and a reversal retraces the same poses.
     #[test]
     fn reversible_travel() {
         for model in Model::ALL {
             for fps in [15, 30, 60] {
                 let dt = 1. / fps as f32;
-                let mut g = Gear { closed: true, ..default() };
+                let mut g = Gear { closed: true, panel_closed: model == Model::Atlas, ..default() };
                 for _ in 0..fps { g.step(model, dt); }
                 assert!((g.legs - 1. / 3.).abs() < 1e-5);
                 let midway = (g.ramp, g.legs);
                 g.closed = false;
+                g.panel_closed = false;
                 g.step(model, dt);
                 assert!(g.ramp < midway.0 && g.legs < midway.1);
                 g.closed = true;
+                g.panel_closed = model == Model::Atlas;
                 g.step(model, dt);
                 assert!((g.ramp - midway.0).abs() < 1e-5 && (g.legs - midway.1).abs() < 1e-5);
                 for _ in 0..fps * 3 { g.step(model, dt); }
                 assert_eq!((g.ramp, g.legs), (1., 1.));
                 assert!(!g.step(model, dt));
                 g.closed = false;
+                g.panel_closed = false;
                 for _ in 0..fps * 4 { g.step(model, dt); }
                 assert_eq!((g.ramp, g.legs), (0., 0.));
             }
