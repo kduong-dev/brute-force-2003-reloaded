@@ -6354,15 +6354,14 @@ Load the saved map with `BF_TEST_MAP_FILE` and the matching walk above. With `BF
 
 In either flight layout the Atlas or Phoenix pilot presses G once to close the ramp and retract
 the nose wheels and both skids together. Press again to lower them. The HUD shows the next
-action. A press during travel reverses the motion. Each ship starts deployed and reopens when
-its pilot leaves. This setting is local to the flight. Shrike bridges, helicopters and scripted
-ships do not have this control.
+action. A press during travel reverses the motion. Both start deployed. Landing and releasing the seat keep the
+pilot's last setting, including a retracted undercarriage. Press G to change it.
+Shrike bridges, helicopters and scripted ships do not have this control.
 
 `play_ship_gear.rs` separates the legs from the exterior using the welded pieces and bounds
-from `phoenix/hull.rs`. The Phoenix keeps the upper ends of both struts fixed in the wells
-to stop them protruding above the roof. Only the pads translate at full size. The hinge and travel of the legs are estimates. The Atlas uses the
-original ramp hinge and 1.47 s from e10. The Phoenix rotates the existing ramp and its struts
-over 2.5 s. Both undercarriages take 3 s per #1043. The [Atlas hold panel](../maps/troop-ship.md#ramp-panel-1043)
+from `phoenix/hull.rs`. The Atlas uses the original ramp hinge and 1.47 s from e10.
+The Phoenix uses the single 2.5 s leaf, wheel doors and folding sequence from
+[the ramp-and-gear design](../maps/phoenix.md). Both undercarriages take 3 s per #1043. The [Atlas hold panel](../maps/troop-ship.md#ramp-panel-1043)
 can operate the ramp and inner door on foot without stowing the legs. Collision is refitted under the ship's existing arena
 number at the ends of travel. During motion the previous fit remains. Atlas checks the player and squad at the ramp.
 The Phoenix pilot control has no obstacle check.
@@ -6375,13 +6374,19 @@ hears the ramp at cabin volume. The estimated hinge positions and cabin gain are
 choices. Check with the Atlas panel sequence and `BF_SOUND_LOG=1` for the mechanism, direction,
 wave and gain.
 
-Checked in private flat-map flights at 15 fps using the pilot seats above, with
-`BF_TEST_KEYS="3,w,3;4,v,13;7,g,0.6;11,g;15,g;16,g"` and `BF_TEST_MOUSE="4.4,22,-15,1"`.
-A held G stowed each set once. The view from below showed the wheels and skids drawing up
-and the ramp closing. Both returned to their original positions, including after reversal.
-With Classic, `BF_TEST_KEYS="3,space,3;7,g;11,shift,4"` and `BF_TEST_VB="6,15"`, leaving
-the seat after landing reopened the Atlas ramp to 22.3 degrees and the Phoenix to 26.9 degrees.
-`BF_VEHICLE_LOG=1` reports each target and the final ramp and leg positions.
+**Gear-up landings.** On first retraction the ship finds its lowest forward and aft
+collision points with the legs stowed and the ramp closed. Balance assumes the centre
+of mass at the model origin, limits pitch to eight degrees and eases onto that angle
+over the final four metres. These are Reloaded handling choices. The same ground sample
+as in normal flight supplies the reference plane, so sharply uneven ground is approximate.
+Extending the legs while grounded raises the ship back onto them. The editor's normal
+leg fitting waits for deployment. Checked on flat at 15 fps with the pilot seats above and
+`BF_TEST_KEYS="3,w,4;5,v,13.9;8,g,0.4;12,s,6"`, `BF_TEST_MOUSE="5.4,26,-6,1"` and
+`BF_TEST_VB="6,19"`. With Classic use `BF_TEST_KEYS="3,space,3;7,g;10,shift,6"`.
+In both layouts the gear stayed up through pilot exit. With `BF_VEHICLE_LOG=1` both
+contacts showed zero clearance at +2.92 degrees for Atlas and -5.34 for Phoenix.
+With `BF_TEST_KEYS="3,w,3;5,v,10;7,g,0.4;10,s,5;15,g,0.35"` the second G raised
+each ship back to its original height and level attitude.
 
 ### Large aircraft sound
 

@@ -80,6 +80,8 @@ impl Ship {
     /// Offer a single press on this ship only. The caller owns the normal E/X prompt priority.
     pub(crate) fn ramp_panel(&mut self, feet: Vec3, press: bool) -> Option<(Vec3, bool)> {
         let gear = &mut self.gear;
+        // G locks the ramp against the belly until the pilot lowers the gear.
+        if gear.closed { return None; }
         let point = reach(feet, gear.panel_closed)?;
         if press {
             gear.panel_closed = !gear.panel_closed;
@@ -172,6 +174,89 @@ pub(in crate) fn hull<R: Copy + PartialEq>(looks: &mut ship_kit::Looks<R>, hull:
     }
 }
 
+/// Static support of the folded hull relative to a normal wheels-down landing.
+/// Positive drop lowers the root. Pitch is about the aircraft's local x axis.
+#[derive(Clone, Copy, Default)]
+struct Rest {
+    drop: f32,
+    pitch: f32,
+}
+
+/// Find the attitude at which the forward and aft halves of the actual collision
+/// hull both bear weight. Use the origin as the balance point and limit rocking to
+/// eight degrees (Reloaded estimates). Exclude the legs in their extended positions.
+fn hull_rest(body: &Body, model: Model) -> Rest {
+    let mut points = Vec::new();
+    for (tri, _) in &body.solid {
+        let lo = tri[0].min(tri[1]).min(tri[2]);
+        let hi = tri[0].max(tri[1]).max(tri[2]);
+        if let Some(i) = leg(model, lo, hi) {
+            let stowed = pose(model, i, 1.);
+            points.extend(tri.map(|v| stowed.transform_point(v)));
+        } else {
+            points.extend(*tri);
+        }
+    }
+    points.extend(body.ramp.solid(0.).into_iter().flat_map(|(tri, _)| tri));
+    let rest = balance(&points, body.sole);
+    if std::env::var_os("BF_VEHICLE_LOG").is_some() {
+        let rotation = Quat::from_rotation_x(rest.pitch);
+        for forward in [true, false] {
+            let contact = points.iter().filter(|p| (p.z < 0.) == forward).map(|p| rotation * *p)
+                .min_by(|a,b| a.y.total_cmp(&b.y));
+            if let Some(p) = contact {
+                println!("ship support: {model:?} contact {p:.2}, clearance {:.4}", p.y - rest.drop - body.sole);
+            }
+        }
+    }
+    rest
+}
+
+/// At a given pitch the lower of the two supports sets the ground clearance.
+fn balance(points: &[Vec3], sole: f32) -> Rest {
+    let support = |pitch: f32| {
+        let (sin, cos) = pitch.sin_cos();
+        let mut ends = [f32::INFINITY; 2];
+        for p in points {
+            let i = (p.z >= 0.) as usize;
+            ends[i] = ends[i].min(p.y * cos - p.z * sin);
+        }
+        ends
+    };
+    let limit = 8_f32.to_radians();
+    let (mut lo, mut hi) = (-limit, limit);
+    for _ in 0..16 {
+        let mid = (lo + hi) * 0.5;
+        let [nose, aft] = support(mid);
+        if nose > aft { hi = mid; } else { lo = mid; }
+    }
+    let pitch = (lo + hi) * 0.5;
+    let [nose, aft] = support(pitch);
+    if !nose.is_finite() || !aft.is_finite() { return Rest::default(); }
+    Rest { drop: (nose.min(aft) - sole).max(0.), pitch }
+}
+
+impl Ship {
+    /// Current support transfer as the wheels retract. Hold the normal stance until
+    /// the tires start moving, and return to it as the pilot extends the gear.
+    pub(crate) fn landing(&self) -> (f32, f32) {
+        self.gear.landing(self.model)
+    }
+}
+
+impl Gear {
+    /// Interpolate from the deployed tires to the folded hull over each rig's leg travel.
+    fn landing(&self, model: Model) -> (f32, f32) {
+        let gear = self;
+        let rest = gear.rest.unwrap_or_default();
+        let t = match model {
+            Model::Atlas => eased(gear.legs),
+            Model::Phoenix => phase(gear.legs, 0.35, 2.75),
+        };
+        (rest.drop * t, rest.pitch * t)
+    }
+}
+
 /// Travel from deployed (zero) to stowed (one). A second press reverses either motion in place.
 #[derive(Default)]
 pub(super) struct Gear {
@@ -187,6 +272,7 @@ pub(super) struct Gear {
     motion: [i8; 2],
     ramp: f32,
     legs: f32,
+    rest: Option<Rest>,
     refit: bool,
 }
 
@@ -378,8 +464,7 @@ pub(super) fn animate(mut commands: Commands, pilot: Res<ship_flight::Pilot>, ke
         let ship = &mut *ship;
         let gear = &mut ship.gear;
         let piloted = pilot.aircraft() == Some(root);
-        if !piloted { gear.closed = false; }
-        else if toggle {
+        if piloted && toggle {
             gear.closed = !gear.closed;
             gear.panel_closed = false;
             if std::env::var_os("BF_VEHICLE_LOG").is_some() {
@@ -388,8 +473,16 @@ pub(super) fn animate(mut commands: Commands, pilot: Res<ship_flight::Pilot>, ke
         }
         let Some(stock) = kits.iter().find(|k| k.model == ship.model).and_then(Kit::ready) else { continue };
         let body = &stock.body;
-        let Ok(&at) = frames.get(root) else { continue };
-        let place = if ship.frame == root { at } else {
+        let Ok(&root_pose) = frames.get(root) else { continue };
+        if gear.closed && gear.rest.is_none() {
+            let rest = hull_rest(body, ship.model);
+            if std::env::var_os("BF_VEHICLE_LOG").is_some() {
+                println!("ship support: {:?} folded drop {:.3}, pitch {:.2}", ship.model, rest.drop, rest.pitch.to_degrees());
+            }
+            gear.rest = Some(rest);
+        }
+        let mut at = root_pose;
+        let mut place = if ship.frame == root { at } else {
             let Ok(&local) = frames.get(ship.frame) else { continue };
             at.mul_transform(local)
         };
@@ -422,7 +515,17 @@ pub(super) fn animate(mut commands: Commands, pilot: Res<ship_flight::Pilot>, ke
             }
         }
         let old = (gear.ramp, gear.legs, gear.door);
+        let previous = gear.landing(ship.model);
         let changed = gear.step(ship.model, dt);
+        // Follow changing support even if the pilot exits during the stroke.
+        if !airborne && old.1 != gear.legs {
+            let (drop, pitch) = gear.landing(ship.model);
+            at.translation.y += previous.0 - drop;
+            at.rotate_local_x(pitch - previous.1);
+            place = at.mul_transform(under(&root_pose, &place));
+            commands.entity(root).insert(at);
+            if let Some(arena) = world::arena() { arena.move_object(ship.object, at.compute_matrix()); }
+        }
         if changed || gear.motion != [0, 0] {
             let ears = player.position + Vec3::Y * (GROUND + player.height);
             // Place the source at the hinge (Atlas estimate from the hold floor).
@@ -492,6 +595,17 @@ fn fit_collision(object: u32, body: &Body, model: Model, place: Transform, root:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The forward and aft supports must touch one plane without sinking any other hull point.
+    #[test]
+    fn folded_ship_rests_on_both_ends() {
+        let hull = [Vec3::new(0.,3.,-10.),Vec3::new(0.,2.,10.),Vec3::Y * 5.];
+        let rest = balance(&hull, -1.);
+        assert!(rest.pitch < 0. && rest.drop > 3.);
+        for p in &hull[..2] {
+            assert!(((Quat::from_rotation_x(rest.pitch) * *p).y - rest.drop + 1.).abs() < 0.001);
+        }
+    }
 
     /// The panel moves the ramp alone, waits at the seam and reverses without a jump.
     #[test]

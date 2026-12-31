@@ -849,7 +849,7 @@ pub(super) fn settle(airborne: Query<(), With<ship_flight::Airborne>>, mut yard:
           mut frame: Local<u32>) {
     *frame = frame.wrapping_add(1);
     for (k, (root, mut ship, lit, at, held)) in (0..).zip(&mut ships) {
-        if airborne.contains(root) { continue; }
+        if airborne.contains(root) || ship.stowing() || ship.landing().0 > 0. { continue; }
         let ship = &mut *ship;
         let lies = match ship.lies {
             Lying::Root(_) => Lying::Root(*at),

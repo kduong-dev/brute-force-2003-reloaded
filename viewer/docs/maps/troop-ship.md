@@ -45,7 +45,10 @@ panels keep their original materials. The wheels and skids stay down. Each ship 
 own control.
 
 The entrance starts open. The same use button at the seam from inside the hold lets someone
-out if the door is shut. There is no exterior switch. An empty parked ship reopens.
+out if the door is shut. There is no exterior switch. An empty parked ship reopens after a panel closure.
+When the pilot stows the gear with G, the ramp stays shut even after leaving the seat.
+Lower the gear with G to use the panel again. Checked by comparing the panel sequence
+with a gear-up landing and pilot exit on the flat test map.
 The panel checks living player and squad positions before moving the ramp or shutting the
 door. The leaves have two-sided metal collision. Their 0.75 s travel, the reach,
 blink rate and clearance margins are Reloaded estimates. The safety check

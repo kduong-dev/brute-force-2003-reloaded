@@ -253,7 +253,7 @@ fn station(mut pilot: ResMut<Pilot>, mut player: ResMut<Player>, mut panel: ResM
            mut stations: Query<(Entity, &Station, &mut Transform)>, frames: Query<&GlobalTransform>,
            keys: Res<ButtonInput<KeyCode>>, tr: Option<Res<triggers::Triggers>>, blocks: driving::Blocks,
            mut exit: vehicles::GetOut, ctl: Res<vehicles::VehicleControl>, mut targets: Option<ResMut<usables::Usables>>,
-           mut ships: Query<&mut ships::Ship>, mut was_down: Local<bool>) {
+           mut ships: Query<&mut ships::Ship>, mut was_down: Local<bool>, airborne: Query<(), With<Airborne>>) {
     let dt = frame_dt(&time);
     let pressed = exit.key(paused()) || (!exit.cursor_up() && tr.as_ref().is_some_and(|t| t.pad_press(vehicles::VB_X)));
     let down = keys.pressed(KeyCode::KeyE) || tr.as_ref().is_some_and(|t| t.button(vehicles::VB_X)) || test_use(player.sim_time);
@@ -293,7 +293,7 @@ fn station(mut pilot: ResMut<Pilot>, mut player: ResMut<Player>, mut panel: ResM
             pilot.ride = Some(r);
             return;
         }
-        if let (Some(level), Ok((_, s, mut at))) = (r.level, stations.get_mut(r.root)) {
+        if let (Some(level), Ok((_, s, mut at))) = (r.level.filter(|_| airborne.contains(r.root)), stations.get_mut(r.root)) {
             at.rotation = level;
             arena.move_object(s.object, at.compute_matrix());
         }
@@ -481,7 +481,7 @@ fn vtol(at: &mut Transform, r: &mut Ride, craft: Craft, input: flight_aim::Push,
 
 /// Sweep the nose, tail, centre and wing tips through a step, including the arc of a turn.
 /// Half spans are conservative estimates from the exterior sizes in #974, #982 and #983.
-fn blocked(a: &world::Arena, s: &Station, from: Transform, to: Transform) -> bool {
+fn blocked(a: &world::Arena, s: &Station, from: Transform, to: Transform, drop: f32) -> bool {
     if from == to { return false; }
     let (width, length) = match s.craft {
         Craft::Atlas => (19.0, 26.0),
@@ -489,7 +489,7 @@ fn blocked(a: &world::Arena, s: &Station, from: Transform, to: Transform) -> boo
         Craft::Dropship => (16.0, 26.0),
         Craft::ShipX => (16.0, 17.0),
     };
-    let y = if s.craft.shrike() { 0.0 } else { 3.0 - s.bottom };
+    let y = if s.craft.shrike() { 0.0 } else { 3.0 - s.bottom + drop };
     [(0.0, 0.0), (width, 0.0), (-width, 0.0), (0.0, length), (0.0, -length)].into_iter().any(|(x, z)| {
         let p = Vec3::new(x, y, z);
         let start = from.transform_point(p);
@@ -502,25 +502,31 @@ fn blocked(a: &world::Arena, s: &Station, from: Transform, to: Transform) -> boo
 /// keep a hover gap, including over maps with no ground beneath their starting positions.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn fly(aim_input: flight_aim::Input, mut commands: Commands, mut pilot: ResMut<Pilot>, mut player: ResMut<Player>, time: Res<Time>,
-       mut ships: Query<(Entity, &Station, &mut Transform, Has<Airborne>), Without<MainCamera>>,
+       mut ships: Query<(Entity, &Station, &mut Transform, Has<Airborne>, Option<&ships::Ship>), Without<MainCamera>>,
        mut cameras: Query<&mut Transform, With<MainCamera>>, frames: Query<&GlobalTransform>, mut engines: Query<&mut Flight>,
        keys: Res<ButtonInput<KeyCode>>, mut pad: ResMut<turret_gun::Pad>, pads: Query<&Gamepad>, blocks: driving::Blocks,
        mut hook: Local<Option<Vec<(f32, chopper::Controls)>>>) {
     let Some(r) = pilot.ride.as_mut() else { return };
-    let Ok((root, s, mut at, airborne)) = ships.get_mut(r.root) else { return };
+    let Ok((root, s, mut at, airborne, hull)) = ships.get_mut(r.root) else { return };
     let Some(arena) = world::arena() else { return };
     let dt = frame_dt(&time);
     let held = blocks.held();
     let now = player.sim_time;
     let before = *at;
     let p = at.translation;
-    let ground = arena.floor_below_except(p.x, p.z, p.y + 0.5, world::Body::Player, &[s.object]).map(|a| a.0);
-    let floor = ground.map_or(r.home_y - 30.0, |y| y + s.bottom + if s.craft.shrike() { 3.0 } else { 0.0 });
+    let (drop, pitch) = hull.map_or((0., 0.), ships::Ship::landing);
+    let ground = arena.floor_below_except(p.x, p.z, p.y + drop + 0.5, world::Body::Player, &[s.object]).map(|a| a.0);
+    let floor = ground.map_or(r.home_y - 30.0, |y| y + s.bottom - drop + if s.craft.shrike() { 3.0 } else { 0.0 });
     if r.flying && dt > 0.0 && held == driving::Held::None {
         r.space = chopper::space_climbs(r.space, &keys, true);
         let schedule = hook.get_or_insert_with(|| chopper::parse_fly(&std::env::var("BF_TEST_PILOT").unwrap_or_default()));
         let hook = chopper::fly_hook(schedule, now);
         let mut next = before;
+        // Remove the landing lean before integrating flight. The flight spring and
+        // Classic yaw must never accumulate the hull's ground angle.
+        if drop > 0. {
+            next.rotation = r.level.unwrap_or_else(|| Quat::from_rotation_y(heading(&before)));
+        }
         let level = r.level;
         if aim_input.settings.classic_flight {
             let c = chopper::controls(&mut pad, now, &keys, &pads, hook, held, r.space);
@@ -535,7 +541,12 @@ pub(super) fn fly(aim_input: flight_aim::Input, mut commands: Commands, mut pilo
             let input = aim_input.read(&mut pad, &keys, &pads, now, dt, held, hook, true);
             vtol(&mut next, r, s.craft, input, dt, floor);
         }
-        if blocked(&arena, s, before, next) {
+        if drop > 0. {
+            // Settle onto both supports over the last four metres (Reloaded tuning).
+            let t = (1. - (next.translation.y - floor) / 4.).clamp(0., 1.);
+            next.rotate_local_x(pitch * t * t * (3. - 2. * t));
+        }
+        if blocked(&arena, s, before, next, drop) {
             r.level = level;
             r.velocity = Vec3::ZERO;
         } else if next != before {
