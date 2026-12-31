@@ -141,16 +141,13 @@ fn briefing(texts: &bf_viewer::json::Value, name: &str) -> Option<[String; 3]> {
     ])
 }
 
-/// A local preview can point to #1028's private draft gallery beside the executable.
+/// `BF_PLATOON_COVERS=<folder>`: a local preview's own gallery of #1028's cover drafts, an absolute path.
 /// Only read fixed filenames based on the menu catalogue. No pictures are bundled.
 pub(super) fn cards(images: &mut Assets<Image>) -> Vec<Card> {
-    let Some(path) = std::env::current_exe()
-        .ok()
-        .and_then(|exe| std::fs::read_to_string(exe.with_file_name("platoon-covers.path")).ok())
-    else {
+    let Some(path) = std::env::var_os("BF_PLATOON_COVERS") else {
         return Vec::new();
     };
-    let dir = std::path::Path::new(path.trim());
+    let dir = std::path::Path::new(&path);
     if !dir.is_absolute() {
         return Vec::new();
     }
@@ -188,6 +185,9 @@ fn decode_cover(bytes: &[u8]) -> Option<Image> {
     )
     .ok()
 }
+
+/// The last page's title for each of `SESSIONS`: what would come next, had the match been built (Reloaded's own words).
+const PENDING_TITLES: [&str; 3] = ["PLATOON PREVIEW", "HOST PREVIEW", "JOIN PREVIEW"];
 
 /// Session paths in the same order as the existing versus panels.
 const SESSIONS: [&str; 3] = ["Local Play", "Host Session", "Join Session"];
@@ -741,7 +741,7 @@ pub(super) fn build(
         }
         Map => (multiplayer::M_SELECT_SQUAD, "JOIN SESSION", 0),
         Squad => (multiplayer::M_SELECT_SQUAD, "SELECT SQUAD", s.row),
-        Pending => (multiplayer::M_SELECT_SQUAD, "JOIN PLATOON", 0),
+        Pending => (multiplayer::M_SELECT_SQUAD, PENDING_TITLES[s.session], 0),
     };
     let Some(base) = cm.menus.menus.get(&id) else {
         return;

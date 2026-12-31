@@ -6,6 +6,10 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ## [Unreleased]
 
+### Added
+
+- Multiplayer has a third entry, Platoon, to look through the setup of the coming large battles: the map, the rules and your squad. It is a preview: no match starts yet.
+
 ## [0.2.1] - 2026-12-25
 
 Better bots: they hunt, fight back and find their way round the arenas, and characters stand, run and
