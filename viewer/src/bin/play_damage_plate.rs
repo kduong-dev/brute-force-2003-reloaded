@@ -157,8 +157,9 @@ impl Triggers {
     }
 }
 
-/// #999 uses the campaign sphere contact and damage rules for placed axes. The editor
-/// has no scripted team filters, so all living characters are eligible. The two spheres
+/// #999 uses the campaign sphere contact and damage rules for placed axes. A campaign
+/// sphere's own trigger record can count the squad alone; a placed one hits every living character, enemies
+/// too: Reloaded's own choice (#999 asks for it). The two spheres
 /// move with the ring, never with its spinning joint.
 fn blade_hits(hits: &mut Vec<PlateHit>, actors: &[Actor], root: &Transform, blade: &placed_doors::Blade, id: u32, dt: f32) {
     for (i, &(offset, radius, damage)) in blade.rig.zones.iter().enumerate() {

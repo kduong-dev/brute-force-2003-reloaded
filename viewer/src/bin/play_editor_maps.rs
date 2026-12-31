@@ -1051,7 +1051,7 @@ const SWITCH_KEYS: [&str; 2] = ["switch_front", "switch_back"];
 /// its half, if it opens by one alone, and `"stays_open": true`, if it's set to stay open once it has
 /// opened. A switch has a member only where it isn't beside the door: `[x, y, z, yaw]` where the selection
 /// put it, in the door's own frame (m, its height over the door's floor, and rad), or `"none"` if it was
-/// deleted.
+/// deleted. `"blades": false` is a blade door switched off (#999); none, and a file from before it, is on.
 fn door_json(m: &mut Vec<(&str, Value)>, door: &DoorSet) {
     if door.blade_off { m.push(("blades", Value::Bool(false))); }
     match door.how {
