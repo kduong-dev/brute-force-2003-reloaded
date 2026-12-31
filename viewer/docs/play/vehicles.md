@@ -6424,7 +6424,7 @@ in cruise, full lift on braking and about 2 percent in the dive. The captures sh
 the lift flames fading as the rear jets brightened in cruise.
 
 The Atlas follows #983's six lift jets and single tail exhaust. The Shrike Dropship uses one rear
-exhaust and Ship-X has two. Their locations are estimates from the pod views in #974 and rear
+exhaust and Ship-X has two. The Shrike locations are estimates from the pod views in #974 and rear
 captures. The Phoenix keeps its original nozzle layout. To compare the surge and idle, use the
 seat or boarding hooks above with `BF_SOUND_LOG=1`, delay the climb until 7 s and capture at
 3, 6 and 9 s. The startup test checks that the fans settle above zero and shut off on exit.

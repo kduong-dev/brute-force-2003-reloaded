@@ -21,7 +21,10 @@ four ships stay as the game has them, and a map without the Atlas is as it was: 
 nothing of it is drawn, lit or solid. Hold E (pad X) at the centre pilot seat to fly. See [large aircraft](../play/vehicles.md#large-aircraft)
 for controls and checks. The pilot starts six lift jets and a single large blue tail exhaust (#983).
 The lift pairs beside the nose wheel, below the rear belly and under the wing roots keep blowing at
-idle. Their positions and the tail port are estimates from the hull. The rear camera check uses
+idle. The shared #982 lift-jets design (lift.py, Atlas row) places the six collars, steel
+vanes and recessed throats. Their pairs sit at z -17, 9 and 14.5 m. The tail plume starts
+inside the duct at z 22.6 with the glow at its mouth. Check from below in free look after
+climbing with W. The rear camera check uses
 `BF_TROOP_SHIP=60,0` and the [engine check](../play/vehicles.md#large-aircraft-sound).
 
 The pilot can press G to raise the ramp, swing the nose wheels aft and draw up the skids.

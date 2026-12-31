@@ -41,18 +41,24 @@ const fn halo(at: Vec3, diameter: f32) -> Spot {
     Spot { at, size: Vec2::splat(diameter), white: 0.25, strong: 0.85 }
 }
 
-/// Atlas tail port, estimated from the side and rear views with the ship in its own frame.
-const TAIL: Vec3 = Vec3::new(0.0, 10.95, 26.7);
+/// Atlas flame origin inside the tail duct, from the shared lift-jets design (lift.py).
+const TAIL: Vec3 = Vec3::new(0.0, 11.45, 22.6);
 
-/// #983 puts a pair beside the nose wheel, another under the rear belly and a third at the
-/// wing roots. Mouth positions are estimates. The tail is one large blue jet.
+/// The Atlas row in #982's lift.py places the paired nozzles and defines their collar heights.
+pub(super) const ATLAS_PORT: Vec3 = Vec3::new(0., 11.45, 26.8);
+
+/// #983's three lift pairs and single large exhaust. The halo sits at the lip of the duct.
 pub(super) const ATLAS: Jets = Jets {
-    lift: &[lift(1.25, 2.04, -16.0, 0.54), lift(2.8, 2.35, 7.2, 0.62), lift(6.6, 6.25, 1.6, 0.72)],
+    lift: &[
+        Nozzle { at: Vec3::new(3.40, 2.74, -17.), radius: 0.55, top: 3.45 },
+        Nozzle { at: Vec3::new(2.30, 3.19, 9.), radius: 0.55, top: 3.80 },
+        Nozzle { at: Vec3::new(7., 10.38, 14.50), radius: 0.75, top: 10.95 },
+    ],
     main: &[TAIL],
     cruise: Factors { wide: 1.18, long: 1.38, fast: 1.25, strong: 1.1 },
     full: Factors { wide: 1.28, long: 2.0, fast: 2.3, strong: 1.4 },
-    spots: &[halo(TAIL, 5.0)],
-    lamps: &[(Vec3::new(0.0, 10.95, 27.5), 7.0)],
+    spots: &[halo(ATLAS_PORT, 5.0)],
+    lamps: &[(Vec3::new(0.0, 11.45, 27.5), 7.0)],
 };
 
 /// The Dropship's single pod and Ship-X's twin pods in #974. Port and vent positions are guesses

@@ -87,6 +87,28 @@ impl Gangway for RampHinge {
     }
 }
 
+/// The six physical lift nozzles from the shared Atlas/Phoenix lift-jets design.
+/// Use the Atlas collar material, with dark throats and steel lips like the Phoenix.
+fn lift_ports(looks: &mut Looks<Room>) {
+    use bf_viewer::ship_rooms::{jets::Of, walls::{Look, Walls}};
+    let mut ports = Walls::default();
+    for nozzle in ship_jets::ATLAS.nozzles() {
+        for (kind, points, normal) in nozzle.shape() {
+            let finish = match kind { Of::Collar => 0u8, Of::Steel => 1, Of::Dark => 2 };
+            ports.face(&points, normal, Look::new(finish).hollow());
+        }
+    }
+    for ((finish, both), triangles) in faces(&ports.faces) {
+        let picture = match finish {
+            0 => Picture::Game(0xEA6C_B22F, None),
+            1 => Picture::Plain(LinearRgba::rgb(0.25, 0.27, 0.30)),
+            _ => Picture::Plain(DARK),
+        };
+        let look = looks.finish(picture, None, both);
+        looks.parts.push(Part { mesh: mesh(&triangles), look });
+    }
+}
+
 /// The ship built from the player's files in `dir` (`Model::build`).
 pub(super) fn build(base: Game, dir: &Path) -> Result<Built, String> {
     let (began, name) = (Instant::now(), Model::Atlas.name());
@@ -100,6 +122,7 @@ pub(super) fn build(base: Game, dir: &Path) -> Result<Built, String> {
     // what is drawn
     let mut looks = Looks::new(game, &[Room::Hold, Room::Main, Room::Upper]);
     ships::gear::hull(&mut looks, &ship.hull, Model::Atlas);
+    lift_ports(&mut looks);
     let ramp = files.ramp_sheets();
     looks.ramp = looks.of_sheets(&ramp, None, |_| ());
     looks.sheets(&ship.hold, Some(Room::Hold), |_| ());

@@ -45,8 +45,8 @@ const LAMP_FACES: [u32; 2] = [0xF30B_D4A8, 0xED25_FE6A];
 const LAMP_LIGHT: LinearRgba = LinearRgba::rgb(1.0, 0.93, 0.8);
 
 /// The number of the ships' designs, to be raised with a change to how one looks from outside: the editor keeps its pictures of them on the disk by it
-/// (play_thumbs.rs `disk_file`). 2 since the Phoenix has its guns, its arms and its rocket pods (#982).
-pub(super) const DESIGN: u32 = 2;
+/// (play_thumbs.rs `disk_file`). 3 for the Atlas lift nozzles (#983).
+pub(super) const DESIGN: u32 = 3;
 /// What a map file has a ship from (`Model::word` is its name there): Reloaded, whose own the ships are. The capital ship has the same (#1022).
 pub(super) const SOURCE: &str = "reloaded";
 
