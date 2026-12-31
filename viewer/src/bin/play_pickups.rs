@@ -363,6 +363,11 @@ impl Body {
         (!self.moving).then(|| tr.translation.y - self.contact(tr.rotation))
     }
 
+    /// What it lies on has gone (a leaf of a placed door, #725, play_placed_doors.rs `let_fall`): it falls, from rest.
+    pub(super) fn let_fall(&mut self) {
+        (self.moving, self.rest, self.quiet) = (true, None, 0.0);
+    }
+
     /// How high its origin sits above the ground turned `rotation`: its lowest corner's depth.
     fn contact(&self, rotation: Quat) -> f32 {
         match &self.corners {

@@ -2234,7 +2234,7 @@ mod tests {
 
     /// A face of corners `a`, `b`, `c` facing their winding's way.
     fn face(a: Vec3, b: Vec3, c: Vec3) -> Face {
-        Face { v: [a, b, c], n: (b - a).cross(c - a).normalize(), two_sided: false, blocker: false, material: 5 }
+        Face { v: [a, b, c], n: (b - a).cross(c - a).normalize(), two_sided: false, blocker: false, material: 5, door: None }
     }
 
     /// Flat ground at height 0, 1 km across.
@@ -2501,7 +2501,7 @@ mod tests {
         let c = |i: usize| Vec3::new(if i & 1 == 0 { lo.x } else { hi.x }, if i & 2 == 0 { lo.y } else { hi.y }, if i & 4 == 0 { lo.z } else { hi.z });
         // (each side as two triangles, wound so the normal points out)
         let quads = [[0, 4, 6, 2], [1, 3, 7, 5], [0, 1, 5, 4], [2, 6, 7, 3], [0, 2, 3, 1], [4, 5, 7, 6]];
-        let tri = |a: Vec3, b: Vec3, d: Vec3| Face { v: [a, b, d], n: (b - a).cross(d - a).normalize(), two_sided: false, blocker: false, material: 5 };
+        let tri = |a: Vec3, b: Vec3, d: Vec3| Face { v: [a, b, d], n: (b - a).cross(d - a).normalize(), two_sided: false, blocker: false, material: 5, door: None };
         quads.iter().flat_map(|q| [tri(c(q[0]), c(q[1]), c(q[2])), tri(c(q[0]), c(q[2]), c(q[3]))]).collect()
     }
 

@@ -368,8 +368,9 @@ impl Ev {
 
 /// A character the detectors see this frame (`actors`): its name (its trigger name, else a
 /// stand-in, see `actors`), type, whether its type is a squad type (h_e78efbb2) and it has a
-/// human player, its team (the game's alignment numbers), feet, height and radius.
-struct Actor {
+/// human player, its team (the game's alignment numbers), feet, height and radius. A door the map
+/// editor placed asks for one by itself (`actor`, #725: play_placed_doors.rs).
+pub(super) struct Actor {
     name: u32,
     kind: u32,
     squad_type: bool,
@@ -556,11 +557,11 @@ const MAX_DEPTH: u32 = 64;
 /// 4.76837e-07 at 0x3a54f4: under it the copy is made at once).
 const MIN_DELAY: f32 = 4.768_37e-7;
 /// A detector's entry time (s): an occupant counts as in after 0.1 s in its volume
-/// (FUN_001f8db0 reads it at 0x3a4ff0).
-const ENTER_TIME: f32 = 0.1;
+/// (FUN_001f8db0 reads it at 0x3a4ff0). A placed automatic door's plate has it too (#725).
+pub(super) const ENTER_TIME: f32 = 0.1;
 /// A detector's exit time (s): an occupant leaves after 0.2 s out of its volume, summed
-/// (FUN_001f8db0 reads it at 0x3a4f90).
-const EXIT_TIME: f32 = 0.2;
+/// (FUN_001f8db0 reads it at 0x3a4f90). A placed door's plate has it too (#725).
+pub(super) const EXIT_TIME: f32 = 0.2;
 /// The first of the names the runtime makes up for a re-armable spawn-trigger's copies (the
 /// game names them none: FUN_00209620 passes no name then), counted up from here.
 const MADE_UP_COPY: u32 = 0x7E00_0000;
@@ -1007,11 +1008,19 @@ fn body_of(u: &Player, game: &Game) -> (f32, f32) {
 /// and the damage update FUN_001f8510 tests the dead itself, which suggests the game's list may keep a
 /// body that died in the volume (#488).
 fn actors(player: &Player, squad: &Squad, game: &Game) -> Vec<Actor> {
-    std::iter::once((player, true)).chain(squad.0.iter().map(|m| (m, false))).filter(|(u, _)| !u.dead && !u.stand_in && !u.absent).map(|(u, human)| {
-        let (radius, height) = body_of(u, game);
-        Actor { name: actor_name(u), kind: u.kind, squad_type: game.character_type(u.kind).is_some_and(|t| t.player_type), human, team: i64::from(u.team),
-                feet: u.position + Vec3::Y * GROUND, height, radius }
-    }).collect()
+    std::iter::once((player, true)).chain(squad.0.iter().map(|m| (m, false))).filter(|(u, _)| in_the_world(u)).map(|(u, human)| actor(u, human, game)).collect()
+}
+
+/// Whether the detectors can see character `u` (`actors`).
+pub(super) fn in_the_world(u: &Player) -> bool {
+    !u.dead && !u.stand_in && !u.absent
+}
+
+/// Character `u` as a detector sees it (`actors`), `human` if a player controls it.
+pub(super) fn actor(u: &Player, human: bool, game: &Game) -> Actor {
+    let (radius, height) = body_of(u, game);
+    Actor { name: actor_name(u), kind: u.kind, squad_type: game.character_type(u.kind).is_some_and(|t| t.player_type), human, team: i64::from(u.team),
+            feet: u.position + Vec3::Y * GROUND, height, radius }
 }
 
 /// The name a character goes by in the detectors' occupant lists (see `actors`): its trigger
@@ -1046,8 +1055,8 @@ fn passes(f: &Filter, a: &Actor) -> bool {
 /// demo's: the game tests its Ipion body against the detector's phantom) meets a detector's
 /// volume at `at`: a plate's box of half-extents `size` in its frame (sampled along the body,
 /// each point within the box grown by the radius), a proximity detector's sphere (the body's
-/// axis within the radius plus the body's).
-fn inside(volume: Volume, at: &Mat4, inv: &Mat4, a: &Actor) -> bool {
+/// axis within the radius plus the body's). A placed door's plate and doorway ask it too (#725).
+pub(super) fn inside(volume: Volume, at: &Mat4, inv: &Mat4, a: &Actor) -> bool {
     let (lo, hi) = (a.feet + Vec3::Y * a.radius.min(a.height * 0.5), a.feet + Vec3::Y * (a.height - a.radius).max(a.height * 0.5));
     match volume {
         Volume::Plate(size) => (0..=4).any(|k| {

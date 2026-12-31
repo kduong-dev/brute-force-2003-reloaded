@@ -249,10 +249,10 @@ grenade), frames looked at:
   its pixels (95% within 8 levels, mean colour 34.4 38.8 38.5 against 34.5 39.0 38.6). On the
   flat floor from that offset: the same geometry and textures under the flat floor's warmer key
   light (and from 49 m away, its fog: 25 to 90 m, where sdm_e34's starts at 50).
-* Collision, on the flat floor, with Bulgar's Kingman silo (sdm_e34:4, h_ebace085, 15 m across,
+* Collision, on the flat floor, with Bulgar's Kingman silo (sdm_e34:h_ebace085, 15 m across,
   14 m tall):
   * Tex running at it from 32 m (`BF_TEST_FULL_SQUAD=1 BF_TEST_GOTO=4.5,10,4.5,-60
-    BF_TEST_SCENERY_PLACE="0.3,sdm_e34:4,4.5,-30,0" BF_MOVE_LOG=1`; the squad since #302) stops at its wall (z -22.5,
+    BF_TEST_SCENERY_PLACE="0.3,sdm_e34:h_ebace085,4.5,-30,0" BF_MOVE_LOG=1`; the squad since #302) stops at its wall (z -22.5,
     its face -22.4) and stays there, running into it; Flint stops beside him. (At the capture's
     0.4 m steps he ends about 0.1 m from the wall rather than his 0.4 m radius: the arena's
     push-out, on a level's walls the same.)
@@ -276,7 +276,7 @@ grenade), frames looked at:
     before 8.5 s) he's on it as on terrain too steep to stand on and slides down it to its foot,
     and sprints on along it to the goal at z -60, never in it: nothing logged
     ([maps.md](../maps/rocks-and-boulders.md), Rocks and boulders).
-* In the air (`BF_TEST_FREECAM="0.3,-30,4,10,0,5" BF_TEST_SCENERY="0.5,sdm_e34:13,45"
+* In the air (`BF_TEST_FREECAM="0.3,-30,4,10,0,5" BF_TEST_SCENERY="0.5,sdm_e34:h_f455bbb6,45"
   BF_TEST_AIR=0.6,12 BF_TEST_SCENERY_PLACE=2.5`): the see-through cactus hangs 12 m along the
   crosshair with the yellow ring at its foot, turned 45 degrees; the click leaves it "7.08 m up
   (hangs) turned 45 deg", the copy still at the crosshair as the camera flies on.

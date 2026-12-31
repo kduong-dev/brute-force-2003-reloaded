@@ -332,9 +332,10 @@ const NOTE_LINES: usize = 3;
 const BUTTONS_A_ROW: usize = 2;
 const BUTTON_H: f32 = 20.0;
 const GAP: f32 = 4.0;
-/// The most option buttons a tool has (the selection's fourteen: its twelve, #187, the gun list's
-/// "Give a weapon...", #629, and the piece's light, #705).
-const MAX_BUTTONS: usize = 14;
+/// The most option buttons a tool has (the selection's seventeen: its twelve, #187, the gun list's
+/// "Give a weapon...", #629, the piece's light, #705, how a door opens, #1001, which half of it, and
+/// whether it shuts again, #725).
+const MAX_BUTTONS: usize = 17;
 /// The scroll bar's width (px; the demo's: the game's listboxes have only arrows).
 const BAR_W: f32 = 6.0;
 /// The shortest the scroll bar's thumb gets (px; the demo's).
@@ -343,7 +344,7 @@ const THUMB_MIN: f32 = 12.0;
 /// `wheel_lines`). The demo's, for lists of thousands.
 const WHEEL_ROWS: usize = 3;
 /// A list of at most this many rows starts with every category open; a longer one (the scenery's
-/// 2,412) with only the pick's (the demo's).
+/// 2,447) with only the pick's (the demo's).
 const OPEN_UP_TO: usize = 300;
 /// How fast the search box's caret blinks (s on, s off; the demo's).
 const CARET_BLINK: f32 = 0.5;
@@ -785,15 +786,19 @@ enum Line {
     Row(usize),
 }
 
-/// A list's categories: their names in the order their first rows come ("" first if there is one),
-/// and each row's category (an index into them).
+/// A list's categories: their names ("" first if there is one, then the scenery's doors and gates,
+/// #1001, then the others in the order their first rows come) and each row's category (an index into
+/// them).
 fn categories(rows: &[ListRow]) -> (Vec<String>, Vec<usize>) {
     let mut names: Vec<String> = vec![];
     // (by the rows' own names, so `names` can grow meanwhile)
     let mut index: HashMap<&str, usize> = HashMap::new();
-    if rows.iter().any(|r| r.category.is_empty()) {
-        names.push(String::new());
-        index.insert("", 0);
+    // (those listed first, whichever rows come first: the doors' rows are among the levels')
+    for first in ["", super::testscenery::DOORS_CATEGORY] {
+        if rows.iter().any(|r| r.category == first) {
+            index.insert(first, names.len());
+            names.push(first.to_string());
+        }
     }
     let mut of = Vec::with_capacity(rows.len());
     for r in rows {
@@ -2624,6 +2629,8 @@ mod tests {
         assert_eq!(button_cells(&[false, true, false]), (vec![(0, 0, 1), (1, 0, 2), (2, 0, 1)], 3));
         assert_eq!(button_cells(&[]), (vec![], 0));
         assert!(wide("Its tracks (Shift+Enter)") && !wide("2 Flint") && !wide("Next (Right)"));
+        // (#725: a door's three, at their longest, each half a row)
+        assert!(!wide("Door: green (C)") && !wide("Leaf: right (Shift+C)") && !wide("Shuts again (Alt+C)") && !wide("Stays open (Alt+C)"));
         let l = layout(Vec2::new(1280.0, 720.0), Shown::Tool, &[true, false, false]);
         let b = l.browser.expect("a tool's browser");
         assert!((b.buttons[0].width() - (b.body.width() - 2.0 * PAD)).abs() < 1e-3, "a whole row");
@@ -2650,6 +2657,17 @@ mod tests {
         assert!(two[1].ends_with("..."), "{two:?}");
         assert_eq!(wrap("   indented", r, 280.0, 3), ["   indented"]);
         assert!(wrap("", r, 280.0, 3).is_empty());
+    }
+
+    /// The scenery's doors and gates (#1001) come first though their rows are among the levels', after
+    /// the rows of no category.
+    #[test]
+    fn the_doors_and_gates_come_first() {
+        let doors = super::super::testscenery::DOORS_CATEGORY;
+        let rows = [row("a", "e16"), row("gate", doors), row("b", "e16"), row("off", ""), row("door", doors)];
+        let (names, of) = categories(&rows);
+        assert_eq!(names, ["", doors, "e16"]);
+        assert_eq!(of, [2, 1, 2, 0, 1]);
     }
 
     /// The search keeps the rows every word typed is in, by name, category, detail or keys, in any case.

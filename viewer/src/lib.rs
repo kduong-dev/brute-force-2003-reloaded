@@ -13,6 +13,7 @@ pub mod sha1;
 pub mod scene;
 pub mod level_scene;
 pub mod shapes;
+pub mod door_rig;
 pub mod glare;
 pub mod arena;
 // What a ship with rooms of Reloaded's own inside is built with, and the two there are: the troop ship (#983) and the Phoenix (#982).

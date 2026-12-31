@@ -696,12 +696,24 @@ impl WeaponModel {
     /// the human turret's barrels on its gun on its turning top (#475), m09_b's AA gun's body and
     /// its gun on its turning mount, m08_b's dish's skin and struts on its ribs (#483).
     pub fn load(game: &Game, archetype: u32) -> Result<Self, String> {
+        Self::load_with(game, archetype, &|arch| meshes(game, arch))
+    }
+
+    /// `load` without the meshes (each part's `geosets` empty), so without the .ivd: the parts' places
+    /// through their joints, their collision surfaces and their joints, what the scenery scan
+    /// measures a door's floor from (bf/pieces.rs, #1001).
+    pub fn load_bare(game: &Game, archetype: u32) -> Result<Self, String> {
+        Self::load_with(game, archetype, &|_| Ok(vec![]))
+    }
+
+    /// `load`, the meshes of the model and of each part's archetype read with `meshes`.
+    fn load_with(game: &Game, archetype: u32, meshes: &dyn Fn(&Element) -> Result<Vec<Geoset>, String>) -> Result<Self, String> {
         let (arch, _) = game.archetype(archetype).ok_or_else(|| format!("weapon archetype h_{archetype:08x} not found"))?;
         let mut hardpoints = parse_hardpoints(arch);
         let mut parts = vec![];
         let part_list = part_list(arch);
         if part_list.is_empty() {
-            parts.push(WeaponPart { name: 0, physics: game.archetype_physics(archetype), geosets: meshes(game, arch)?, offset: Vec3::ZERO, rotation: Quat::IDENTITY, spin_axis: None,
+            parts.push(WeaponPart { name: 0, physics: game.archetype_physics(archetype), geosets: meshes(arch)?, offset: Vec3::ZERO, rotation: Quat::IDENTITY, spin_axis: None,
                                     slide_axis: None, joint: None, sphere: game.archetype_sphere(archetype) });
         } else {
             for (part, part_arch) in part_list {
@@ -717,7 +729,7 @@ impl WeaponModel {
                     }
                     _ => (None, None),
                 };
-                parts.push(WeaponPart { name: part, physics: game.archetype_physics(part_arch), geosets: meshes(game, pa)?, offset: Vec3::ZERO, rotation: Quat::IDENTITY,
+                parts.push(WeaponPart { name: part, physics: game.archetype_physics(part_arch), geosets: meshes(pa)?, offset: Vec3::ZERO, rotation: Quat::IDENTITY,
                                         spin_axis, slide_axis, joint, sphere: game.archetype_sphere(part_arch) });
             }
         }

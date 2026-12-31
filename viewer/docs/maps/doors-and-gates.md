@@ -72,6 +72,25 @@
       AA gun's body and gun keep blocking as they rest, the recoil running or not. The other
       objects played once move as doors do and stop blocking past 0.6 of their clip: m07_c's
       dome, e16's prop h_e1dc5844, m08_b's special-use panel (never played: #145).
+    * **The map editor's doors** (#1001, [testtools/scenery.md](../testtools/scenery.md), "Doors and
+      gates"): its scenery list offers these doors, sliding and turning, as still pieces, shut or
+      standing at the end of their clip (`bf/pieces.rs` `pose_doors`, `level_scene::open_pose`). Its
+      browser lists them first, but for e10's dropship, m07's dome and the wooden hut (`NOT_DOORS`),
+      together with the pieces that are doors but stand one way only, m09's blade doors (below) among
+      them (`STILL_DOORS`). Each goes in at the height it has over the floor in its level
+      (`Piece::lift`, measured from the level's collision).
+    * **The ones that work** (#725, [editor.md](../editor.md), "Doors that work"): a placed door can
+      also open when somebody walks up, or with a switch beside it, and shuts by itself, or stays open if
+      it's set to. It isn't a door
+      of the level's: no trigger plays it, and `spawn_level`'s doors and their checks above know nothing of it. It
+      follows the same rules by its own clock (play_placed_doors.rs `Works`): its leaves move along the same
+      clips (`door_rig.rs` `RigLeaf`, the level doors' `LeafMotion`), it lets through past 0.6 of the
+      clip, its plate opens it after 0.1 s and lets it shut 0.2 s after the last one has left, and the arena has
+      a flag for its leaves (`Arena::with_door`), and one more for them standing open. Measured beside
+      sdm_e34's door h_03639b03, one of ours put on it: both start to open at 4.73 s and are open at 5.93, the
+      level's starts to shut at 6.13 and ours at 6.20, a frame later. The levels' switches it has are the wall
+      panel h_ee4c83c9 ([gates-wall-panels-and-consoles.md](gates-wall-panels-and-consoles.md)) and m08_b's
+      special-use panel h_effacfe2.
     * **Looping props** (#486). An object with parts its clips move that an anim-trigger's OPERATE
       entry plays in a loop mode (AC_PLAY or AC_RESUME with AM_FORWARD_LOOP, 1, or
       AM_BACKWARD_LOOP, 4: the mode table FUN_000cdc40 gives both the wrap 0xef2532de; 228
@@ -178,7 +197,10 @@
     within 7 m), and
     the gate's metal_door_5 (h_e1b1f167, 8.5 s) within its 15 m (7 m full). These waves are streamed (resource-type
     1) from the language wave bank `ml-sounds/en/<level>-en.tgz` at the offsets in the level's
-    sound bank. (Before #223 the demo played the sound-trigger nearest the door itself.)
+    sound bank. (Before #223 the demo played the sound-trigger nearest the door itself.) m01's tree hatches
+    (h_fda9208e) and m05_y's hut door (h_0d8aa8f7) open without a sound of their own: no level has a sound effect start
+    with their clips. The routers that play two of them start a line of Bratton's too (h_1e3f5b34, m01_a;
+    h_1c5a37f2, m05_y), which isn't the door's (#725).
   * The gate's two leaves have a clip each in its set (h_10d3fde3 and h_0a48ec76, 4.96 s, one
     target each); each leaf takes its channel from whichever clip names its part (a transform or
     hinge part: the first whose channel is of its joint's kind).

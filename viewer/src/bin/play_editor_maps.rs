@@ -111,6 +111,7 @@ use super::editor_lights::Lamp;
 use super::editor_pools::{LiquidKey, Pool, Pourer};
 use super::editor_select::{Asks, LevelEdit, LevelEdits, Remake, Selection};
 use super::gun_choice::{gun_usable, Guns, Holder};
+use super::placed_doors::{half_word, read_half, DoorSet, Opens, SwitchAt};
 use super::settings::Env;
 use super::ship_kit::{Model, SOURCE};
 use super::testtools::{object_label, Catalogue, FreeCam, Hook, Kind, Panel, Script, Session, Tools, MESSAGE_TIME};
@@ -272,10 +273,22 @@ pub(super) struct FilePlacement {
 /// it was. As its level is now as the level lights the type (`Piece::light_usage`), so on a game level
 /// such a file's pieces of an indoor type take the level's indoor pair where the demo before #705 lit
 /// them all by the outdoor pair: the product owner kept the new look (#705's review).
+/// A piece of scenery that's a door or a gate standing open (#1001) has `"pose": "open"`; shut is the
+/// default and isn't written, so a file from before #1001 reads every door shut. A build from before
+/// it passes the member over (one whose list has no sliding doors can't place those, `Kept`).
+/// One that works (#725, play_placed_doors.rs `DoorSet`) has `"opens"` instead: `"automatic"`, or
+/// `"manual"` with its switch's colour, `"switch": "green"` or `"red"`, and, only where one has been
+/// moved or deleted, `"switch_front"` and `"switch_back"` (`door_json`); a door that opens by one
+/// half has `"leaf": "left"` or `"right"`; and one that stays open once it has opened `"stays_open": true`. A
+/// file from before #725 has none of them and reads as it did; a build from before it passes them over, and
+/// the door stays shut there. (One from before `stays_open` alone passes that over, and the door shuts again.)
+/// A door's or gate's origin stands over its floor (`Piece::lift`, `"lift"`, m), and its `at` is its
+/// origin as every piece's is: written only when it isn't 0, so a file from before #1001 and one of
+/// no door read as they did, and a build that passes it over still puts it at `at`, where it stood.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum FileThing {
     Object { what: ObjectKind, key: u32, team: Option<u8>, label: String, light: LightUse },
-    Scenery { zone: String, kind: u32, archetype: u32, light: LightUse },
+    Scenery { zone: String, kind: u32, archetype: u32, light: LightUse, door: DoorSet, lift: f32 },
     Npc { number: u32, kind: u32, team: u8, fight: bool, follow: bool, frozen: bool, placement: Option<u32>, gun: Option<u32> },
     Light(Lamp),
     /// a ship with rooms (#1016), an object to the tools: written as a kind of its own, `model`, by its name. A version before it
@@ -954,12 +967,16 @@ fn placement_json(p: &FilePlacement) -> Value {
             m.push(("label", Value::text(label.clone())));
             light_json(&mut m, *light);
         }
-        FileThing::Scenery { zone, kind, archetype, light } => {
+        FileThing::Scenery { zone, kind, archetype, light, door, lift } => {
             m.push(("kind", Value::text("scenery")));
             m.push(("level", Value::text(zone.clone())));
             m.push(("type", hash(*kind)));
             m.push(("archetype", hash(*archetype)));
             light_json(&mut m, *light);
+            door_json(&mut m, door);
+            if *lift != 0.0 {
+                m.push(("lift", Value::f32(*lift)));
+            }
         }
         FileThing::Npc { number, kind, team, fight, follow, frozen, placement, gun } => {
             m.push(("kind", Value::text("npc")));
@@ -1027,6 +1044,99 @@ fn light_at(v: &Value) -> Result<LightUse, String> {
     }
 }
 
+/// Member `lift` (a piece of scenery's, `placement_json`, #1001): how far (m) its `at`, its origin,
+/// stands over its lowest point (`Thing::lift`), 0 if it's missing (a file from before #1001, or a
+/// piece that has none); else a number within MAX_REACH of 0, or why it isn't.
+fn lift_at(v: &Value) -> Result<f32, String> {
+    match v.get("lift") {
+        None | Some(Value::Null) => Ok(0.0),
+        Some(l) => l.as_f32().filter(|l| l.is_finite() && l.abs() <= MAX_REACH).ok_or_else(|| format!("its lift isn't within {MAX_REACH} m of 0")),
+    }
+}
+
+/// The members of a door's two switches (`door_json`), the one before it and the one behind it.
+const SWITCH_KEYS: [&str; 2] = ["switch_front", "switch_back"];
+
+/// How a door opens (#1001, #725: `DoorSet`) as the file writes it (see `FileThing`): nothing for one
+/// that stays shut, `"pose": "open"` for one that stays open, `"opens"` and its switch for one that works,
+/// its half, if it opens by one alone, and `"stays_open": true`, if it's set to stay open once it has
+/// opened. A switch has a member only where it isn't beside the door: `[x, y, z, yaw]` where the selection
+/// put it, in the door's own frame (m, its height over the door's floor, and rad), or `"none"` if it was
+/// deleted.
+fn door_json(m: &mut Vec<(&str, Value)>, door: &DoorSet) {
+    match door.how {
+        Opens::Shut => {}
+        Opens::Open => m.push(("pose", Value::text("open"))),
+        Opens::Automatic => m.push(("opens", Value::text("automatic"))),
+        Opens::Green | Opens::Red => {
+            m.push(("opens", Value::text("manual")));
+            m.push(("switch", Value::text(door.how.word())));
+            for (key, at) in SWITCH_KEYS.into_iter().zip(door.switches) {
+                match at {
+                    SwitchAt::Beside => {}
+                    SwitchAt::At { at, yaw } => m.push((key, Value::Array([at.x, at.y, at.z, yaw].map(Value::f32).into()))),
+                    SwitchAt::Off => m.push((key, Value::text("none"))),
+                }
+            }
+        }
+    }
+    if door.half.is_some() {
+        m.push(("leaf", Value::text(half_word(door.half))));
+    }
+    if door.stays_open {
+        m.push(("stays_open", Value::Bool(true)));
+    }
+}
+
+/// Member `key`'s word in small letters: None if it's missing, or why it can't be.
+fn word_at(v: &Value, key: &str, words: &str) -> Result<Option<String>, String> {
+    match v.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(w) => w.as_str().map(|w| Some(w.to_ascii_lowercase())).ok_or_else(|| format!("its {key} isn't {words}")),
+    }
+}
+
+/// How a door opens read (`door_json`), a door that stays shut if none of its members are there, or why
+/// it can't be. `pose` says whether one stands open, and isn't read where `opens` says it works.
+fn door_at(v: &Value) -> Result<DoorSet, String> {
+    let bad = |key: &str, words: &str| Err(format!("its {key} isn't {words}"));
+    let (poses, ways, colours) = ("\"open\" or \"shut\"", "\"automatic\" or \"manual\"", "\"green\" or \"red\"");
+    let leaves = "\"left\", \"right\" or \"both\"";
+    let how = match word_at(v, "opens", ways)?.as_deref() {
+        None => match word_at(v, "pose", poses)?.as_deref() {
+            None | Some("shut") => Opens::Shut,
+            Some("open") => Opens::Open,
+            Some(_) => return bad("pose", poses),
+        },
+        Some("automatic") => Opens::Automatic,
+        Some("manual") => match word_at(v, "switch", colours)?.as_deref() {
+            None | Some("green") => Opens::Green,
+            Some("red") => Opens::Red,
+            Some(_) => return bad("switch", colours),
+        },
+        Some(_) => return bad("opens", ways),
+    };
+    let half = match word_at(v, "leaf", leaves)? {
+        None => None,
+        Some(w) => match read_half(&w) {
+            Some(half) => half,
+            None => return bad("leaf", leaves),
+        },
+    };
+    let mut switches = [SwitchAt::Beside; 2];
+    for (key, at) in SWITCH_KEYS.into_iter().zip(&mut switches).filter(|_| how.manual()) {
+        *at = match v.get(key) {
+            None | Some(Value::Null) => SwitchAt::Beside,
+            Some(w) if w.as_str().is_some_and(|w| w.eq_ignore_ascii_case("none")) => SwitchAt::Off,
+            Some(place) => match numbers(place, 4).filter(|n| n.iter().all(|x| x.is_finite() && x.abs() <= MAX_REACH)) {
+                Some(n) => SwitchAt::At { at: Vec3::new(n[0], n[1], n[2]), yaw: n[3] },
+                None => return Err(format!("its {key} isn't four numbers (x, y, z within {MAX_REACH} m of the door, and its turn) or \"none\"")),
+            },
+        };
+    }
+    Ok(DoorSet { how, half, switches, stays_open: flag_at(v, "stays_open", false)? })
+}
+
 /// A placed thing read (`placement_json`), or why it can't be: its number and an NPC's number from 1 to
 /// MAX_ID (`id_at`), its depth in the ground from 0 to MAX_REACH (`sunk_at`, #769).
 fn read_placement(v: &Value) -> Result<FilePlacement, String> {
@@ -1048,6 +1158,8 @@ fn read_placement(v: &Value) -> Result<FilePlacement, String> {
             kind: hash_at(v, "type")?,
             archetype: hash_at(v, "archetype")?,
             light: light_at(v)?,
+            door: door_at(v)?,
+            lift: lift_at(v)?,
         },
         "npc" => FileThing::Npc {
             number: id_at(v, "number", "NPC number")?,
@@ -2005,8 +2117,8 @@ fn gather(name: &str, kept: &Kept, input: &Input, making: &Making, reading: &Rea
                     continue;
                 }
             },
-            Thing::Scenery { zone, kind, archetype, light } => {
-                FileThing::Scenery { zone: zone.clone(), kind: *kind, archetype: *archetype, light: *light }
+            Thing::Scenery { zone, kind, archetype, light, door, .. } => {
+                FileThing::Scenery { zone: zone.clone(), kind: *kind, archetype: *archetype, light: *light, door: *door, lift: p.thing.lift() }
             }
             &Thing::Npc { id, kind, team, fight, follow, frozen, placement, weapon } => {
                 FileThing::Npc { number: id, kind, team, fight, follow, frozen, placement, gun: weapon }
@@ -2323,11 +2435,11 @@ fn load_things(p: &mut Pending, kits: &super::grenade::GrenadeKits, input: &Inpu
                 },
                 None => Err(format!("no grenade type h_{key:08x} in the loaded data")),
             },
-            FileThing::Scenery { zone, kind, archetype, light } => {
+            FileThing::Scenery { zone, kind, archetype, light, door, lift } => {
                 if reading.pieces.scanned() && !reading.pieces.has(zone, *kind) {
                     Err(format!("no piece {zone}:h_{kind:08x} in the scenery list"))
                 } else {
-                    let thing = Thing::Scenery { zone: zone.clone(), kind: *kind, archetype: *archetype, light: *light };
+                    let thing = Thing::Scenery { zone: zone.clone(), kind: *kind, archetype: *archetype, light: *light, door: *door, lift: Some(*lift) };
                     Ok((thing, format!("{zone}:h_{kind:08x}"), Some((zone.clone(), *kind))))
                 }
             }
@@ -2475,6 +2587,7 @@ fn loaded_line(name: &str, problems: usize, said: Option<String>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bf_viewer::door_rig::Side;
 
     /// The status bar's line for a loaded map: a debug build's as before, a release build's naming its log,
     /// nothing of where without one, and none at all without a problem (#833's review).
@@ -2543,7 +2656,8 @@ mod tests {
                                 at: Vec3::new(3.0, -1.05, 4.5), yaw: 1.0 / 3.0, air: false, sunk: 0.0 },
                 FilePlacement { id: 2, thing: FileThing::Object { what: ObjectKind::Grenade, key: 0x0000_0001, team: None, label: String::new(), light: LightUse::Level },
                                 at: Vec3::new(1e-7, 2.5, -3.25), yaw: 0.0, air: true, sunk: 0.0 },
-                FilePlacement { id: 4, thing: FileThing::Scenery { zone: "sdm_e34".into(), kind: 0xdead_beef, archetype: 0x0bad_f00d, light: LightUse::Indoor },
+                FilePlacement { id: 4, thing: FileThing::Scenery { zone: "sdm_e34".into(), kind: 0xdead_beef, archetype: 0x0bad_f00d, light: LightUse::Indoor,
+                                                                 door: DoorSet::default().opened(Opens::Open), lift: -0.89 },
                                 at: Vec3::new(-10.0, -1.05, 10.0), yaw: std::f32::consts::PI, air: false, sunk: 0.0 },
                 FilePlacement { id: 5, thing: FileThing::Npc { number: 3, kind: 0x5555_aaaa, team: 1, fight: false, follow: true, frozen: true,
                                                                placement: Some(0x0102_0304), gun: Some(0x0a0b_0c0d) },
@@ -2691,7 +2805,7 @@ mod tests {
     #[test]
     fn a_sunk_piece_round_trips() {
         let piece = |id, sunk: f32| FilePlacement { id, thing: FileThing::Scenery { zone: "sdm_e34".into(), kind: 0xdead_beef, archetype: 0x0bad_f00d,
-                                                                                    light: LightUse::Level },
+                                                                                    light: LightUse::Level, door: default(), lift: 0.0 },
                                                     at: Vec3::new(1.0, -1.05 - sunk, 2.0), yaw: 0.5, air: false, sunk };
         let map = MapFile { version: VERSION, level: "flat".into(), placed: vec![piece(1, 0.4), piece(2, 1.0 / 3.0), piece(3, 0.0)], ..default() };
         let text = map.to_json();
@@ -2712,6 +2826,132 @@ mod tests {
             assert_eq!(m.kept.placed.len(), 1);
         }
         assert_eq!(VERSION, 1);
+    }
+
+    /// #1001: a door standing open is written `"pose": "open"` (a shut one with no member, as a file
+    /// from before it), and read back the same; `"shut"` reads shut, anything else skips its entry,
+    /// saying why, and keeps it.
+    #[test]
+    fn an_open_door_round_trips() {
+        let door = |id, how| FilePlacement { id, thing: FileThing::Scenery { zone: "e16".into(), kind: 0x0792_d16a, archetype: 0x0792_d16a,
+                                                                              light: LightUse::Level, door: DoorSet::default().opened(how), lift: 0.0 },
+                                             at: Vec3::new(1.0, -1.05, 2.0), yaw: 0.5, air: false, sunk: 0.0 };
+        let map = MapFile { version: VERSION, level: "flat".into(), placed: vec![door(1, Opens::Open), door(2, Opens::Shut)], ..default() };
+        let text = map.to_json();
+        assert_eq!((text.matches("\"pose\"").count(), text.matches("\"pose\": \"open\"").count()), (1, 1), "{text}");
+        let (back, problems) = MapFile::from_json(&text).expect("read back");
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(back, map);
+        assert_eq!(back.to_json(), text);
+        let entry = |extra: &str| {
+            format!(r#"{{ "format": "bf_play map", "level": "flat", "placed": [
+                {{ "id": 1, "kind": "scenery", "level": "e16", "type": "h_0792d16a", "archetype": "h_0792d16a", "at": [0, 0, 0]{extra} }} ] }}"#)
+        };
+        for (extra, how) in [("", Opens::Shut), (r#", "pose": "shut""#, Opens::Shut), (r#", "pose": "Open""#, Opens::Open)] {
+            let (m, problems) = MapFile::from_json(&entry(extra)).expect("read");
+            assert!(problems.is_empty(), "{extra}: {problems:?}");
+            assert!(matches!(m.placed[0].thing, FileThing::Scenery { door, .. } if door == DoorSet::default().opened(how)), "{extra}: {:?}", m.placed);
+        }
+        for bad in [r#", "pose": "ajar""#, r#", "pose": 1"#] {
+            let (m, problems) = MapFile::from_json(&entry(bad)).expect("read");
+            assert!(m.placed.is_empty() && problems.len() == 1 && problems[0].contains("pose"), "{bad}: {problems:?}");
+            assert_eq!(m.kept.placed.len(), 1);
+        }
+        assert_eq!(VERSION, 1);
+    }
+
+    /// #725: how a door works is written and read back the same, to the bit: opening for whoever walks up, by its green
+    /// or red switch, one half alone, a switch moved or deleted, staying open once it has opened; each door only the
+    /// members it needs, and `pose` only one that stands open. The version stays 1: an older build passes the members over
+    /// and leaves the door shut.
+    #[test]
+    fn a_working_door_round_trips() {
+        let door = |id, door| FilePlacement { id, thing: FileThing::Scenery { zone: "sdm_e34".into(), kind: 0x0792_d16a, archetype: 0x0792_d16a,
+                                                                             light: LightUse::Level, door, lift: -0.26 },
+                                              at: Vec3::new(1.0, -1.31, 2.0), yaw: 0.5, air: false, sunk: 0.0 };
+        let moved = SwitchAt::At { at: Vec3::new(-6.47, 0.1, 1.0 / 3.0), yaw: -1.5708 };
+        let set = |how, half, switches| DoorSet { how, half, switches, stays_open: false };
+        let beside = [SwitchAt::Beside; 2];
+        let once = |set: DoorSet| DoorSet { stays_open: true, ..set };
+        let placed = [set(Opens::Automatic, None, beside), once(set(Opens::Automatic, Some(Side::Left), beside)), set(Opens::Green, None, beside),
+                      once(set(Opens::Red, Some(Side::Right), [moved, SwitchAt::Off])), set(Opens::Open, Some(Side::Left), beside),
+                      // (kept on a door that only stands shut, for when it works again)
+                      once(set(Opens::Shut, None, beside)), set(Opens::Shut, None, beside)];
+        let map = MapFile { version: VERSION, level: "flat".into(), placed: (1..).zip(placed).map(|(id, d)| door(id, d)).collect(), ..default() };
+        let text = map.to_json();
+        let count = |key: &str| text.matches(&format!("\"{key}\"")).count();
+        assert_eq!((count("opens"), count("switch"), count("leaf"), count("pose"), count("switch_front"), count("switch_back")), (4, 2, 3, 1, 1, 1), "{text}");
+        assert_eq!((count("stays_open"), text.matches(r#""stays_open": true"#).count()), (3, 3), "{text}");
+        assert!(text.contains(r#""opens": "automatic""#) && text.contains(r#""opens": "manual""#) && text.contains(r#""switch_back": "none""#), "{text}");
+        let (back, problems) = MapFile::from_json(&text).expect("read back");
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(back, map);
+        assert_eq!((back.to_json(), VERSION), (text, 1));
+    }
+
+    /// #725: a door's members as somebody writes them by hand: a manual door's switch is green unless it says red, `pose` isn't
+    /// read beside `opens`, a leaf may be "both"; and a word or a place that isn't one skips the entry, saying which member, and
+    /// keeps it.
+    #[test]
+    fn a_working_door_is_read_as_written() {
+        let read = |extra: &str| {
+            MapFile::from_json(&format!(r#"{{ "format": "bf_play map", "level": "flat", "placed": [
+                {{ "id": 1, "kind": "scenery", "level": "e16", "type": "h_0792d16a", "archetype": "h_0792d16a", "at": [0, 0, 0], {extra} }} ] }}"#)).expect("read")
+        };
+        let set = |how, half| DoorSet { how, half, ..default() };
+        for (extra, want) in [(r#""opens": "manual""#, set(Opens::Green, None)), (r#""opens": "Manual", "switch": "RED""#, set(Opens::Red, None)),
+                              (r#""opens": "automatic", "pose": "ajar", "leaf": "both""#, set(Opens::Automatic, None)),
+                              (r#""opens": null, "pose": "open", "leaf": "right""#, set(Opens::Open, Some(Side::Right))),
+                              // (an automatic door has no switch to hang)
+                              (r#""opens": "automatic", "switch_front": "here""#, set(Opens::Automatic, None)),
+                              (r#""opens": "manual", "switch_front": "None", "switch_back": [2, 0, -1, 3.14]"#,
+                               DoorSet { switches: [SwitchAt::Off, SwitchAt::At { at: Vec3::new(2.0, 0.0, -1.0), yaw: 3.14 }], ..set(Opens::Green, None) }),
+                              (r#""opens": "automatic", "stays_open": true"#, DoorSet { stays_open: true, ..set(Opens::Automatic, None) }),
+                              (r#""opens": "manual", "switch": "red", "leaf": "left", "stays_open": true"#,
+                               DoorSet { stays_open: true, ..set(Opens::Red, Some(Side::Left)) }),
+                              (r#""opens": "automatic", "stays_open": false"#, set(Opens::Automatic, None))] {
+            let (m, problems) = read(extra);
+            assert!(problems.is_empty(), "{extra}: {problems:?}");
+            assert!(matches!(m.placed[0].thing, FileThing::Scenery { door, .. } if door == want), "{extra}: {:?}", m.placed);
+        }
+        for (bad, says) in [(r#""opens": "sometimes""#, "opens"), (r#""opens": true"#, "opens"), (r#""opens": "manual", "switch": "blue""#, "switch"),
+                            (r#""opens": "automatic", "leaf": "middle""#, "leaf"), (r#""opens": "manual", "switch_front": [1, 2, 3]"#, "switch_front"),
+                            (r#""opens": "manual", "switch_back": [1, 2, 20000, 0]"#, "switch_back"), (r#""opens": "manual", "switch_back": "gone""#, "switch_back"),
+                            (r#""opens": "automatic", "stays_open": "yes""#, "stays_open"), (r#""opens": "automatic", "stays_open": 1"#, "stays_open")] {
+            let (m, problems) = read(bad);
+            assert!(m.placed.is_empty() && problems.len() == 1 && problems[0].contains(says), "{bad}: {problems:?}");
+            assert_eq!(m.kept.placed.len(), 1);
+        }
+    }
+
+    /// #1001: a door's lift is written only when it isn't 0 (under 0 too, a gate sunk into the
+    /// ground) and read back exactly, with its `at` as it was; a file without it (a map from before
+    /// #1001) reads 0 and puts the piece where its `at` says, and a lift that isn't a number within
+    /// MAX_REACH of 0 skips its entry, saying why, and keeps it.
+    #[test]
+    fn a_door_s_lift_round_trips() {
+        let door = |id, lift: f32| FilePlacement { id, thing: FileThing::Scenery { zone: "m09_b".into(), kind: 0xe509_629f, archetype: 0xe509_629f,
+                                                                                    light: LightUse::Level, door: default(), lift },
+                                                   at: Vec3::new(1.0, -1.05 + lift, 2.0), yaw: 0.5, air: false, sunk: 0.0 };
+        let map = MapFile { version: VERSION, level: "flat".into(), placed: vec![door(1, 4.2), door(2, -0.89), door(3, 0.0)], ..default() };
+        let text = map.to_json();
+        assert_eq!(text.matches("\"lift\"").count(), 2, "{text}");
+        let (back, problems) = MapFile::from_json(&text).expect("read back");
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(back, map);
+        assert_eq!(back.to_json(), text);
+        let entry = |extra: &str| {
+            format!(r#"{{ "format": "bf_play map", "level": "flat", "placed": [
+                {{ "id": 1, "kind": "scenery", "level": "m09_b", "type": "h_e509629f", "archetype": "h_e509629f", "at": [1, 2, 3]{extra} }} ] }}"#)
+        };
+        let (old, problems) = MapFile::from_json(&entry("")).expect("read");
+        assert!(problems.is_empty() && old.placed[0].at == Vec3::new(1.0, 2.0, 3.0), "{problems:?}");
+        assert!(matches!(old.placed[0].thing, FileThing::Scenery { lift, .. } if lift == 0.0), "{:?}", old.placed);
+        for bad in [r#", "lift": 20000"#, r#", "lift": "high""#] {
+            let (m, problems) = MapFile::from_json(&entry(bad)).expect("read");
+            assert!(m.placed.is_empty() && problems.len() == 1 && problems[0].contains("lift"), "{bad}: {problems:?}");
+            assert_eq!(m.kept.placed.len(), 1);
+        }
     }
 
     /// What a reader doesn't know is passed over without a problem, and kept: a member, a section (a

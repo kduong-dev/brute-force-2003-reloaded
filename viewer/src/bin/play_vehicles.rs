@@ -362,6 +362,11 @@ impl Hull {
         std::array::from_fn(|i| Vec3::new(if i & 1 == 0 { self.lo.x } else { self.hi.x }, if i & 2 == 0 { self.lo.y } else { self.hi.y },
                                           if i & 4 == 0 { self.lo.z } else { self.hi.z }))
     }
+
+    /// The box's eight corners in the world, its frame standing at `place`.
+    pub(super) fn corners_at(self, place: &Mat4) -> [Vec3; 8] {
+        self.corners().map(|c| place.transform_point3(c))
+    }
 }
 
 /// One of a vehicle's two sides: where the driver's door is (local -x, the left: **a guess**, left-hand drive;
@@ -544,6 +549,15 @@ impl Vehicle {
     pub fn usable(&self) -> bool {
         !self.fallen() && !super::vehicle_liquid::flooded(self.object as u32)
             && world::arena().is_some_and(|a| a.breakable(self.object).is_none_or(|b| !a.is_dead(b) && !a.is_broken(b) && !a.is_gone(b)))
+    }
+
+    /// Whether its own collision is in the world, at `place`: not a hummer's any more once its wreck lies there in its stead, which is an
+    /// object of its own (play_vehicle_wreck.rs `wreck`; until then the wreck slides on with the hummer's), nor that of a chopper that
+    /// broke, or of one taken out of the world. What a placed door finds in its way (#725, play_placed_doors.rs).
+    pub(super) fn blocks(&self) -> bool {
+        world::arena().is_some_and(|a| a.breakable(self.object).is_none_or(|b| {
+            !a.is_broken(b) && (a.moving_place(self.object as u32).is_some() || !(a.is_dead(b) || a.is_gone(b)))
+        }))
     }
 
     /// Whether it is under the world's floor (play_driving.rs `OUT_OF_WORLD`, the game's -500 m): driven off the level, or moved

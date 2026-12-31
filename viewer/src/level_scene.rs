@@ -18,7 +18,7 @@ use crate::bf::character::{Address, Game, Geoset, H_WRAP_ALPHA};
 use crate::bf::hash::h;
 use crate::bf::level::{Level, LevelLamp, LevelLight, SkySpin, LU_GEOSET, LU_INDOOR};
 use crate::bf::texture::Mips;
-use crate::bf::triggers::{act, Class, AC_PLAY, AC_RESUME, AM_BACKWARD, AM_BACKWARD_LOOP, AM_FORWARD};
+use crate::bf::triggers::{act, Class, Trigger, AC_PLAY, AC_RESUME, AM_BACKWARD, AM_BACKWARD_LOOP, AM_FORWARD};
 use crate::bf::turret::H_TURRET_OBJECT;
 use crate::bf::weapon::{joint_place, part_parents, parts_on_root, PartJoint, WeaponModel, HINGE_JOINT, SLIDING_JOINT, TRANSFORM_JOINT};
 use crate::scene::mip_image;
@@ -1260,6 +1260,7 @@ pub struct Leaf {
 /// How a door leaf moves. Its archetype's animation set (named as the archetype) has a clip per
 /// door, or per leaf (the gates), with a target per moving part naming the channel that sets
 /// its joint (FUN_00234dc0); FUN_00234f90 places the part from its joint by the joint's type.
+#[derive(Clone, Debug)]
 pub enum LeafMotion {
     /// A sliding joint (h_fd8f670c): `axis` (object frame) times its float channel, metres a
     /// frame of `interval` s (sdm_e34's doors and gates, the tutorial's); or `travel` m eased
@@ -1271,12 +1272,12 @@ pub enum LeafMotion {
 }
 
 /// Fallback opening time (s) of a door without an animation.
-const DOOR_TIME: f32 = 0.8;
+pub(crate) const DOOR_TIME: f32 = 0.8;
 
-impl Leaf {
+impl LeafMotion {
     /// How far a sliding leaf has slid `t` s into the opening (0 for the others).
     pub fn slide(&self, t: f32, duration: f32) -> f32 {
-        let LeafMotion::Slide { travel, curve, interval, .. } = &self.motion else { return 0.0 };
+        let LeafMotion::Slide { travel, curve, interval, .. } = self else { return 0.0 };
         if curve.is_empty() {
             let k = (t / duration).clamp(0.0, 1.0);
             return travel * k * k * (3.0 - 2.0 * k);
@@ -1287,16 +1288,30 @@ impl Leaf {
         curve[i] + (curve[j] - curve[i]) * (f - i as f32).min(1.0)
     }
 
-    /// The leaf's place in its object `t` s into the opening (`duration` s long): a sliding leaf
-    /// slid along its axis, the others where their channel puts them (`Animated::pose`).
-    pub fn pose(&self, t: f32, duration: f32) -> Transform {
-        match &self.motion {
-            LeafMotion::Slide { axis, .. } => Transform { translation: self.closed.translation + *axis * self.slide(t, duration), ..self.closed },
+    /// Where a leaf that stands at `closed` when shut is in its object `t` s into the opening
+    /// (`duration` s long): a sliding leaf slid along its axis, the others where their channel puts
+    /// them (`Animated::pose`). A level's door's leaf moves so (`Leaf::pose`), and one's that the map
+    /// editor placed (#725, door_rig.rs `RigLeaf::pose`).
+    pub fn pose(&self, closed: &Transform, t: f32, duration: f32) -> Transform {
+        match self {
+            LeafMotion::Slide { axis, .. } => Transform { translation: closed.translation + *axis * self.slide(t, duration), ..*closed },
             LeafMotion::Animated(a) => {
                 let (translation, rotation) = a.pose(t);
-                Transform { translation, rotation, ..self.closed }
+                Transform { translation, rotation, ..*closed }
             }
         }
+    }
+}
+
+impl Leaf {
+    /// How far a sliding leaf has slid `t` s into the opening (0 for the others).
+    pub fn slide(&self, t: f32, duration: f32) -> f32 {
+        self.motion.slide(t, duration)
+    }
+
+    /// The leaf's place in its object `t` s into the opening (`duration` s long, `LeafMotion::pose`).
+    pub fn pose(&self, t: f32, duration: f32) -> Transform {
+        self.motion.pose(&self.closed, t, duration)
     }
 
     /// How far the leaf is from its closed place `t` s into the opening (m) and how far it's
@@ -1309,7 +1324,7 @@ impl Leaf {
 
 /// A part on a transform joint or a hinge that a clip of its archetype moves
 /// (`animated_parts`): its joint and the keys of the channel that moves it.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct Animated {
     pub joint: PartJoint,
     pub keys: AnimKeys,
@@ -1319,7 +1334,7 @@ pub struct Animated {
 
 /// A channel's keys, (time s from the clip's start, value), a sampled channel's frames alike
 /// (character.rs `channel_xform_keys`, `channel_angle_keys`).
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub enum AnimKeys {
     /// a transform joint's: translation and rotation
     Xform(Vec<(f32, Vec3, Quat)>),
@@ -1440,8 +1455,14 @@ impl Played {
     /// What the level's anim-triggers play: each trigger's OPERATE entries with AC_PLAY or
     /// AC_RESUME (the two commands FUN_00204bb0 plays a clip for here), on its first object.
     pub fn of(level: &Level) -> Played {
+        Played::of_triggers(&level.triggers)
+    }
+
+    /// `of` from a level file's triggers alone (`triggers::read`): the scenery scan has them and no
+    /// `Level` (#1001, bf/pieces.rs).
+    pub fn of_triggers(triggers: &[Trigger]) -> Played {
         let mut played = Played::default();
-        for t in level.triggers.iter().filter(|t| matches!(t.class, Class::Anim)) {
+        for t in triggers.iter().filter(|t| matches!(t.class, Class::Anim)) {
             let Some(&object) = t.objects.first() else { continue };
             for e in t.entries.iter().filter(|e| e.action == act::OPERATE && [AC_PLAY, AC_RESUME].contains(&e.anim_command())) {
                 if [AM_FORWARD, AM_BACKWARD].contains(&e.anim_mode()) {
@@ -1480,6 +1501,17 @@ impl Played {
 /// for it is never read, `Played::only_loops`).
 pub fn animates(moving: &HashMap<u32, Animated>, played: &Played, name: u32) -> bool {
     !moving.is_empty() && (played.is_played_once(name) || !played.loops(name).is_empty())
+}
+
+/// Where archetype `arch`'s moving parts stand with its door open (#1001): for each part on its
+/// root that a clip of its animation set moves, the part's place in the object's frame at the end of
+/// that clip (where a level's door rests once its anim-trigger has played the clip forward,
+/// FUN_00204bb0): a sliding leaf its float channel's last value along its joint's axis (as
+/// `Leaf::pose`), a part on a transform joint or a hinge its channel's last key (`Animated::pose`).
+/// Those parts and how they get there are door_rig.rs's (`door_rig::leaves`, #725). Empty for a model no
+/// clip moves a root part of.
+pub fn open_pose(game: &Game, arch: u32) -> Vec<(u32, Transform)> {
+    crate::door_rig::leaves(game, arch).iter().map(|l| (l.name, l.pose(f32::INFINITY))).collect()
 }
 
 /// A sky layer: where the sky sits with the camera at the map's centre (its `<position>`), how
@@ -2067,14 +2099,14 @@ pub fn part_nodes(joints: &[(u32, Option<PartJoint>)], drawn: &HashSet<u32>) -> 
 }
 
 /// Spawns `parts` (`object_parts`) under `root`, each with its own material or `material` in its
-/// place (a see-through copy's). The scenery casts no shadow: the game lights it per vertex by
+/// place (a see-through copy's), and gives their entities back in `parts`' order (#1001: a door
+/// moves them to open and shut it). The scenery casts no shadow: the game lights it per vertex by
 /// the level's lights (all `enable-static`), unshadowed, so building interiors are lit like the
 /// walls outside (a shadow-casting roof made them black) and a jungle canopy doesn't shade the
 /// whole floor; characters still cast theirs.
-pub fn spawn_object_parts(commands: &mut Commands, parts: &[ObjectPart], root: Entity, mut material: impl FnMut(&ObjectPart) -> Handle<LevelMaterial>) {
-    for p in parts {
-        commands.spawn((Mesh3d(p.mesh.clone()), MeshMaterial3d(material(p)), p.at, NotShadowCaster, ChildOf(root)));
-    }
+pub fn spawn_object_parts(commands: &mut Commands, parts: &[ObjectPart], root: Entity, mut material: impl FnMut(&ObjectPart) -> Handle<LevelMaterial>)
+                          -> Vec<Entity> {
+    parts.iter().map(|p| commands.spawn((Mesh3d(p.mesh.clone()), MeshMaterial3d(material(p)), p.at, NotShadowCaster, ChildOf(root))).id()).collect()
 }
 
 /// Spawn the level's terrain, placed objects and sky; returns the doors (closed).
