@@ -220,9 +220,10 @@ pub fn blocks_input(p: &Player) -> bool {
 /// `blocks_input` but for a body parked in a hummer: what keeps the Squad Command menu and the hand-over off the d-pad
 /// (play_squad_menu.rs). A body in a hummer (#554) still gives its squad orders, and a tap's hand-over to a squad member
 /// ends the ride (play_vehicles.rs `End::Body`); a cutscene, a script's hold, a body out of the world and a turret
-/// the player runs stop them as they stop its controls.
+/// the player runs stop them as they stop its controls, and so does its climb in or out of a chopper (#985: `finish_or_board` seats
+/// or lets go whoever the player is when the climb ends, so nobody may take over in the middle of one).
 pub fn blocks_orders(p: &Player) -> bool {
-    in_cutscene() || super::score_board::is_open() || p.held || p.absent || super::turret_control::connected()
+    super::chopper_board::moving_who(p.who()) || in_cutscene() || super::score_board::is_open() || p.held || p.absent || super::turret_control::connected()
 }
 
 /// Whether the level's start has run (play_triggers.rs `run`'s first frame: `level_started`);

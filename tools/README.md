@@ -9,6 +9,7 @@ top of the file.
 | Tool | What it does |
 |---|---|
 | `tools/xmb_tool.py` | Binary XML (`.xmb`) and schema (`.xsb`) decoder, and the name hash; recovered names are in `tools/xmb_names.txt` |
+| `tools/map_shrike_ships.py` | Adds the Shrike dropship and Ship-X of a large map's guide (its `points.json`) and their boarding pads to a new copy of the map file (#974) |
 | `tools/xbe_tool.py` | `default.xbe`: header, sections, XDK libraries, kernel imports, disassembly |
 | `tools/tex_tool.py` | Texture libraries (`.tex` + `textures-*.xmb`) to PNG or DDS |
 | `tools/xwb_tool.py` | XACT wave banks (music, sounds, voices): list, extract to WAV, replace an entry, rebuild |

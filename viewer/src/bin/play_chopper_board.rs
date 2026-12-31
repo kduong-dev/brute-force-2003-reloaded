@@ -34,8 +34,8 @@
 //! **Where it runs.** `step` is called from play.rs `step_player` after `vehicle_seated::pose`: while a move plays it
 //! replaces the pose and places the root at the animated root (so the camera and the drawn body follow it), with the
 //! body's input off (play_script.rs `blocks_input`). `finish_or_board`, `chair_seats`, `part_motion`, `door_prompt` and `ring_hud` run
-//! in `CockpitUpdate` (after the ride's controls and the frame's steps, before the cockpit's own systems): they finish a move, board at the
-//! chopper's steps (the transport's mates into its chairs), keep the transport's sitters on its chairs where it is now (putting out any
+//! in `CockpitUpdate` (after the ride's controls and the frame's steps, before the cockpit's own systems): they finish a move (a climb
+//! in ends at the controls, with the transport's mates in its chairs), keep the transport's sitters on its chairs where it is now (putting out any
 //! that died, left the world, a script took or that were ordered to Move To), move the door and
 //! seat nodes (the cockpit's `cockpit door`, `cockpit seat`), cut and slide the transport's doors, draw the ladder, steps and chairs, and
 //! update the ring. `play_vehicles.rs` calls `ladder_ride` (either craft's completed hold) and `begin_out` (the get-out).
