@@ -1110,7 +1110,7 @@ mod tests {
         let root = world.spawn_empty().id();
         let copy = world.spawn_empty().id();
         let thing = editor::Thing::Scenery { zone: "m09_c".into(), kind: 0x0841_63ac, archetype: 1, light: default(),
-                                              door: default(), lift: Some(4.2), wall: true };
+                                              door: default(), lift: Some(4.2) };
         placements.add_as(1, thing.clone(), Vec3::ZERO, 0.0, false, Some(root));
         placements.add_as(2, thing.clone(), Vec3::X, 0.0, false, Some(copy));
         let (off, _) = DoorSet::default().toggle_blade();
