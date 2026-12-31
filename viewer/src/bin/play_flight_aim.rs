@@ -1,6 +1,9 @@
 //! #1006. The aircraft uses rifle look deltas. Its pitch and bank are bounded and return to level.
 //! All timing, angles and assists here are Reloaded choices. The helicopter limits come from #562.
 use super::*;
+
+/// Unpowered aircraft fall like Reloaded's shells (metres per second squared).
+pub(super) const GRAVITY: f32 = 9.81;
 use bevy::ecs::system::SystemParam;
 use chopper::Controls;
 

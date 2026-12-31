@@ -169,7 +169,7 @@ pub(super) fn plugin(app: &mut App) {
         .add_systems(OnExit(AppState::Playing), reset)
         .add_systems(Update, station.after(weapon_pickups::use_target).before(triggers::hints::prompt_set)
             .run_if(in_state(AppState::Playing)))
-        .add_systems(ships::ShipsUpdate, (bridges, fly).chain().after(ships::settle).run_if(in_state(AppState::Playing)));
+        .add_systems(ships::ShipsUpdate, (bridges, coast, fly).chain().after(ships::settle).run_if(in_state(AppState::Playing)));
 }
 
 /// No pilot or pending hold carries into another session.
@@ -249,7 +249,7 @@ fn near(feet: Vec3, target: Vec3) -> bool {
 
 /// Offer the normal use hold beside the seat. The pad and its bridge take separate holds, with a release in between.
 #[allow(clippy::too_many_arguments)]
-fn station(mut pilot: ResMut<Pilot>, mut player: ResMut<Player>, mut panel: ResMut<UsePanel>, time: Res<Time>,
+fn station(mut commands: Commands, mut pilot: ResMut<Pilot>, mut player: ResMut<Player>, mut panel: ResMut<UsePanel>, time: Res<Time>,
            mut stations: Query<(Entity, &Station, &mut Transform)>, frames: Query<&GlobalTransform>,
            keys: Res<ButtonInput<KeyCode>>, tr: Option<Res<triggers::Triggers>>, blocks: driving::Blocks,
            mut exit: vehicles::GetOut, ctl: Res<vehicles::VehicleControl>, mut targets: Option<ResMut<usables::Usables>>,
@@ -296,6 +296,11 @@ fn station(mut pilot: ResMut<Pilot>, mut player: ResMut<Player>, mut panel: ResM
         if let (Some(level), Ok((_, s, mut at))) = (r.level.filter(|_| airborne.contains(r.root)), stations.get_mut(r.root)) {
             at.rotation = level;
             arena.move_object(s.object, at.compute_matrix());
+        }
+        // Shrikes can be exactly at their powered hover floor with no Airborne marker.
+        if !lost && r.flying && (airborne.contains(r.root) || stations.get(r.root).is_ok_and(|(_, s, _)| s.craft.shrike())) {
+            commands.entity(r.root).insert((Airborne, Falling(r.velocity)));
+            if log() { println!("ship: released with velocity {:.2}", r.velocity); }
         }
         if piloting(&player) && !player.absent {
             let (to, yaw) = match stations.get(r.root).ok() {
@@ -479,6 +484,72 @@ fn vtol(at: &mut Transform, r: &mut Ride, craft: Craft, input: flight_aim::Push,
     at.rotation = (level * Quat::from_rotation_x(pitch) * Quat::from_rotation_z(roll)).normalize();
 }
 
+/// World velocity handed off by the pilot. Each hull can fall independently.
+#[derive(Component)]
+struct Falling(Vec3);
+
+/// Reloaded uses the same gravitational acceleration as its shells, without engine braking.
+fn ballistic(v: &mut Vec3, dt: f32) -> Vec3 {
+    let step = (*v - Vec3::Y * (0.5 * flight_aim::GRAVITY * dt)) * dt;
+    v.y -= flight_aim::GRAVITY * dt;
+    step
+}
+
+/// Continue after release, including while another pilot is still boarding a Shrike bridge.
+fn coast(mut commands: Commands, time: Res<Time>, mut pilot: ResMut<Pilot>, mut player: ResMut<Player>,
+         mut ships: Query<(Entity, &Station, &mut Transform, &mut Falling, Option<&ships::Ship>)>) {
+    let dt = frame_dt(&time);
+    if dt <= 0. || ships.is_empty() { return; }
+    let Some(a) = world::arena() else { return };
+    for (root, s, mut at, mut fall, hull) in &mut ships {
+        if s.lost(&a) || at.translation.y < driving::OUT_OF_WORLD {
+            commands.entity(root).remove::<Falling>();
+            continue;
+        }
+        if let Some(r) = pilot.ride.as_mut().filter(|r| r.root == root && r.flying) {
+            r.velocity = fall.0;
+            commands.entity(root).remove::<Falling>();
+            continue;
+        }
+        let (drop, pitch) = hull.map_or((0., 0.), ships::Ship::landing);
+        let start = at.translation;
+        let step = ballistic(&mut fall.0, dt);
+        let mut next = *at;
+        next.translation += step.with_y(0.);
+        // A wall stops forward travel but the ship can still drop alongside it.
+        if blocked(&a, s, *at, next, drop) {
+            next.translation = start;
+            fall.0 = Vec3::Y * fall.0.y;
+        }
+        let p = next.translation;
+        let floor = a.floor_below_except(p.x, p.z, start.y + drop + 0.5, world::Body::Player, &[s.object])
+            .map_or(f32::NEG_INFINITY, |(y, _)| y + s.bottom - drop);
+        next.translation.y = (start.y + step.y).max(floor);
+        let mut landed = next.translation.y <= floor && fall.0.y <= 0.;
+        if blocked(&a, s, *at, next, drop) {
+            next = *at;
+            landed = step.y < 0.;
+            fall.0 = Vec3::ZERO;
+        }
+        if landed {
+            next.rotate_local_x(pitch);
+            commands.entity(root).remove::<(Airborne, Falling)>();
+            if log() { println!("ship: {:?} touched down without pilot at {:.2}", s.craft, next.translation); }
+        }
+        // Arena carry handles x/z. Keep the walking pilot on the descending deck too.
+        let feet = player.position + Vec3::Y * (GROUND + player.height.max(0.));
+        if hull.is_some() && !player.action.airborne() && !piloting(&player)
+            && a.floor_kind(feet.x, feet.z, feet.y + STEP_UP, world::Mover::Player)
+                .is_some_and(|(_, _, obj)| obj == Some(s.object)) {
+            let dy = next.translation.y - start.y;
+            player.position.y += dy;
+            player.fall_from += dy;
+        }
+        *at = next;
+        a.move_object(s.object, at.compute_matrix());
+    }
+}
+
 /// Sweep the nose, tail, centre and wing tips through a step, including the arc of a turn.
 /// Half spans are conservative estimates from the exterior sizes in #974, #982 and #983.
 fn blocked(a: &world::Arena, s: &Station, from: Transform, to: Transform, drop: f32) -> bool {
@@ -599,6 +670,18 @@ pub(super) fn fly(aim_input: flight_aim::Input, mut commands: Commands, mut pilo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One second of free flight preserves lateral drift and integrates the climb through its apex.
+    #[test]
+    fn release_trajectory() {
+        for frames in [15, 60, 120] {
+            let mut v = Vec3::new(7., 4., -3.);
+            let mut p = Vec3::ZERO;
+            for _ in 0..frames { p += ballistic(&mut v, 1. / frames as f32); }
+            assert!(p.distance(Vec3::new(7., -0.905, -3.)) < 0.0001);
+            assert!(v.distance(Vec3::new(7., -5.81, -3.)) < 0.0001);
+        }
+    }
 
     /// A pilot behind either crew ship's chair can board. Feet on another deck cannot.
     #[test]

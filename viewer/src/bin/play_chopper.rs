@@ -36,7 +36,7 @@
 //!    owner's: Shift climbed, Ctrl descended and Space got out before; Ctrl does nothing now). A Space held on from a menu's accept
 //!    (the pause menu's RESUME, a panel's) climbs nothing until it is pressed again (`Fleet::space`). Nothing strafes.
 //!  - **The hover assist**: let go of everything and it slows to a hover and holds its height (`BRAKE`, `LIFT_ACCEL`); nobody at its
-//!    controls (a ride ended in the air by a hand-over, a turret or the pilot's death) and it comes down on its own and lands.
+//!    controls (a ride ended in the air by a hand-over, a turret or the pilot's death) and it keeps its momentum and falls under gravity.
 //!  - **The engine** spools up over `SPOOL_UP` once someone is in it; it lifts off at `LIFT_SPOOL` with the climb held, and spools
 //!    down over `SPOOL_DOWN` once it is on the ground with nobody in it. The engine loop and the beacons run while it turns.
 //!  - **The flight**: forward at `TOP_SPEED` at most (`BACK_SPEED` back), reached at `ACCEL`, slowed at `BRAKE`; climbing at
@@ -164,7 +164,7 @@ const ACCEL: f32 = 7.0;
 const BRAKE: f32 = 9.0;
 /// The climb at a full right trigger (m/s): **invented**.
 const CLIMB_SPEED: f32 = 8.0;
-/// The descent at a full left trigger, and the descent with nobody at its controls (m/s): **invented**.
+/// The descent at a full left trigger (m/s): **invented**.
 const DESCENT_SPEED: f32 = 6.0;
 /// How fast its climb or descent changes (m/s^2): **invented**, a full climb in a second.
 const LIFT_ACCEL: f32 = 8.0;
@@ -846,7 +846,13 @@ impl Flight {
     /// the pitch from the speed and the pull and the bank from the turn, near the ground and slow the ground's lean, followed after
     /// `TILT_LAG`. **Invented**, all of it.
     fn steer(&mut self, c: Option<Controls>, g: &Ground, dt: f32) {
-        let push = c.unwrap_or_default();
+        let Some(push) = c else {
+            // Without a pilot the rotor supplies neither lift nor horizontal braking.
+            self.velocity.y -= flight_aim::GRAVITY * dt;
+            self.accel = Vec3::ZERO;
+            self.yaw_rate = 0.;
+            return;
+        };
         // the turn
         let want_rate = -push.turn * TURN_RATE * if self.aim.is_some() { flight_aim::TURN_SCALE } else { 1. };
         self.yaw_rate += (want_rate - self.yaw_rate) * (1.0 - (-dt / TURN_LAG).exp());
@@ -867,11 +873,7 @@ impl Flight {
         let dv = (want - across).clamp_length_max(rate * dt);
         self.accel = dv / dt.max(1e-6);
         // up and down
-        let mut want_vy = match c {
-            None => -DESCENT_SPEED,
-            Some(c) if c.climb >= 0.0 => lift * CLIMB_SPEED,
-            Some(c) => c.climb * DESCENT_SPEED,
-        };
+        let mut want_vy = if push.climb >= 0.0 { lift * CLIMB_SPEED } else { push.climb * DESCENT_SPEED };
         if let Some(a) = self.aim {
             // At vertical pitch trade forward travel for a 12 m/s dive. Start recovery
             // well above the gear so the rotor and nose have time to level (Reloaded tuning).
@@ -1279,6 +1281,9 @@ fn fly(aim_input: flight_aim::Input, mut fleet: ResMut<Fleet>, ctl: Res<VehicleC
         // (its body held up from under it, by ground no steeper than it lands on: a hump under its hull that its feet don't reach, or two
         // banks it is wedged between, their pushes summed: `Touch::held_up`)
         let rests = touch.held_up(MAX_SLOPE);
+        if c.is_none() && (g.gear <= TOUCH || rests) && f.velocity.y <= 0.05 {
+            f.velocity = Vec3::ZERO;
+        }
         let mut landed = None;
         if (g.gear <= TOUCH || rests) && f.velocity.y <= 0.05 && f.across() <= LAND_DRIFT && down {
             let own = [object];
@@ -1646,10 +1651,12 @@ mod tests {
             f.steer(Some(Controls { climb: -1.0, ..default() }), &open(), dt);
         }
         assert!((f.velocity.y + DESCENT_SPEED).abs() < 1e-3, "{}", f.velocity.y);
+        f.velocity.x = 7.;
         for _ in 0..30 {
             f.steer(None, &open(), dt);
         }
-        assert!((f.velocity.y + DESCENT_SPEED).abs() < 1e-3, "nobody at the controls: {}", f.velocity.y);
+        assert!((f.velocity.y + DESCENT_SPEED + 30. * dt * flight_aim::GRAVITY).abs() < 1e-3);
+        assert_eq!(f.velocity.x, 7.);
         let mut f = aloft_flight();
         let frames = (std::f32::consts::PI / TURN_RATE / dt).round() as usize;
         for k in 0..frames + 30 {

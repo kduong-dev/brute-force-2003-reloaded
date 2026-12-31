@@ -4994,7 +4994,8 @@ doesn't lift a landed chopper off. The HUD's bottom row says the buttons: "[X] t
 | The view | a 24 m boom (the hummer's 10) at the hummer's 11.5 degrees down, 7 m of headroom by the boom's rule | `BOOM` |
 
 * **The hover assist**: let go of everything and it slows to a hover and holds its height. With nobody at its controls in the air (a
-  ride ended there by a hand-over, a turret's take-over or the pilot's death) it comes down on its own at the descent's speed and lands.
+  ride ended there by a hand-over, a turret's take-over or the pilot's death) it keeps its velocity and falls under gravity.
+  The pilot still cannot dismount in midair. The earlier #562 measurements below describe the old assisted descent.
 * **Its body** meets the world as eleven spheres fitted to the model (`SPHERES`: the nose, the canopy, the gun pods, the hull, the
   turbine pods, the boom and the fin, each one's bottom 0.4 m or more over the feet): pushed out of what it flies into, it slides along
   it; a frame's move is cut into steps of 0.5 m (`MAX_STEP`) so it doesn't pass through a thin wall. Its collision, model and scenery
@@ -6328,8 +6329,16 @@ station, release, then hold again to fly. A tap at the station returns to the pa
 the bridge coordinates from #988 and #989. Full walkable Shrike interiors are separate work.
 
 See [Rifle aim and Classic flight](#rifle-aim-and-classic-flight-1006) for the two layouts.
-Press E or X to leave the controls. A crew ship released in the air hovers with the player back beside the seat.
+Press E or X to leave the controls. A crew ship returns the player to the deck beside the seat.
 A Shrike pilot returns to the boarding pad. The editor keeps the original placements. Campaign scenery ships stay scripted.
+
+### Leaving the controls in flight (#1006)
+
+In either layout an unpiloted aircraft keeps its world velocity. A hover turns into a vertical drop. A climb
+continues to its apex, and forward or sideways motion carries through the fall. Gravity is 9.81 m/s squared,
+Reloaded's choice to match its shells. No throttle or hover assist remains. A Shrike loses its powered 3 m
+clearance too. Merely visiting the bridge of a parked Shrike does not release it. Taking control again during
+a fall inherits the velocity. Collision and gear state still apply. This adds no impact damage.
 
 The dropship and Atlas cruise at 7 m/s (the e40 reference in #974). Reloaded gives the lighter ships 14 m/s and
 turn rates of 0.65 rather than 0.4 radians per second. The climb rate is the chopper's 8 m/s. The 90 m ceiling
