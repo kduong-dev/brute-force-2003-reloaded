@@ -17,9 +17,14 @@ as many as a map wants, and the map files keep it (#1016: [editor.md](../editor.
 map. The wrecks stay as the game has them, and a map without the ship is as it was: no file is read for it, and nothing of it is drawn, lit
 or solid. Hold E (pad X) at the left pilot seat to fly. Its engines respond to thrust and height.
 See [large aircraft](../play/vehicles.md#large-aircraft) for controls and checks. G at the pilot seat raises the ramp and stows the nose wheels and both skids.
-Press again to deploy them. The skid mounts stay inside the hull as the struts shorten.
-The pads rise 3.24 m. The upper stop comes from the bounding box of the borrowed Atlas leg,
-and the attachment is estimated at 25 cm above the sole. See `play_ship_gear.rs`.
+Press again to deploy them. The one-piece ramp in the #1043 ramp-and-gear design
+is 7.28 m by 1.60 m, with a lowered toe, two pistons and the hull's plate texture below.
+The wheels separate, turn flat, shorten toward the trunnion and swing aft. Two bay doors
+open to let them pass and shut behind them. The rigid shoes follow the ankle curves
+in rig.py and the flaps swing into place. The borrowed welded legs telescope as units,
+an approximation of the separate sleeves in the design. The bay lining is visual.
+Checked the walkable surface with the Phoenix library tests, including slopes, jumps and
+boarding. The hinge collision reaches the deck edge to keep feet from falling into a gap.
 
 Checked on the flat map from the front, side, rear and above. With `BF_PHOENIX=60,0`,
 `BF_TEST_SHIP_WALK="-0.95,-7.65,-2.3"`, `BF_TEST_USE="2,0.5"`,
@@ -113,7 +118,7 @@ its legs; its belly is 3.3 m over the ground.
 
 | Room | Along z (m) | Floor and ceiling (y) | Width, height |
 |---|---|---|---|
-| The ramp (27 degrees on level ground) | -6.0 to 0.6 | from the ground to the cabin's floor | 1.54 m wide, its lower half 1.36; its opening 1.64 wide and 4.9 long |
+| The ramp (27 degrees on level ground) | -6.0 to 0.6 | from the ground to the cabin's floor | 1.60 m wide, its opening 1.64 wide and 4.9 long |
 | The cabin | -6.5 to -0.2 | -3.2; -0.2 | 4.9 wide at the floor, 5.7 at the seats; 3.0 high |
 | Two steps up, 0.3 high and 0.35 deep each | -7.0 to -7.7 | -3.2 to -2.6; -0.2 | 4.9 wide |
 | Behind the pilots | -7.7 to -8.25 | -2.6; -0.2 | 4.9 wide, 2.4 high |

@@ -102,19 +102,21 @@ fn picture(finish: Finish) -> Picture {
 }
 
 /// The ramp: Reloaded's own, which hangs on its struts.
-struct RampHalves {
+struct RampLeaf {
     /// the box round the rooms (`ship_kit::corners`)
     rooms: [Vec3; 2],
 }
 
-impl RampHalves {
+impl RampLeaf {
     /// What is drawn of it, by what it is drawn with: the same finishes however far it is down.
     fn faces(down: f32) -> std::collections::BTreeMap<((Room, Finish), bool), Vec<[bf_viewer::ship_rooms::clip::Vertex; 3]>> {
-        faces(&ramp::faces(down).faces)
+        let mut parts = faces(&ramp::faces(down).faces);
+        parts.insert(((Room::Outside, Finish::Post), true), ramp::underside(down));
+        parts
     }
 }
 
-impl Gangway for RampHalves {
+impl Gangway for RampLeaf {
     fn turns(&self) -> (f32, f32) {
         (ramp::LEAST, ramp::MOST)
     }
@@ -124,7 +126,7 @@ impl Gangway for RampHalves {
     }
 
     fn drawn(&self, down: f32) -> Vec<(Mesh, Transform)> {
-        RampHalves::faces(down).values().map(|tris| (mesh(tris), Transform::IDENTITY)).collect()
+        RampLeaf::faces(down).values().map(|tris| (mesh(tris), Transform::IDENTITY)).collect()
     }
 
     fn solid(&self, down: f32) -> Vec<([Vec3; 3], u8)> {
@@ -154,7 +156,7 @@ pub(super) fn build(base: Game, dir: &Path, falls: bool) -> Result<Built, String
     // what is drawn: the outside, the guns, the rooms, the ramp, the glass, the furniture
     let mut looks = Looks::new(stock.props.materials, &[Room::Inside]);
     ships::gear::hull(&mut looks, &ship.hull, Model::Phoenix);
-    let (outside, rooms, ramp) = (looks.parts.len(), faces(&ship.faces), RampHalves::faces(ramp::MOST));
+    let (outside, rooms, ramp) = (looks.parts.len(), faces(&ship.faces), RampLeaf::faces(ramp::MOST));
     // (its guns, each of their pieces about the point it turns on)
     let (aim, guns) = (Aim::from_env(), ship.turret.iter().flat_map(|t| &t.pieces));
     for p in guns.clone() {
@@ -172,7 +174,8 @@ pub(super) fn build(base: Game, dir: &Path, falls: bool) -> Result<Built, String
         looks.parts.push(Part { mesh: mesh(tris), look });
     }
     for &((room, finish), both) in ramp.keys() {
-        let look = looks.finish(picture(finish), inside(room), both);
+        let surface = if finish == Finish::Post { Picture::Game(bf_viewer::phoenix::hull::PLATES, None) } else { picture(finish) };
+        let look = looks.finish(surface, inside(room), both);
         looks.ramp.push(look);
     }
     looks.glass(&ship.glass, GLASS);
@@ -183,7 +186,7 @@ pub(super) fn build(base: Game, dir: &Path, falls: bool) -> Result<Built, String
     let (hull, glass, triangles) = (count(&ship.hull), ship.glass.len(), |of: &std::collections::BTreeMap<_, Vec<_>>| of.values().map(Vec::len).sum::<usize>());
     let guns_solid = ship.turret.as_ref().map(|t| t.solid(aim.turn, aim.tilt)).unwrap_or_default();
     let body = Body {
-        ramp: Box::new(RampHalves { rooms: corners(&ship.faces) }), solid: [ship.solid, guns_solid, furniture.solid].concat(), blocker: [ship.blocker, furniture.blocker].concat(),
+        ramp: Box::new(RampLeaf { rooms: corners(&ship.faces) }), solid: [ship.solid, guns_solid, furniture.solid].concat(), blocker: [ship.blocker, furniture.blocker].concat(),
         feet: ship.feet, sole: SOLE, lamps: looks.lamps(&lamps()), rooms: 1, indoor: INDOOR, shade: Some(SHADE), jets: Some(&JETS), hangs: 0.0,
     };
     said.push(format!("{name}: {} parts ({outside} the hull, {of_guns} the guns, {} the ramp, {more} the furniture), triangles: hull {hull}, guns {guns}, rooms {}, ramp {}, \

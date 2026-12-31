@@ -92,14 +92,14 @@ impl Ship {
 }
 
 /// The kit's named children. The Phoenix guns remain separate.
-const PARTS: [&str; 5] = ["nose strut", "nose wheels", "left skid", "right skid", "Phoenix skid pads"];
+const PARTS: [&str; 11] = ["nose strut", "nose wheels", "left skid", "right skid", "left shoe", "right shoe",
+    "right wheel", "left wheel door", "right wheel door", "left skid flap", "right skid flap"];
 
 /// Top of the Phoenix leg envelope, from the borrowed Atlas leg's upper bound in phoenix/hull.rs.
 const LEG_TOP: f32 = -6.63 + (5.05 + 0.94) * 0.82;
 /// Estimated attachment to the rigid pad, just above its sole. Travel matches the existing gear.
 const LEG_FOOT: f32 = -6.63 + 0.25;
-/// Upward travel in metres for the pads under the Phoenix side armour (#1043).
-const PAD_RISE: f32 = 3.24;
+
 
 /// Match welded parts against the boxes used to borrow the Atlas legs in phoenix/hull.rs.
 /// Transform the bounds back to Atlas space for the Phoenix's mirrored wheels and scaled skids.
@@ -109,7 +109,7 @@ fn leg(model: Model, lo: Vec3, hi: Vec3) -> Option<usize> {
     let nose = |p: Vec3| p + delta;
     if lo.x >= -1. && hi.x <= 1. && nose(lo).y >= -1.02 && nose(hi).y <= 2.72
         && nose(lo).z >= -17.82 && nose(hi).z <= -16.38 {
-        return Some(if nose(hi).y <= 0.32 { 1 } else { 0 });
+        return Some(if nose(hi).y > 0.32 { 0 } else if phoenix && lo.x + hi.x > 0. { 6 } else { 1 });
     }
     let skid = |p: Vec3| {
         let p = p.with_x(p.x.abs());
@@ -120,7 +120,7 @@ fn leg(model: Model, lo: Vec3, hi: Vec3) -> Option<usize> {
         ((a.x.min(b.x) >= 3.08 && b.y <= 5.07 && a.z >= -1.62 && b.z <= 1.22) ||
          (a.x.min(b.x) >= 5.88 && b.y <= 0.02 && a.z >= -4.72 && b.z <= 3.82)) {
         // Keep both long shoes rigid while the struts telescope. Use the pad box above.
-        if phoenix && a.x.min(b.x) >= 5.88 && b.y <= 0.02 { return Some(4); }
+        if phoenix && a.x.min(b.x) >= 5.88 && b.y <= 0.02 { return Some(if lo.x < 0. { 4 } else { 5 }); }
         return Some(if lo.x < 0. { 2 } else { 3 });
     }
     None
@@ -129,6 +129,10 @@ fn leg(model: Model, lo: Vec3, hi: Vec3) -> Option<usize> {
 /// Split the moving groups before uploading the shared kit, preserving materials and winding.
 /// Use the same centimetre weld as phoenix/hull.rs. Only complete connected parts move.
 pub(in crate) fn hull<R: Copy + PartialEq>(looks: &mut ship_kit::Looks<R>, hull: &[Sheet], model: Model) {
+    use bf_viewer::ship_rooms::clip::{fan, less, Cell};
+    if model == Model::Phoenix { covers(looks); }
+    // The wheel bay in rig.py stops below the cockpit floor.
+    let bay = Cell::of_box(Vec3::new(-1.56,-3.6,-9.86),Vec3::new(1.56,-2.4,-7.21));
     let tris: Vec<_> = hull.iter().enumerate().flat_map(|(geoset, s)| s.tris.iter().map(move |&corners| Triangle { corners, geoset })).collect();
     let groups = pieces(&tris, 100.);
     let mut bounds = std::collections::HashMap::new();
@@ -144,7 +148,12 @@ pub(in crate) fn hull<R: Copy + PartialEq>(looks: &mut ship_kit::Looks<R>, hull:
     }).collect());
     for (t, g) in tris.into_iter().zip(groups) {
         let (lo, hi) = bounds[&g];
-        sheets[leg(model, lo, hi).unwrap_or(PARTS.len())][t.geoset].tris.push(t.corners);
+        let group = leg(model, lo, hi).unwrap_or(PARTS.len());
+        let out = &mut sheets[group][t.geoset].tris;
+        if model == Model::Phoenix && group == PARTS.len() && t.corners.iter().any(|v| v.at.y < -2.4)
+            && t.corners.iter().any(|v| v.at.z < -7.21) && t.corners.iter().any(|v| v.at.z > -9.86) {
+            for polygon in less(&t.corners, &bay) { out.extend(fan(&polygon)); }
+        } else { out.push(t.corners); }
     }
     for (index, mut set) in sheets.into_iter().enumerate() {
         set.retain(|s| !s.tris.is_empty());
@@ -224,21 +233,116 @@ impl Gear {
 /// Soft stops at both limits, with the same poses on the return stroke.
 fn eased(t: f32) -> f32 { t * t * (3. - 2. * t) }
 
-/// Hinge and travel estimates from the leg bounds above. Swing the nose leg aft, roll the axle
-/// flat about its own centre and draw the main legs vertically into their wells.
-fn pose(model: Model, i: usize, t: f32) -> Transform {
-    let phoenix = model == Model::Phoenix;
-    if i >= 2 {
-        if !phoenix { return Transform::from_translation(Vec3::Y * t * 3.6); }
-        let rise = t * PAD_RISE;
-        if i == 4 { return Transform::from_translation(Vec3::Y * rise); }
-        // Translating the full strut pushed its cap through the roof. Hold the upper
-        // mount in the well while the lower end follows the shoe throughout a reversal.
-        let scale = 1. - rise / (LEG_TOP - LEG_FOOT);
-        return Transform::from_translation(Vec3::Y * LEG_TOP * (1. - scale))
-            .with_scale(Vec3::new(1., scale, 1.));
+/// Ease one interval in the design's three-second retraction sequence. Deployment runs it backwards.
+fn phase(g: f32, start: f32, end: f32) -> f32 {
+    eased(((g * 3. - start) / (end - start)).clamp(0., 1.))
+}
+
+/// Rotate about a line in the ship frame without moving its first point.
+fn hinge_pose(a: Vec3, axis: Vec3, angle: f32) -> Transform {
+    let rotation = Quat::from_axis_angle(axis.normalize(), angle);
+    Transform::from_translation(a - rotation * a).with_rotation(rotation)
+}
+
+/// The #1043 ramp-and-gear rig's wheel, trunnion and skid paths. The existing welded
+/// leg meshes telescope as a whole between their attachments instead of sliding in sections.
+fn phoenix_pose(i: usize, g: f32) -> Transform {
+    if g == 0. { return Transform::IDENTITY; }
+    let side = if matches!(i, 1 | 2 | 4 | 7 | 9) { -1. } else { 1. };
+    if i >= 9 {
+        let open = phase(g, 0., 0.40) - phase(g, 1.85, 2.20);
+        return hinge_pose(Vec3::new(side * 3.17,-2.92,9.55), Vec3::new(-0.27 * side,0.35,1.8),
+            -side * 128_f32.to_radians() * open);
     }
-    let hinge = if phoenix { Vec3::new(0., -3.1, -9.6) } else { Vec3::new(0.19, 2.55, -17.) };
+    if i >= 7 {
+        let open = phase(g,0.,0.55) - phase(g,2.30,2.90);
+        return hinge_pose(Vec3::new(side * 1.67,-2.667,-9.8), Vec3::new(0.,-0.645,2.5),
+            side * 93_f32.to_radians() * open);
+    }
+    if (2..=5).contains(&i) {
+        let t = phase(g,0.30,2.75);
+        let ankle = Vec2::new(6.4,-5.92);
+        let a = ankle.lerp(Vec2::new(4.75,-3.60),t);
+        let b = Vec2::new(4.75,-3.60).lerp(Vec2::new(4.08,-2.60),t);
+        let travel = a.lerp(b,t) - ankle;
+        if i >= 4 { return Transform::from_xyz(side * travel.x, travel.y, 0.); }
+        let scale = 1. - travel.y / (LEG_TOP - LEG_FOOT);
+        return Transform::from_xyz(side * travel.x, LEG_TOP * (1. - scale), 0.)
+            .with_scale(Vec3::new(1.,scale,1.));
+    }
+    let pivot = Vec3::new(0., -2.70, -9.31);
+    let axle = Vec3::new(0., -6.02, -9.76);
+    let axis = (axle - pivot).normalize();
+    let reach = axle.distance(pivot);
+    let length = reach + (1.285 - reach) * phase(g,0.35,1.35);
+    let swing = hinge_pose(pivot, Vec3::X, -(79_f32.to_radians() + axis.z.abs().asin()) * phase(g,1.15,2.30));
+    if i == 0 {
+        let scale = length / reach;
+        return swing.mul_transform(Transform::from_translation(pivot * (1. - scale) * Vec3::new(0.,1.,1.))
+            .with_scale(Vec3::new(1.,scale,scale)));
+    }
+    let roll = phase(g,0.30,1.20);
+    let out = eased((roll / 0.55).min(1.));
+    let angle = eased(((roll - 0.25) / 0.75).max(0.)) * std::f32::consts::FRAC_PI_2;
+    let mut wheel = hinge_pose(axle + Vec3::X * side * 0.46, axis, side * angle);
+    wheel.translation += axis * (length - reach) + Vec3::X * side * 0.42 * out;
+    swing.mul_transform(wheel)
+}
+
+/// The paired wheel doors and skid well flaps from the Phoenix rig. Shape the notch
+/// round the extended strut and use the same underside plates as the ramp.
+fn covers<R: Copy + PartialEq>(looks: &mut ship_kit::Looks<R>) {
+    use bf_viewer::ship_rooms::clip::{fan, Vertex};
+    // The inside of the bay follows the three steps under the pilots' feet.
+    let mut bay = bf_viewer::ship_rooms::walls::Walls::default();
+    let dark = bf_viewer::ship_rooms::walls::Look::new(0u8).hollow();
+    for (front,back,y) in [(-9.86,-8.25,-2.32),(-8.25,-7.35,-2.62),(-7.35,-7.21,-2.92)] {
+        let at = |x,z| Vec3::new(x,y,z);
+        bay.face(&[at(-1.56,front),at(1.56,front),at(1.56,back),at(-1.56,back)],Vec3::NEG_Y,dark);
+        let bottom = |z: f32| -3.30 + (-7.3-z).max(0.) * 0.8 / 3.1;
+        for x in [-1.56,1.56] {
+            bay.face(&[at(x,front),at(x,back),at(x,back).with_y(bottom(back)),at(x,front).with_y(bottom(front))],Vec3::X,dark);
+        }
+        let edge = if back == -7.21 { bottom(back) } else { y - 0.30 };
+        bay.face(&[at(-1.56,back),at(1.56,back),at(1.56,back).with_y(edge),at(-1.56,back).with_y(edge)],Vec3::NEG_Z,dark);
+    }
+    for tris in ship_kit::faces(&bay.faces).values() {
+        let look = looks.finish(ship_kit::Picture::Plain(ship_kit::DARK),None,true);
+        looks.parts.push(ship_kit::Part { mesh: ship_kit::mesh(tris), look });
+    }
+    for i in 7..=10 {
+        let s = if i % 2 == 1 { -1. } else { 1. };
+        let mut triangles = vec![];
+        let mut quad = |points: [Vec3; 4]| {
+            let normal = (points[1] - points[0]).cross(points[2] - points[0]).normalize();
+            triangles.extend(fan(&points.map(|at| Vertex { at, normal, uv: Vec2::new(at.x,-at.z) * 0.2 })));
+        };
+        if i <= 8 {
+            let p = |x: f32,z: f32| Vec3::new(s*x, -3.026 - 11_f32.to_radians().tan() * (z+9.31), z);
+            let rim = |z: f32| Vec3::new(s*1.67, -3.312 + (-7.3-z).max(0.) * 0.8 / 3.1,z);
+            for (a,b,x) in [(-9.8,-9.65,0.),(-9.65,-9.04,0.275),(-9.04,-7.26,0.)] {
+                quad([p(x,a),p(1.55,a),p(1.55,b),p(x,b)]);
+                quad([p(1.55,a),rim(a),rim(b),p(1.55,b)]);
+            }
+            for z in [-9.80,-7.26] {
+                quad([p(0.,z),p(1.55,z),rim(z),rim(z).with_x(0.)]);
+            }
+        } else {
+            quad([Vec3::new(s*3.17,-2.92,9.55),Vec3::new(s*2.90,-2.57,11.35),
+                Vec3::new(s*3.48,-2.67,11.35),Vec3::new(s*3.48,-2.67,9.55)]);
+        }
+        let look = looks.finish(ship_kit::Picture::Game(bf_viewer::phoenix::hull::PLATES, None), None, true);
+        looks.pieces.push(ship_kit::Piece { name: PARTS[i], at: Transform::IDENTITY,
+            parts: vec![ship_kit::Part { mesh: ship_kit::mesh(&triangles), look }] });
+    }
+}
+
+/// Use each aircraft's own gear motion, keeping the Atlas leg timing from the original pilot control.
+fn pose(model: Model, i: usize, t: f32) -> Transform {
+    if model == Model::Phoenix { return phoenix_pose(i, t); }
+    let t = eased(t);
+    if i >= 2 { return Transform::from_translation(Vec3::Y * t * 3.6); }
+    let hinge = Vec3::new(0.19, 2.55, -17.);
     let axle = hinge - Vec3::Y * 2.95;
     let swing = Quat::from_rotation_x(-t * std::f32::consts::FRAC_PI_2);
     let wheel = if i == 1 { Quat::from_rotation_z(t * std::f32::consts::FRAC_PI_2) } else { Quat::IDENTITY };
@@ -343,7 +447,7 @@ pub(super) fn animate(mut commands: Commands, pilot: Res<ship_flight::Pilot>, ke
         }
         if old.1 != gear.legs || gear.refit {
             for &(i, e) in &gear.parts {
-                commands.entity(e).insert(pose(ship.model, i, eased(gear.legs)));
+                commands.entity(e).insert(pose(ship.model, i, gear.legs));
             }
         }
         let ramp_stop = old.0 != gear.ramp && (gear.ramp == 0. || gear.ramp == 1.);
@@ -466,14 +570,30 @@ mod tests {
     fn phoenix_mounts_stay_in_the_wells() {
         for step in 0..=45 {
             let t = eased(step as f32 / 45.);
-            let pad = pose(Model::Phoenix, 4, t);
-            assert_eq!(pad.scale, Vec3::ONE);
             for i in [2, 3] {
+                let pad = pose(Model::Phoenix, i + 2, t);
+                assert_eq!(pad.scale, Vec3::ONE);
                 let leg = pose(Model::Phoenix, i, t);
                 assert!((leg.transform_point(Vec3::Y * LEG_TOP).y - LEG_TOP).abs() < 1e-5);
                 let foot = Vec3::Y * LEG_FOOT;
                 assert!(leg.transform_point(foot).distance(pad.transform_point(foot)) < 1e-5);
             }
+        }
+    }
+
+    /// Design endpoints from #1043's rig. Each wheel turns independently and fits behind its door.
+    #[test]
+    fn phoenix_wheels_fold_and_covers_close() {
+        for (i,side) in [(1,-1.),(6,1.)] {
+            let hub = Vec3::new(side * 0.46,-6.02,-9.76);
+            let pose = phoenix_pose(i, 1.);
+            let up = pose.transform_point(hub);
+            assert!((up.x - side * 0.88).abs() < 0.001 && up.y > -3. && up.z > -8.2);
+            assert!((pose.rotation * Vec3::X).y.abs() > 0.95);
+        }
+        for i in 7..=10 {
+            assert!(phoenix_pose(i,0.25).rotation.angle_between(Quat::IDENTITY) > 1.);
+            assert!(phoenix_pose(i,1.).rotation.angle_between(Quat::IDENTITY) < 0.001);
         }
     }
 
