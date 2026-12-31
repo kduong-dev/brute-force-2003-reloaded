@@ -1409,8 +1409,9 @@ fn squad_around(start: usize, origin: Option<(Vec3, f32)>, deathmatch: bool, spa
 /// place (a map's start, the map editor's play from here), its whole spacing round the flat
 /// floor's origin; on the floor (under `origin`'s height + 1 m; on the map editor's ground on its
 /// terrain or over it, `stand_y`, #194) and out of the walls there; a place past the edge of a map
-/// that ends at its ground on the ground inside it (#674, play_editor_edge.rs `onto_ground`: a 16 m
-/// ground's edge is in the formation's back rank); one in the rock of the map editor's volume ground,
+/// that ends at its ground on the ground inside it (#674, play_editor_edge.rs `off_void`: a 16 m
+/// ground's edge is in the formation's back rank), or on what the leader stands on there (#1022); one in
+/// the rock of the map editor's volume ground,
 /// or round a leader in a cave in the hill past the rock's cells, brought toward him into his cave
 /// (#714, `into_cave`). `squad_around`'s, and the test map's squad menu's for a member it adds (#302,
 /// play_testsquad.rs).
@@ -1430,7 +1431,8 @@ fn formation_place(origin: Option<(Vec3, f32)>, place: usize) -> Vec3 {
         Some((at, yaw)) => Vec3::new(at.x, 0.0, at.z) + Quat::from_rotation_y(yaw) * Vec3::new(f.x * 0.5, 0.0, f.y * 0.5),
         None => Vec3::new(f.x, 0.0, f.y),
     };
-    if let Some(on) = editor_edge::onto_ground(position.xz(), world::Body::Character) {
+    let feet = Vec3::new(position.x, origin.map_or(GROUND, |(at, _)| at.y), position.z);
+    if let Some(on) = editor_edge::off_void(feet, origin.map(|(at, _)| at), world::Body::Character) {
         position = Vec3::new(on.x, 0.0, on.z);
     }
     // (#714: a place in the rock, or round a leader in a cave in the hill past it, in his cave)
