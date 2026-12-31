@@ -118,6 +118,13 @@ const NOISES: [(u32, Noise, Noise); 12] = [
     (0xFDA9_208E, (0xFA7F_5D3F, 10.0, 25.0), (0xFA7F_5D3F, 10.0, 25.0)),
     (0x0D8A_A8F7, (0xFA7F_5D3F, 10.0, 25.0), (0xFA7F_5D3F, 10.0, 25.0)),
 ];
+/// #1043 uses the e10 ramp and military automatic door cues at their usual distances.
+pub(super) fn ship_noise(ramp: bool, closing: bool) -> (u32, f32, f32) {
+    let arch = if ramp { 0x1E50_B5E0 } else { 0xE7FB_17BB };
+    let (_, open, shut) = NOISES.into_iter().find(|n| n.0 == arch).expect("ship door sounds");
+    if closing { shut } else { open }
+}
+
 /// Whose libraries a sound is read from where the map's own lack it: a level that has each. Beside it the name its wave has in that
 /// level's language bank (`ml-sounds/en/<level>-en.xwb`, by the file record's offset).
 const DONORS: [(u32, &str); 10] = [
@@ -506,14 +513,15 @@ struct Borrowed {
 
 /// Makes what the first door that works needs on a map: the map's book and, on the flat floor, which has no list of usables
 /// (play.rs `setup`), an empty one for the switches.
-fn ready(mut commands: Commands, doors: Query<(), With<PlacedDoor>>, books: Query<(), With<Book>>, usables: Option<Res<Usables>>) {
-    if doors.is_empty() {
+fn ready(mut commands: Commands, doors: Query<(), With<PlacedDoor>>, ships: Query<(), With<ships::Ship>>,
+         books: Query<(), With<Book>>, usables: Option<Res<Usables>>) {
+    if doors.is_empty() && ships.is_empty() {
         return;
     }
     if books.is_empty() {
         commands.spawn((Book::default(), Name::new("placed doors")));
     }
-    if usables.is_none() {
+    if !doors.is_empty() && usables.is_none() {
         commands.insert_resource(Usables::empty());
     }
 }
@@ -729,7 +737,7 @@ fn let_fall(door: &PlacedDoor, at: &Mat4, was: [bool; 2], blocks: [bool; 2], loo
 /// The sounds the map's doors make that its libraries lack, read from other levels' (DONORS; `Game::load_sounds_from`), each asked for
 /// once a map: on a thread, as they open whole archives, and merged when it's done, as a placed hummer's are
 /// (play_placed_vehicles.rs `take_sounds`). A run made to repeat (`determinism::on`) reads them at once.
-fn sounds(mut books: Query<&mut Book>, doors: Query<&PlacedDoor>, placements: Res<Placements>, mut game: ResMut<GameData>,
+fn sounds(mut books: Query<&mut Book>, doors: Query<&PlacedDoor>, ships: Query<(), With<ships::Ship>>, placements: Res<Placements>, mut game: ResMut<GameData>,
           mut cache: ResMut<SoundCache>, player: Res<Player>) {
     let Ok(mut book) = books.single_mut() else { return };
     let book = &mut *book;
@@ -740,6 +748,9 @@ fn sounds(mut books: Query<&mut Book>, doors: Query<&PlacedDoor>, placements: Re
         if placements.get(d.id).and_then(|p| p.thing.door()).is_some_and(|s| s.how == Opens::Red) {
             wanted.push(door_switches::COVER_SOUND);
         }
+    }
+    if !ships.is_empty() {
+        wanted.extend([false, true].map(|closing| ship_noise(true, closing).0));
     }
     wanted.retain(|&id| book.asked.insert(id) && !game.0.sounds.has(id));
     if !wanted.is_empty() {

@@ -174,6 +174,8 @@ pub(super) struct Gear {
     leaves: [Option<Entity>; 2],
     pub(super) square: Option<(Handle<LevelMaterial>, LinearRgba)>,
     blocked: bool,
+    /// Previous direction per mechanism, so a held control only plays one start cue.
+    motion: [i8; 2],
     ramp: f32,
     legs: f32,
     refit: bool,
@@ -245,12 +247,26 @@ fn pose(model: Model, i: usize, t: f32) -> Transform {
     Transform { translation, rotation, ..default() }
 }
 
+/// Start the level's own cue when motion starts or reverses, never every frame.
+fn motion_cue(last: &mut i8, delta: f32, ramp: bool, distance: f32, game: &Game, player: &mut Player) {
+    let direction = (delta > 0.) as i8 - (delta < 0.) as i8;
+    if std::mem::replace(last, direction) == direction || direction == 0 { return; }
+    let (id, full, silent) = placed_doors::ship_noise(ramp, direction > 0);
+    let gain = triggers::sounds::distance_gain(distance, full, silent) * game.sounds.params(id).map_or(1., |p| p.volume);
+    if gain > 0. && game.sounds.has(id) {
+        player.sound_queue.push((id, gain));
+        if std::env::var_os("BF_SOUND_LOG").is_some() {
+            println!("ship mechanism: ramp={ramp} direction={direction} h_{id:08x} gain {gain:.2}");
+        }
+    }
+}
+
 /// Pilot G controls the undercarriage. The Atlas switch can keep a parked ramp closed while occupied.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn animate(mut commands: Commands, pilot: Res<ship_flight::Pilot>, keys: Res<ButtonInput<KeyCode>>,
     time: Res<Time>, blocks: driving::Blocks, mut ships: Query<(Entity, &mut Ship, Has<ship_flight::Airborne>)>,
     frames: Query<&Transform>, kits: Query<&Kit>, mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<LevelMaterial>>, player: Res<Player>, squad: Res<Squad>) {
+    mut materials: ResMut<Assets<LevelMaterial>>, mut player: ResMut<Player>, squad: Res<Squad>, game: Res<GameData>) {
     let dt = frame_dt(&time);
     if dt <= 0. { return; }
     let toggle = keys.just_pressed(KeyCode::KeyG) && blocks.held() == driving::Held::None && !score_board::is_open();
@@ -303,6 +319,16 @@ pub(super) fn animate(mut commands: Commands, pilot: Res<ship_flight::Pilot>, ke
         }
         let old = (gear.ramp, gear.legs, gear.door);
         let changed = gear.step(ship.model, dt);
+        if changed || gear.motion != [0, 0] {
+            let ears = player.position + Vec3::Y * (GROUND + player.height);
+            // Place the source at the hinge (Atlas estimate from the hold floor).
+            let hinge = if ship.model == Model::Atlas { Vec3::new(0., 2.36, -4.9) } else { Vec3::new(0., -3.25, -5.95) };
+            let ramp = place.transform_point(hinge);
+            // The pilot hears the mechanism through the hull even on the longer Atlas.
+            let distance = if piloted { 0. } else { ears.distance(ramp) };
+            motion_cue(&mut gear.motion[0], gear.ramp - old.0, true, distance, &game.0, &mut player);
+            motion_cue(&mut gear.motion[1], gear.door - old.2, false, ears.distance(place.transform_point(PANEL)), &game.0, &mut player);
+        }
         if !changed && !gear.refit { continue; }
         let down = gear.down * (1. - eased(gear.ramp));
         if old.0 != gear.ramp || gear.refit {

@@ -6367,6 +6367,14 @@ can operate the ramp and inner door on foot without stowing the legs. Collision 
 number at the ends of travel. During motion the previous fit remains. Atlas checks the player and squad at the ramp.
 The Phoenix pilot control has no obstacle check.
 
+Ramps on both crewed ships and the Atlas sliding leaves play the level's automatic
+military door pair (metal_door_1 and metal_gate_05_close). The placed-door loader supplies
+missing effects even on maps without placed gates. Each moving mechanism starts its own cue
+on motion or reversal. Distance follows the e10 ramp and military door entries. The pilot
+hears the ramp at cabin volume. The estimated hinge positions and cabin gain are Reloaded
+choices. Check with the Atlas panel sequence and `BF_SOUND_LOG=1` for the mechanism, direction,
+wave and gain.
+
 Checked in private flat-map flights at 15 fps using the pilot seats above, with
 `BF_TEST_KEYS="3,w,3;4,v,13;7,g,0.6;11,g;15,g;16,g"` and `BF_TEST_MOUSE="4.4,22,-15,1"`.
 A held G stowed each set once. The view from below showed the wheels and skids drawing up
