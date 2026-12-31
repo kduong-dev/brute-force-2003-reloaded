@@ -728,11 +728,12 @@ fn draw(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Triggers>, game:
     draw_prompt(&mut commands, &mut hud, &font.0, &game.0.strings, &mut nodes, &use_panel, &player, &stamina, shown.0[0]);
 }
 
-/// The prompt line's kind (2: "Hold " and the X glyph; 0: the words alone) and words for a
+/// The prompt line's kind (1 for Press X, 2 for Hold X, 0 for words alone) and words for a
 /// prompt (`Prompt`, FUN_000aa600's cases), from the string table.
 fn prompt_words(prompt: &Prompt, strings: &HashMap<u32, String>) -> (i64, String) {
     let text = |id: u32, fallback: &str| strings.get(&id).cloned().unwrap_or_else(|| fallback.to_string());
     match prompt {
+        Prompt::Press(words) => (1, (*words).into()),
         Prompt::Activate(what) => (PROMPT_KIND, text(S_TO_ACTIVATE, "to activate %s.").replacen("%s", what, 1)),
         Prompt::Swap { name, shots: None } => (PROMPT_KIND, text(S_TO_SWAP, "to swap %s.").replacen("%s", name, 1)),
         Prompt::Swap { name, shots: Some(n) } => (PROMPT_KIND, text(S_TO_SWAP_SHOTS, "to swap %s. (%d shots)").replacen("%s", name, 1)

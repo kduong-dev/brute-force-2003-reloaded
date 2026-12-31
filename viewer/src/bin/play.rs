@@ -2636,6 +2636,8 @@ pub enum Prompt {
     /// a world button or a console: "Hold [X] to activate %s." with its name (h_f9d29692; its
     /// type's display name, "panel" or "console", #262)
     Activate(String),
+    /// A single press of the use button, as on the Atlas ramp panel (#1043).
+    Press(&'static str),
     /// a lying gun the character can take: "Hold [X] to swap %s." (h_f1285f72) with its display
     /// name, or "... (%d shots)" (h_e456c40f) with its rounds for a gun with no magazine and no
     /// ammo-regen (#17)

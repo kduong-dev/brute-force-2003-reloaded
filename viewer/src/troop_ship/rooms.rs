@@ -43,12 +43,12 @@ const HOLD_WALL: f32 = 1.92;
 /// Where those walls end at the nose (z), over the ramp.
 const HOLD_FRONT: f32 = -13.67;
 /// Where they end at the back room (z): its side of the wall with the door.
-pub(super) const HOLD_BACK: f32 = 2.9;
+pub const HOLD_BACK: f32 = 2.9;
 /// The hold's own end wall (the game's, with the door in it).
-pub(super) const HOLD_END: f32 = 2.77;
+pub const HOLD_END: f32 = 2.77;
 /// The door as it stands open: half its width, its foot and its top (the door's own in the game's
 /// picture of it).
-pub(super) const DOOR: (f32, f32, f32) = (0.77, 3.85, 7.81);
+pub const DOOR: (f32, f32, f32) = (0.77, 3.85, 7.81);
 
 /// The stations along the ship (z) where the outline of the galleries beside the hold is taken from the hull (`Loft::main`).
 const GALLERY: [f32; 17] = [-14.2, -13.5, -12.0, -10.5, -9.0, -7.5, -6.0, -5.2, -4.2, -3.45, -3.35, -2.4, -1.4, 0.0, 1.3, 2.6, 2.8];

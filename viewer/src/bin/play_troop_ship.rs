@@ -103,6 +103,10 @@ pub(super) fn build(base: Game, dir: &Path) -> Result<Built, String> {
     let ramp = files.ramp_sheets();
     looks.ramp = looks.of_sheets(&ramp, None, |_| ());
     looks.sheets(&ship.hold, Some(Room::Hold), |_| ());
+    for (i, leaf) in ship.leaves.iter().enumerate() {
+        let parts = looks.dressed(leaf, Some(Room::Hold), |m| (m.cull_mode, m.double_sided) = (None, true));
+        looks.pieces.push(ship_kit::Piece { name: ships::gear::LEAVES[i], at: ships::gear::leaf_pose(i, 0.), parts });
+    }
     looks.sheets(&ship.lining, Some(Room::Upper), |_| ());
     let (outside_and_hold, rooms) = (looks.parts.len() + ramp.len(), faces(&ship.faces));
     for (&((room, finish), both), tris) in &rooms {
@@ -121,6 +125,24 @@ pub(super) fn build(base: Game, dir: &Path) -> Result<Built, String> {
         furniture = furnish(&stock, &ship);
         said.push(format!("{name}: {} of {} props put down; read {}, {waited_ms:.0} ms of it waited for", furniture.count, props().len(), stock.props.summary()));
         looks.read_from(stock.props.materials);
+        // Furniture is batched by room and material. Give only the ramp panel's
+        // existing square its own material instance, preserving both texture maps.
+        for part in &mut furniture.shapes.parts {
+            if part.look != (Room::Main, 0x0D0B_1E6D) { continue; }
+            let mut square = part.clone();
+            square.indices.clear();
+            for tri in std::mem::take(&mut part.indices).chunks_exact(3) {
+                let on_panel = tri.iter().all(|&i| Vec3::from(part.positions[i as usize]).distance(ships::gear::PANEL) < 0.12);
+                if on_panel { square.indices.extend_from_slice(tri); }
+                else { part.indices.extend_from_slice(tri); }
+            }
+            if !square.indices.is_empty() {
+                let look = looks.room_look(part.look.1, Room::Main);
+                looks.pieces.push(ship_kit::Piece { name: ships::gear::SWITCH, at: Transform::IDENTITY,
+                    parts: vec![Part { mesh: square.mesh(), look }] });
+            }
+        }
+        furniture.shapes.parts.retain(|part| !part.indices.is_empty());
         looks.furniture(&furniture);
     }
     let of_furniture = furniture.shapes.parts.iter().map(|p| p.indices.len() / 3).sum::<usize>();

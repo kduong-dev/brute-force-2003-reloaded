@@ -1,6 +1,95 @@
-//! Pilot-operated gear for the two ships with interiors (#1043). The parked kit remains open.
+//! Pilot-operated gear and the Atlas hold panel (#1043).
 use super::*;
 use bf_viewer::ship_rooms::{pieces, Sheet, Triangle};
+
+use bf_viewer::troop_ship::{rooms::{DOOR, HOLD_BACK, HOLD_END, MAIN_DECK}, LEAF_SLID};
+
+/// Child names match the positive and negative halves of the picture in troop_ship::hold_parts.
+pub(crate) const LEAVES: [&str; 2] = ["Atlas starboard door", "Atlas port door"];
+
+/// Centre of the 15 cm square on #1043's wall panel, measured in the assembled
+/// Atlas at the four corners of material h_0d0b1e6d. Also the use ring's target.
+pub(crate) const PANEL: Vec3 = Vec3::new(1.7055, 5.355, 2.976);
+
+/// A separate draw of the existing square so each Atlas can tint it independently.
+pub(crate) const SWITCH: &str = "Atlas ramp switch";
+
+/// Slide the picture back to its seam, keeping the open offset of the original interior.
+pub(crate) fn leaf_pose(i: usize, shut: f32) -> Transform {
+    let side = if i == 0 { 1. } else { -1. };
+    Transform::from_translation(Vec3::new(side * LEAF_SLID.x, 0., LEAF_SLID.y) * (1. - eased(shut)))
+}
+
+/// Only the exposed part of each leaf needs collision. The wall covers the rest.
+fn door_solid(shut: f32) -> Vec<([Vec3; 3], u8)> {
+    let mut solid = Vec::new();
+    if shut <= 0. { return solid; }
+    for i in 0..2 {
+        let offset = leaf_pose(i, shut).translation;
+        let edge = if i == 0 { DOOR.0 } else { -DOOR.0 };
+        let a = Vec3::new(offset.x, DOOR.1, HOLD_END + offset.z);
+        let b = a.with_x(edge);
+        let c = b.with_y(DOOR.2);
+        let d = a.with_y(DOOR.2);
+        for tri in [[a, b, c], [a, c, d], [c, b, a], [d, c, a]] {
+            solid.push((tri, bf_viewer::ship_rooms::HOLLOW_METAL));
+        }
+    }
+    solid
+}
+
+/// Reach is Reloaded tuning. Stay on this deck and on the panel side of the wall.
+/// A person caught in the hold can open from the other side at the seam (#1043).
+fn reach(feet: Vec3, closing: bool) -> Option<Vec3> {
+    if (feet.y - MAIN_DECK).abs() > 0.85 { return None; }
+    if feet.z >= HOLD_BACK && feet.xz().distance(Vec2::new(1.36, 2.98)) < 1.65 {
+        Some(PANEL)
+    } else if closing && (HOLD_END - 1.5..=HOLD_END).contains(&feet.z) && feet.x.abs() < 1.25 {
+        Some(Vec3::new(0., PANEL.y, HOLD_END))
+    } else { None }
+}
+
+/// Conservative crew envelope from the deck extents in maps/troop-ship.md.
+/// Empty parked ships must be boardable again even if the last occupant respawns.
+fn aboard(p: Vec3) -> bool {
+    (2.2..11.9).contains(&p.y) && p.x.abs() < 5. && (-20.0..10.9).contains(&p.z)
+}
+
+/// Leave shoulder room at the seam. A player standing beside the panel clears it.
+fn in_door(p: Vec3) -> bool {
+    p.x.abs() < DOOR.0 + 0.4 && (HOLD_END - 0.48..HOLD_BACK + 0.48).contains(&p.z)
+        && p.y < DOOR.2 && p.y + BODY_HEIGHT > DOOR.1
+}
+
+/// Test the sweep from the folded ramp to the ground. The margin allows for the
+/// player's radius and the arc of the foot between poses (Reloaded estimates).
+fn in_ramp(p: Vec3, body: &Body, down: f32) -> bool {
+    if p.x.abs() > 2.5 || p.z > -3. || p.y > 4. { return false; }
+    let mut low = Vec3::MAX;
+    let mut high = Vec3::MIN;
+    for angle in [0., down] {
+        for (tri, _) in body.ramp.solid(angle) {
+            for v in tri { low = low.min(v); high = high.max(v); }
+        }
+    }
+    p.x.abs() < high.x + 0.45 && (low.z - 0.55..high.z + 0.55).contains(&p.z)
+        && p.y <= high.y + 0.35 && p.y + BODY_HEIGHT > low.y - 0.5
+}
+
+impl Ship {
+    /// Offer a single press on this ship only. The caller owns the normal E/X prompt priority.
+    pub(crate) fn ramp_panel(&mut self, feet: Vec3, press: bool) -> Option<(Vec3, bool)> {
+        let gear = &mut self.gear;
+        let point = reach(feet, gear.panel_closed)?;
+        if press {
+            gear.panel_closed = !gear.panel_closed;
+            if std::env::var_os("BF_VEHICLE_LOG").is_some() {
+                println!("Atlas panel: {}", if gear.panel_closed { "close" } else { "open" });
+            }
+        }
+        Some((point, gear.panel_closed))
+    }
+}
 
 /// The kit's named children. The Phoenix guns remain separate.
 const PARTS: [&str; 5] = ["nose strut", "nose wheels", "left skid", "right skid", "Phoenix skid pads"];
@@ -80,6 +169,11 @@ pub(super) struct Gear {
     parts: Vec<(usize, Entity)>,
     down: f32,
     closed: bool,
+    panel_closed: bool,
+    door: f32,
+    leaves: [Option<Entity>; 2],
+    pub(super) square: Option<(Handle<LevelMaterial>, LinearRgba)>,
+    blocked: bool,
     ramp: f32,
     legs: f32,
     refit: bool,
@@ -93,6 +187,7 @@ impl Ship {
 impl Gear {
     /// Keep each placement's own child handles, never the shared mesh assets.
     pub(super) fn attach(&mut self, name: &str, e: Entity) {
+        if let Some(i) = LEAVES.iter().position(|&n| n == name) { self.leaves[i] = Some(e); }
         if let Some(i) = PARTS.iter().position(|&n| n == name) { self.parts.push((i, e)); }
     }
 
@@ -104,12 +199,23 @@ impl Gear {
 
     /// Atlas uses e10's ramp time. Phoenix and the undercarriage use the #1043 timings.
     fn step(&mut self, model: Model, dt: f32) -> bool {
-        let old = (self.ramp, self.legs);
-        let step = if self.closed { dt } else { -dt };
+        let old = (self.ramp, self.legs, self.door);
         let duration = if model == Model::Atlas { 1.47 } else { 2.5 };
-        self.ramp = (self.ramp + step / duration).clamp(0., 1.);
-        self.legs = (self.legs + step / 3.).clamp(0., 1.);
-        old != (self.ramp, self.legs)
+        let leg_step = if self.closed { dt } else { -dt };
+        self.legs = (self.legs + leg_step / 3.).clamp(0., 1.);
+        // #1043 sequences the ramp and door. A second press retraces the same path.
+        // The leaf time (0.75 s for 0.747 m) is a Reloaded estimate.
+        if !self.panel_closed && self.door > 0. {
+            self.door = (self.door - dt / 0.75).max(0.);
+        } else if !self.blocked {
+            if self.panel_closed && self.ramp == 1. {
+                self.door = (self.door + dt / 0.75).min(1.);
+            } else {
+                let step = if self.closed || self.panel_closed { dt } else { -dt };
+                self.ramp = (self.ramp + step / duration).clamp(0., 1.);
+            }
+        }
+        old != (self.ramp, self.legs, self.door)
     }
 }
 
@@ -139,46 +245,88 @@ fn pose(model: Model, i: usize, t: f32) -> Transform {
     Transform { translation, rotation, ..default() }
 }
 
-/// Operate only the occupied ship. An empty ship opens again so its crew can board.
+/// Pilot G controls the undercarriage. The Atlas switch can keep a parked ramp closed while occupied.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn animate(mut commands: Commands, pilot: Res<ship_flight::Pilot>, keys: Res<ButtonInput<KeyCode>>,
     time: Res<Time>, blocks: driving::Blocks, mut ships: Query<(Entity, &mut Ship, Has<ship_flight::Airborne>)>,
-    frames: Query<&Transform>, kits: Query<&Kit>, mut meshes: ResMut<Assets<Mesh>>) {
+    frames: Query<&Transform>, kits: Query<&Kit>, mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<LevelMaterial>>, player: Res<Player>, squad: Res<Squad>) {
     let dt = frame_dt(&time);
     if dt <= 0. { return; }
     let toggle = keys.just_pressed(KeyCode::KeyG) && blocks.held() == driving::Held::None && !score_board::is_open();
     for (root, mut ship, airborne) in &mut ships {
         let ship = &mut *ship;
         let gear = &mut ship.gear;
-        if pilot.aircraft() != Some(root) { gear.closed = false; }
+        let piloted = pilot.aircraft() == Some(root);
+        if !piloted { gear.closed = false; }
         else if toggle {
             gear.closed = !gear.closed;
+            gear.panel_closed = false;
             if std::env::var_os("BF_VEHICLE_LOG").is_some() {
                 println!("ship gear: {:?} target {}", ship.model, if gear.closed { "stowed" } else { "deployed" });
             }
         }
-        let changed = gear.step(ship.model, dt);
-        if !changed && !gear.refit { continue; }
         let Some(stock) = kits.iter().find(|k| k.model == ship.model).and_then(Kit::ready) else { continue };
         let body = &stock.body;
+        let Ok(&at) = frames.get(root) else { continue };
+        let place = if ship.frame == root { at } else {
+            let Ok(&local) = frames.get(ship.frame) else { continue };
+            at.mul_transform(local)
+        };
+        gear.blocked = false;
+        if ship.model == Model::Atlas {
+            let inv = place.compute_affine().inverse();
+            let crew = std::iter::once(&*player).chain(&squad.0)
+                .filter(|p| !p.dead && !p.absent && p.loaded.is_some())
+                .map(|p| inv.transform_point3(p.position + Vec3::Y * (GROUND + p.height)));
+            if gear.panel_closed && !piloted && !airborne && !crew.clone().any(aboard) {
+                gear.panel_closed = false;
+            }
+            let raising = gear.panel_closed || gear.closed;
+            if gear.panel_closed && gear.ramp == 1. && gear.door < 1. {
+                gear.blocked = crew.clone().any(in_door);
+            } else if (raising && gear.ramp < 1.) || (!raising && gear.door == 0. && gear.ramp > 0.) {
+                gear.blocked = crew.clone().any(|p| in_ramp(p, body, gear.down));
+            }
+            // Blink the panel's own glow mask at 2 Hz (Reloaded tuning), including
+            // while blocked. Keep its original red when shut and swap channels for green.
+            let moving = if raising { gear.ramp < 1. || (gear.panel_closed && gear.door < 1.) }
+                         else { gear.ramp > 0. || gear.door > 0. };
+            let bright = !moving || (time.elapsed_secs() * 4.) as u32 % 2 == 0;
+            if let Some((handle, red)) = &gear.square {
+                let colour = if !bright { LinearRgba::BLACK } else if raising { *red }
+                    else { LinearRgba::rgb(red.green, red.red, red.blue) };
+                if materials.get(handle).is_some_and(|m| m.base.emissive != colour) {
+                    if let Some(m) = materials.get_mut(handle) { m.base.emissive = colour; }
+                }
+            }
+        }
+        let old = (gear.ramp, gear.legs, gear.door);
+        let changed = gear.step(ship.model, dt);
+        if !changed && !gear.refit { continue; }
         let down = gear.down * (1. - eased(gear.ramp));
-        for (&e, (mesh, at)) in ship.ramp.iter().zip(body.ramp.drawn(down)) {
-            commands.entity(e).insert((Mesh3d(meshes.add(mesh)), at));
+        if old.0 != gear.ramp || gear.refit {
+            for (&e, (mesh, at)) in ship.ramp.iter().zip(body.ramp.drawn(down)) {
+                commands.entity(e).insert((Mesh3d(meshes.add(mesh)), at));
+            }
         }
-        for &(i, e) in &gear.parts {
-            commands.entity(e).insert(pose(ship.model, i, eased(gear.legs)));
+        if old.2 != gear.door {
+            for (i, leaf) in gear.leaves.iter().enumerate() {
+                if let Some(e) = leaf { commands.entity(*e).insert(leaf_pose(i, gear.door)); }
+            }
         }
-        let end = gear.legs == if gear.closed { 1. } else { 0. };
-        if end || gear.refit {
+        if old.1 != gear.legs || gear.refit {
+            for &(i, e) in &gear.parts {
+                commands.entity(e).insert(pose(ship.model, i, eased(gear.legs)));
+            }
+        }
+        let ramp_stop = old.0 != gear.ramp && (gear.ramp == 0. || gear.ramp == 1.);
+        let legs_stop = old.1 != gear.legs && (gear.legs == 0. || gear.legs == 1.);
+        if ramp_stop || legs_stop || old.2 != gear.door || gear.refit {
             gear.refit = false;
-            let Ok(&at) = frames.get(root) else { continue };
-            let place = if ship.frame == root { at } else {
-                let Ok(&local) = frames.get(ship.frame) else { continue };
-                at.mul_transform(local)
-            };
-            fit_collision(ship.object, body, ship.model, place, at, down, gear.closed, airborne);
+            fit_collision(ship.object, body, ship.model, place, at, down, gear, airborne);
             if std::env::var_os("BF_VEHICLE_LOG").is_some() {
-                println!("ship gear: {:?} ramp {:.1} degrees, legs {:.2}", ship.model, down.to_degrees(), gear.legs);
+                println!("ship gear: {:?} ramp {:.1} degrees, legs {:.2}, door {:.2}", ship.model, down.to_degrees(), gear.legs, gear.door);
             }
         }
     }
@@ -186,9 +334,9 @@ pub(super) fn animate(mut commands: Commands, pilot: Res<ship_flight::Pilot>, ke
 
 /// Refit the ship under its existing arena number at each stop, retaining flight and editor movement.
 #[allow(clippy::too_many_arguments)]
-fn fit_collision(object: u32, body: &Body, model: Model, place: Transform, root: Transform, down: f32, closed: bool, airborne: bool) {
+fn fit_collision(object: u32, body: &Body, model: Model, place: Transform, root: Transform, down: f32, gear: &Gear, airborne: bool) {
     let mut solid = body.solid.clone();
-    if closed {
+    if gear.legs == 1. {
         for (tri, _) in &mut solid {
             let lo = tri[0].min(tri[1]).min(tri[2]);
             let hi = tri[0].max(tri[1]).max(tri[2]);
@@ -200,6 +348,8 @@ fn fit_collision(object: u32, body: &Body, model: Model, place: Transform, root:
     }
     solid.extend(body.ramp.solid(down));
     let mut blocker = body.blocker.clone();
+    if gear.door > 0. { solid.extend(door_solid(gear.door)); }
+    let closed = gear.ramp == 1.;
     if !closed { blocker.extend(body.ramp.walls(down)); }
     let (arena, _) = world::Arena::stand(&solid, &blocker, place.compute_matrix(), Some(object), GROUND);
     let _ = arena.movable(object, root.compute_matrix());
@@ -212,6 +362,52 @@ fn fit_collision(object: u32, body: &Body, model: Model, place: Transform, root:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The panel moves the ramp alone, waits at the seam and reverses without a jump.
+    #[test]
+    fn atlas_panel_sequence() {
+        for fps in [15, 60] {
+            let dt = 1. / fps as f32;
+            let mut g = Gear { panel_closed: true, ..default() };
+            for _ in 0..fps { g.step(Model::Atlas, dt); }
+            assert!(g.ramp > 0. && g.ramp < 1. && g.door == 0. && g.legs == 0.);
+            g.blocked = true;
+            assert!(!g.step(Model::Atlas, dt));
+            g.blocked = false;
+            for _ in 0..fps {
+                if g.ramp == 1. { break; }
+                g.step(Model::Atlas, dt);
+            }
+            assert_eq!(g.ramp, 1.);
+            assert_eq!(g.door, 0.);
+            for _ in 0..fps / 3 { g.step(Model::Atlas, dt); }
+            let door = g.door;
+            g.panel_closed = false;
+            g.step(Model::Atlas, dt);
+            assert!(g.door < door && g.ramp == 1.);
+            g.panel_closed = true;
+            for _ in 0..fps { g.step(Model::Atlas, dt); }
+            assert_eq!((g.ramp, g.door, g.legs), (1., 1., 0.));
+            g.panel_closed = false;
+            for _ in 0..fps * 3 { g.step(Model::Atlas, dt); }
+            assert_eq!((g.ramp, g.door, g.legs), (0., 0., 0.));
+        }
+    }
+
+    /// The switch cannot be used from the deck above or through the closed wall.
+    #[test]
+    fn atlas_panel_reach_and_escape() {
+        let feet = Vec3::new(1.3, MAIN_DECK, 4.);
+        assert_eq!(reach(feet, false), Some(PANEL));
+        assert_eq!(reach(feet.with_y(8.3), false), None);
+        let hold = Vec3::new(0., 3.85, 2.);
+        assert_eq!(reach(hold, false), None);
+        assert!(reach(hold, true).is_some());
+        assert!(in_door(hold.with_z(HOLD_END)));
+        assert!(!in_door(feet));
+        assert!(door_solid(0.).is_empty());
+        assert_eq!(door_solid(1.).len(), 8);
+    }
 
     /// A held selection reaches each stop once and a reversal retraces the same poses.
     #[test]

@@ -672,15 +672,19 @@ impl Yard<'_, '_> {
 
     /// Spawns what is drawn of `parts` under entity `on`: what is in one of the ship's rooms by that one's light buffer (`rooms`).
     pub(super) fn draw(&mut self, parts: &[(Handle<Mesh>, Dress)], rooms: &[Handle<ShaderStorageBuffer>], on: Entity) {
-        for (mesh, dress) in parts {
-            let look = match dress {
-                Dress::Shared(look) => look.clone(),
-                Dress::Room(r, base) => {
-                    self.materials.add(LevelMaterial { base: base.clone(), extension: Lamps { lamps: rooms[*r].clone(), indoor: true, ..default() } })
-                }
-            };
-            self.commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(look), Transform::IDENTITY, NotShadowCaster, ChildOf(on)));
-        }
+        for (mesh, dress) in parts { self.draw_part(mesh, dress, rooms, on); }
+    }
+
+    /// Return the placement's material for moving parts with individual controls (#1043).
+    fn draw_part(&mut self, mesh: &Handle<Mesh>, dress: &Dress, rooms: &[Handle<ShaderStorageBuffer>], on: Entity) -> Handle<LevelMaterial> {
+        let look = match dress {
+            Dress::Shared(look) => look.clone(),
+            Dress::Room(r, base) => {
+                self.materials.add(LevelMaterial { base: base.clone(), extension: Lamps { lamps: rooms[*r].clone(), indoor: true, ..default() } })
+            }
+        };
+        self.commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(look.clone()), Transform::IDENTITY, NotShadowCaster, ChildOf(on)));
+        look
     }
 
     /// Puts a new ship on the map as `stand` says: spawns what is drawn of it, its rooms lit by its own lamps, and moors it. Its entity.
@@ -703,7 +707,12 @@ impl Yard<'_, '_> {
         for piece in &stock.pieces {
             let own = self.commands.spawn((piece.at, Visibility::default(), Name::new(piece.name), ChildOf(frame))).id();
             gear.attach(piece.name, own);
-            self.draw(&piece.parts, &rooms, own);
+            for (mesh, dress) in &piece.parts {
+                let look = self.draw_part(mesh, dress, &rooms, own);
+                if let (gear::SWITCH, Dress::Room(_, base)) = (piece.name, dress) {
+                    gear.square = Some((look, base.emissive));
+                }
+            }
         }
         for (mesh, pass) in stock.screens.iter().flat_map(|(mesh, passes)| passes.iter().map(move |p| (mesh, p))) {
             self.commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(pass.clone()), Transform::IDENTITY, NotShadowCaster, ChildOf(frame)));

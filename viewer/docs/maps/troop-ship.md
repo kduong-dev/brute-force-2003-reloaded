@@ -26,8 +26,34 @@ idle. Their positions and the tail port are estimates from the hull. The rear ca
 
 The pilot can press G to raise the ramp, swing the nose wheels aft and draw up the skids.
 A second press lowers them again. See [pilot gear](../play/vehicles.md#pilot-ramp-and-landing-gear-1043)
-for the timing and flight checks. The inner door stays open. Nobody sits in its
+for the timing and flight checks. The inner door has its own panel sequence (#1043).
+Nobody sits in its
 seats and the AI knows no way through it: "Not done", below.
+
+### Ramp panel (#1043)
+
+Stand by the wall panel on the back-room side of the hold door (x 1.36, z 2.98). Tap E
+or controller X. The ramp rises in 1.47 s, then the two halves of the original door picture
+slide together. Tap again to open the door before lowering the ramp. A press during movement
+reverses it. The panel's existing square is green when open, red when shut and blinks
+while moving or waiting. Only its original glow texture changes tint. The four corners
+of material h_0d0b1e6d are about 15 cm apart on the assembled panel. The room's other
+panels keep their original materials. The wheels and skids stay down. Each ship has its
+own control.
+
+The entrance starts open. The same use button at the seam from inside the hold lets someone
+out if the door is shut. There is no exterior switch. An empty parked ship reopens.
+The panel checks living player and squad positions before moving the ramp or shutting the
+door. The leaves have two-sided metal collision. Their 0.75 s travel, the reach,
+blink rate and clearance margins are Reloaded estimates. The safety check
+uses a conservative box around the ramp sweep and a deck envelope to estimate occupancy.
+
+Checked on flat with `BF_TROOP_SHIP=60,0`, `BF_TEST_SHIP_WALK=1.05,4.1,3.9;0.5,2.9`,
+`BF_TEST_GO_AT=99`, `BF_TEST_KEYS=2,e,1;6,e,0.4` and `BF_TEST_VB=6,9,0.25;6,10,0.25`.
+At 15 and 60 fps the panel closed and reopened the ramp and reversed it during travel.
+The original diamond turned green and red. The legs stayed down. At 15 fps a walk from
+(0.45, 4.15) to (0, 1.3) stopped at the closed door and continued on opening. Starting
+at (0.5, 3.26) held the door open until the character moved away.
 
 To look at it by hand, in the map editor (`-- --edit`, O, the group "vehicles") or with the hook, on the flat test
 floor or on a real map, its ramp 17 and 14 m in front of the start:
@@ -652,8 +678,7 @@ the walls for people at the walkway's ends and the tall console's turn to the ro
 
 ### Not done
 
-* The rest of #983: floors that move with whoever stands on them (#978), the inner door
-  moving, sitting in the seats, the gunner's guns, damage.
+* The rest of #983: floors that move with whoever stands on them (#978), sitting in the seats, the gunner's guns, damage.
 * **The ship's lamps light a character outside it too**, one who stands close to the hull: he takes the light of every lamp in whose range he
   is, and a lamp knows no walls.
 * **The walkway's steps at few frames a second.** What holds a body there is a slope of 42 degrees. At 15 frames a second, a

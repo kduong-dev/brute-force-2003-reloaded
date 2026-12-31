@@ -312,6 +312,11 @@ impl<R: Copy + PartialEq> Looks<R> {
         (self.game, self.made) = (game, HashMap::new());
     }
 
+    /// Preserve the texture and room lighting of an independently controlled prop face (#1043).
+    pub(super) fn room_look(&mut self, id: u32, room: R) -> Look {
+        Look { base: self.of(id), light: self.light(Some(room)) }
+    }
+
     /// A ship's furniture, each prop in the light of the room it stands in: what is drawn as the rest of the ship is, the lamps' own face
     /// as a light, and the screens, whose picture moves, by their material's own class.
     pub(super) fn furniture(&mut self, furniture: &Furniture<R>) {

@@ -6362,10 +6362,10 @@ ships do not have this control.
 from `phoenix/hull.rs`. The Phoenix keeps the upper ends of both struts fixed in the wells
 to stop them protruding above the roof. Only the pads translate at full size. The hinge and travel of the legs are estimates. The Atlas uses the
 original ramp hinge and 1.47 s from e10. The Phoenix rotates the existing ramp and its struts
-over 2.5 s. Both undercarriages take 3 s per #1043. The interior door and external controls
-are separate from the pilot toggle. Collision is refitted under the ship's existing arena
-number at the ends of travel. During motion the previous fit remains. This pilot control
-does not add obstacle detection for people on the ramp.
+over 2.5 s. Both undercarriages take 3 s per #1043. The [Atlas hold panel](../maps/troop-ship.md#ramp-panel-1043)
+can operate the ramp and inner door on foot without stowing the legs. Collision is refitted under the ship's existing arena
+number at the ends of travel. During motion the previous fit remains. Atlas checks the player and squad at the ramp.
+The Phoenix pilot control has no obstacle check.
 
 Checked in private flat-map flights at 15 fps using the pilot seats above, with
 `BF_TEST_KEYS="3,w,3;4,v,13;7,g,0.6;11,g;15,g;16,g"` and `BF_TEST_MOUSE="4.4,22,-15,1"`.

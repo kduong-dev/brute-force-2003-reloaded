@@ -119,7 +119,7 @@ const STERN_PLATE: f32 = 6.95;
 /// Where the wall across the tail boom stands that closes it behind the main engine (z): 5 cm behind the end of its bed's own.
 const TAIL_WALL: f32 = engine_room::BED.1 + 0.05;
 /// How far a leaf of the open door is slid aside (its own width less 2 cm) and back, behind the outer one.
-const LEAF_SLID: Vec2 = Vec2::new(0.747, 0.05);
+pub const LEAF_SLID: Vec2 = Vec2::new(0.747, 0.05);
 
 /// The ship built: what is drawn, by what lights it, and what it collides with (corners in the ship's
 /// frame, with their world material). The ramp isn't in it: it is the game's own, posed by its joint.
@@ -128,6 +128,8 @@ pub struct Ship {
     pub hull: Vec<Sheet>,
     /// the game's hold, its ceiling lowered and its door open
     pub hold: Vec<Sheet>,
+    /// The two halves of the original door picture at the seam, positive x first (#1043).
+    pub leaves: [Vec<Sheet>; 2],
     /// the skin round the windscreen from inside
     pub lining: Vec<Sheet>,
     /// the windscreen's middle plate
@@ -196,10 +198,11 @@ impl Ship {
         let skin = pieces.skin(&tris, &piece);
         let rooms = Rooms::of(&skin);
         let (mut hull, mut hold, mut lining, mut pane) = (sheets(geosets), sheets(geosets), sheets(geosets), vec![]);
+        let mut leaves = [sheets(geosets), sheets(geosets)];
         for (t, &p) in tris.iter().zip(&piece) {
             let put = |to: &mut Vec<Sheet>, shape: &[Vertex]| to[t.geoset].tris.extend(fan(shape));
             if p == hold_piece && t.in_box(HOLD) {
-                hold_parts(&t.corners, material(t) == DOOR_PICTURE).iter().for_each(|s| put(&mut hold, s));
+                hold_parts(&t.corners, material(t) == DOOR_PICTURE, |i, leaf| put(&mut leaves[i], leaf)).iter().for_each(|s| put(&mut hold, s));
             } else if p != pieces.body || t.corners.iter().all(|c| c.at.z > STERN_PLATE) {
                 less_all(&t.corners, &rooms.cells).iter().for_each(|s| put(&mut hull, s));
             } else if material(t) == GLASS || (material(t) == PAINT && t.in_box(PANE)) {
@@ -221,7 +224,7 @@ impl Ship {
         let skin_there = lining.iter().flat_map(|s| &s.tris).map(|t| (t, HOLLOW_METAL | MATERIAL_SLIDE));
         let outlook = skin_there.chain(pane.iter().map(|t| (t, WINDOW_GLASS))).map(|(t, material)| (t.map(|c| c.at), material));
         let solid = solid(surface, &rooms, outlook);
-        Ok(Ship { hull: drawn(hull), hold: drawn(hold), lining, pane, solid, blocker, faces: rooms.faces, skin })
+        Ok(Ship { hull: drawn(hull), hold: drawn(hold), leaves: leaves.map(drawn), lining, pane, solid, blocker, faces: rooms.faces, skin })
     }
 
     /// What the AI has to know of its ramp when the ship stands at `at` and the ramp's collision is `solid` there
@@ -252,8 +255,8 @@ fn tail_wall<'a>(boom: impl Iterator<Item = &'a Triangle>) -> Vec<(usize, [Verte
 }
 
 /// A triangle of the hold as it is drawn here: the ceiling brought down to the two heights it has here (`hold_ceilings`), a wall cut off
-/// there, and the door's picture (`door`) opened: its two inner leaves slid aside and back.
-fn hold_parts(corners: &[Vertex; 3], door: bool) -> Vec<Vec<Vertex>> {
+/// there. Keep the two moving halves of the door picture separate from the fixed surround.
+fn hold_parts(corners: &[Vertex; 3], door: bool, mut save: impl FnMut(usize, &[Vertex])) -> Vec<Vec<Vertex>> {
     let ([high, low], below) = (hold_ceilings(), |d: f32| Half { n: Vec3::Y, d });
     let mut out = vec![];
     for (ceiling, part) in [(high, Half { n: Vec3::Z, d: HOLD_STEP }), (low, Half { n: Vec3::NEG_Z, d: -HOLD_STEP })] {
@@ -270,12 +273,12 @@ fn hold_parts(corners: &[Vertex; 3], door: bool) -> Vec<Vec<Vertex>> {
     // (the door is all behind the step)
     let (half, _, top) = DOOR;
     out.into_iter().flat_map(|wall| {
-        let leaves = [1.0, -1.0].into_iter().filter_map(|side| {
+        for (i, side) in [1.0, -1.0].into_iter().enumerate() {
             let across = Vec3::X * side;
             let leaf = within(&wall, &[below(top), Half { n: -across, d: 0.0 }, Half { n: across, d: half }]);
-            (!leaf.is_empty()).then(|| leaf.iter().map(|c| Vertex { at: c.at + across * LEAF_SLID.x + Vec3::Z * LEAF_SLID.y, ..*c }).collect())
-        }).collect::<Vec<_>>();
-        less(&wall, &door_way()).into_iter().chain(leaves).collect::<Vec<_>>()
+            if leaf.len() >= 3 { save(i, &leaf); }
+        }
+        less(&wall, &door_way())
     }).collect()
 }
 

@@ -147,7 +147,7 @@ pub fn props() -> Vec<Prop<Room>> {
         r.put(CONSOLE, Room::Main, (s * 2.45, deck, -17.8), 90.0 - 75.0 * s, 0.8);
         r.against(Room::Main, s, GUNNER_CABINETS, (NOSE, 1.0), deck);
     }
-    // the wall with the door: a panel on its inner side (#1043 is to make it the ramp's switch)
+    // the panel inside the door operates the ramp (#1043, play_ship_gear.rs)
     r.put(WALL_PANEL, Room::Main, (1.36, deck + 1.2, 2.98), 0.0, 0.8);
     // the engine room: the power plant against its rear wall, half as wide as in the game and flatter, on its left the tall console with
     // its screen to the room (a little smaller, to be no deeper than the others) and on its right two power cells, all of them in a row.

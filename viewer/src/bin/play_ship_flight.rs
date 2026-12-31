@@ -252,10 +252,13 @@ fn near(feet: Vec3, target: Vec3) -> bool {
 fn station(mut pilot: ResMut<Pilot>, mut player: ResMut<Player>, mut panel: ResMut<UsePanel>, time: Res<Time>,
            mut stations: Query<(Entity, &Station, &mut Transform)>, frames: Query<&GlobalTransform>,
            keys: Res<ButtonInput<KeyCode>>, tr: Option<Res<triggers::Triggers>>, blocks: driving::Blocks,
-           mut exit: vehicles::GetOut, ctl: Res<vehicles::VehicleControl>, mut targets: Option<ResMut<usables::Usables>>) {
+           mut exit: vehicles::GetOut, ctl: Res<vehicles::VehicleControl>, mut targets: Option<ResMut<usables::Usables>>,
+           mut ships: Query<&mut ships::Ship>, mut was_down: Local<bool>) {
     let dt = frame_dt(&time);
     let pressed = exit.key(paused()) || (!exit.cursor_up() && tr.as_ref().is_some_and(|t| t.pad_press(vehicles::VB_X)));
     let down = keys.pressed(KeyCode::KeyE) || tr.as_ref().is_some_and(|t| t.button(vehicles::VB_X)) || test_use(player.sim_time);
+    let press_panel = down && !*was_down;
+    *was_down = down;
     let active = dt > 0.0 && blocks.held() == driving::Held::None;
     let Some(arena) = world::arena() else { return };
     if let Some(mut r) = pilot.ride.take() {
@@ -313,6 +316,23 @@ fn station(mut pilot: ResMut<Pilot>, mut player: ResMut<Player>, mut panel: ResM
     let feet = player.position + Vec3::Y * GROUND;
     let offer = active && !player.dead && !player.absent && player.loaded.is_some() && !script::blocks_input(&player)
         && player.scope < 0.5 && player.special.is_none() && ctl.driver().is_none() && panel.prompt.is_none() && panel.target.is_none();
+    if offer && !score_board::is_open() && skills::lets_act(&player) {
+        for (root, s, _) in stations.iter() {
+            if s.craft != Craft::Atlas || s.lost(&arena) { continue; }
+            let (Ok(frame), Ok(mut ship)) = (frames.get(s.frame), ships.get_mut(root)) else { continue };
+            let local = frame.affine().inverse().transform_point3(feet + Vec3::Y * player.height);
+            if let Some((point, closed)) = ship.ramp_panel(local, press_panel) {
+                let text = if closed { "to open the ramp." } else { "to close the ramp." };
+                panel.prompt = Some(Prompt::Press(text));
+                panel.target = Some(frame.transform_point(point));
+                panel.target_id = root.to_bits();
+                panel.ring.colour = RingColour::Usable;
+                pilot.target = None;
+                pilot.held = 0.;
+                return;
+            }
+        }
+    }
     let candidate = offer.then(|| stations.iter().find_map(|(e, s, at)| {
         let point = if s.craft.shrike() { s.pad? } else { frames.get(s.frame).ok()?.transform_point(s.craft.seat()) };
         (near(feet, point) && !s.lost(&arena)).then_some((e, s, at, point))
