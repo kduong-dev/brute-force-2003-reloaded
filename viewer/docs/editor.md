@@ -897,11 +897,13 @@ types the levels define, each with the model's thumbnail in the list and the gri
 ## Vehicles (#662)
 
 The object tool's group "vehicles", the list's last (after the ALE effects, so every entry before it keeps its place;
-`src/bin/play_testtools.rs` `VEHICLES`, `src/bin/play_placed_vehicles.rs`): one row for what is driven, "Hummer" (`fv_hummer`,
-h_f624d98a; the group's other two are ships, below), with the model's thumbnail in the list and the grid ("4 of 273 rows match" `hummer`: the three
-`exp-hummer-*` ALE effects and this one). One put down is the drivable hummer a level places. The game's side of
-the hummer is [play/vehicles.md](play/vehicles.md) ("A hummer the map editor puts down" has the rest); here is what
-the editor does. Demo tooling: the game's hummers are all a level's placements, and the game has no editor.
+`src/bin/play_testtools.rs` `VEHICLES`, `src/bin/play_placed_vehicles.rs`): three rows beside the two ships after them ("Ships", below), each with the model's thumbnail in
+the list and the grid: "Hummer" (`fv_hummer`, h_f624d98a; "4 of 273 rows match" `hummer`: the three `exp-hummer-*` ALE effects and
+this one), "Attack chopper" (`fv_chopper`, h_f96a4b05, 400 hp; #824) and "Transport chopper" (the original `xv_transport`,
+h_f8f66fa8, 40 hp; #824). One hummer put down is the drivable hummer a level places; one chopper put down is flown as a level's
+chopper is. The game's side of the hummer is [play/vehicles.md](play/vehicles.md) ("A hummer the map editor puts down" has the
+rest) and of the choppers that page's "Choppers the map editor puts down"; here is what the editor does. Demo tooling: the
+game's vehicles are all a level's placements, and the game has no editor.
 
 * **Placing one**: the click (Enter, `BF_TEST_PLACE=<s>,hummer,<x>,<z>[,<yaw>[,<height>]]`) puts it down turned as the
   wheel or the Turn buttons have set it, its tyres (its lowest vertex) on the ground the pointer's ray meets. In the
@@ -916,10 +918,22 @@ the editor does. Demo tooling: the game's hummers are all a level's placements, 
 * **Drawn as a level draws its hummer, lit by the level** (the product owner's choice): its geosets are level
   materials with the light usage LU_GEOSET, what 21 of the levels' 25 hummer placements have. On the flat floor and
   a created map, which have no level lights, it's lit by none, as the scenery tool's pieces are there (dark).
+* **The choppers (#824)**: "Attack chopper" (`fv_chopper`, h_f96a4b05, 400 hp; the Confed chopper a level places, #562) and
+  "Transport chopper" (the original `xv_transport`, h_f8f66fa8, 40 hp: m01_a's animated transport, used as a makeshift transport
+  chopper until #973 gives it its own flight, seats and doors). One put down is made as a level's chopper is: its `Vehicle` record
+  (measured as a level's; the flight reads its hardpoints from its own model), its hit points and debris in the scenery's list
+  (`Scenery::add_turret`), its collision in the arena (`Arena::place_vehicle`), its usable with the prompt "Hold [X] to fly the
+  chopper.", and the flight of play_chopper.rs flies it as it flies a level's, the ceiling's tops measured once for the map. The
+  transport model has no collision of its own in the data: it takes the chopper's (its footprint the same, 20 by 12 m), moved down
+  onto the transport's own hull's bottom (its hull reaches 2.27 m under its origin, where the editor stands it on the ground; the
+  chopper's bottom is 0.02 m over its origin). It flies as the chopper does (the same speeds and controls), and its type has no debris:
+  shot down, it dies where it is. Its name is `vehicle:<n>` as a placed hummer's (`BF_TEST_VEHICLE_ENTER=<s>,vehicle:<n>`). Put in the
+  air, it hangs where it is put (a hummer falls there); in play it is got into within reach (as hanging clear of the ground, it
+  has no spot to come out on until it lands) and flown from there.
 * **Its name** is `vehicle:<n>` (from 0, in the order made on the map, again from 0 on each map), what the hooks and
   the logs call it, as a level's are `fv_hummer_<n>`: `BF_TEST_VEHICLE_ENTER=<s>,vehicle:0`,
   `BF_TEST_VEHICLE_DAMAGE=<s>,<amount>,<type>,vehicle:0`, `BF_TEST_VEHICLE_ROLL`. A paste, a duplicate and an undone
-  deletion are new hummers, with the next n.
+  deletion are new vehicles, with the next n; a placed chopper takes a number in the same count.
 * **In play** it is a level's hummer in everything, as nothing reads it as a placed one: the prompt, the ride and the
   exits, the HUD's bar, the ride's camera, the engine and door sounds and the horn (on a map whose level has no
   hummer the first one put down borrows the sounds from the levels that have them: on sdm_e34 the engine from e34's
@@ -929,17 +943,19 @@ the editor does. Demo tooling: the game's hummers are all a level's placements, 
   (#635, #668). Its blocker holds a character off its side as a level hummer's does. On a map made with CREATE
   LEVEL it can be driven off the edge, and its riders go down with it ("The edge of a created map", below).
 * **The selection** moves, turns, copies, pastes, duplicates and deletes it, its placing one of the undo steps
-  ("The selection", "Hummers"); a level's hummer copied pastes as this entry.
-* **Saving and loading**: `"object": "vehicle"`, its type, and its place and turn as it was put: a hummer driven off
-  is saved where it was put, as play moves no placement ("The file", below). Loaded, it's made again, drivable.
+  ("The selection", "Hummers"); a level's hummer copied pastes as this entry, and a level's chopper as the chopper entry of its
+  type (#824).
+* **Saving and loading**: `"object": "vehicle"`, its type (`h_f624d98a` hummer, `h_f96a4b05` attack chopper, `h_f8f66fa8`
+  transport chopper), and its place and turn as it was put: a vehicle driven or flown off is saved where it was put, as play moves
+  no placement ("The file", below). Loaded, it's made again, drivable or flyable.
 * `BF_TOOLS_LOG` (or `BF_VEHICLE_LOG`) prints each one made: "placed hummer h_0a7fafcc (vehicle:0): type h_f624d98a,
   model h_f624d98a, at [0.00, -1.05, -8.00], 100 hp, object 0, breakable 0, collision 476 triangles, blocker 112
   triangles; drawn by light-usage 3 with 22 parts" (with "in the air (it falls)" after the place for one put there).
 * **Kept**: the scenery tool's static hummer pieces (its levels' `fv_hummer` scenery) stay as they were, pieces that
   can't be driven (the product owner's choice).
-* **Not done** (#662's out of scope): the chopper (#562) and the other vehicle types (set pieces, or static and in
-  the scenery tool already), bots driving it (#558), the mounted gun (#560), doors that open for it (#634), the light
-  of a moved or driven hummer (#633), the editor's things in its bed as cargo, what play did to it saved with the map,
+* **Not done**: the other vehicle types (set pieces, or static and in the scenery tool already), the transport's own flight,
+  seats and doors (#973), bots driving a hummer (#558) or flying a chopper, the mounted gun (#560), doors that open for it (#634),
+  the light of a moved or driven hummer (#633), the editor's things in its bed as cargo, what play did to it saved with the map,
   blockers for the object tool's other placed objects.
 
 ## Ships (#1016)
@@ -3167,7 +3183,7 @@ A placed thing is one of:
 
 | `kind` | Members |
 |---|---|
-| `object` | `object` (`pickup`, `weapon`, `grenade`, `breakable`, `turret`, `stand` or `turret_on_stand`; since #691 `effect` and `ale_effect`, an effect that stays: "Effects that stay" above; since #662 `vehicle`, the drivable hummer, `"type": "h_f624d98a"`, saved where it was put whatever play did to it: "Vehicles" above), `type` (its type; a grenade's, its type's name, not its place in the map's list; an `effect`'s its effect type, made again as the effects group's entry if that group has it, else as the damage group's; an `ale_effect`'s its ALE effect's name hash), `team` (a turret's), `label` (the object tool's row, for a reader: not read back), `light` (#705: `indoor` or `outdoor`, the selection's switch; none, as its level; another word is a problem, the entry skipped and kept) |
+| `object` | `object` (`pickup`, `weapon`, `grenade`, `breakable`, `turret`, `stand` or `turret_on_stand`; since #691 `effect` and `ale_effect`, an effect that stays: "Effects that stay" above; since #662 `vehicle`, the drivable hummer, `"type": "h_f624d98a"`, and since #824 the choppers, `"type": "h_f96a4b05"` (the attack chopper) or `"h_f8f66fa8"` (the transport chopper); saved where it was put whatever play did to it: "Vehicles" above), `type` (its type; a grenade's, its type's name, not its place in the map's list; an `effect`'s its effect type, made again as the effects group's entry if that group has it, else as the damage group's; an `ale_effect`'s its ALE effect's name hash), `team` (a turret's), `label` (the object tool's row, for a reader: not read back), `light` (#705: `indoor` or `outdoor`, the selection's switch; none, as its level; another word is a problem, the entry skipped and kept) |
 | `scenery` | `level` (the level whose piece it is), `type` (the piece's type) and `archetype`, `light` (#705, as an object's) |
 | `model` | (#1016) one of Reloaded's own ships, in words: `source` (`"reloaded"`) and `name` (`"atlas"` or `"phoenix"`, in any case), `at` the ground under its middle: "Ships" above. No other member: how it leans and how far its ramp comes down is the ground's doing where it's loaded. A source or a name this version doesn't have is a problem, the entry skipped and kept ("placed thing 2: a model this version doesn't have ("reloaded:space_whale") (skipped)"). A version before it doesn't know the kind ("placed thing 1: a thing of a kind this demo doesn't know ("model") (skipped)") and keeps the entry too; but people and things saved in the ship come down to the ground under it there, and a save from there has them there |
 | `npc` | `number` (its NPC number), `type` (its character type), `team`, `fight` (false: a dummy), `follow`, `frozen`, and if it has them `placement` (the level placement it came from) and `gun` (the gun the editor gave it) |

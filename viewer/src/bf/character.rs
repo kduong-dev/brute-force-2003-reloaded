@@ -2406,8 +2406,9 @@ impl Game {
     /// Copy the materials `ids` into `to`, with everything drawing them reads: each one's parameters, shader type, constants and
     /// address modes, and every texture it names (its colour, a cut-out's alpha, a glow) as this Game's loaded libraries have it. A
     /// texture's own bytes are copied out of its library, not shared as `material_subset` shares them: `to` outlives this Game, a
-    /// level's archive opened for a few props (`props::Props::read`, #984), and mustn't keep that level's whole .tex. A material or
-    /// texture `to` has already stays as it is; one this Game lacks is left out (no archive is searched for it).
+    /// level's archive opened for a few props (`props::Props::read`, #984), and mustn't keep that level's whole .tex. (A texture that has
+    /// been copied out so already is shared: its bytes are its own.) A material or texture `to` has already stays as it is; one this Game
+    /// lacks is left out (no archive is searched for it).
     pub(crate) fn lend_materials(&self, ids: &[u32], to: &mut Game) {
         for &id in ids {
             let Some(m) = self.materials.get(&id).filter(|_| !to.materials.contains_key(&id)) else { continue };
@@ -2424,7 +2425,8 @@ impl Game {
             for name in m.values().filter(|t| !to.textures.contains_key(t)).copied().collect::<HashSet<u32>>() {
                 let Some(t) = self.textures.get(&name) else { continue };
                 let Some(bytes) = t.blob.get(t.info.offset..t.info.offset + t.info.size) else { continue };
-                to.textures.insert(name, LoadedTexture { info: TexInfo { offset: 0, ..t.info.clone() }, blob: Arc::new(bytes.to_vec()), archive: t.archive.clone() });
+                let blob = if bytes.len() == t.blob.len() { t.blob.clone() } else { Arc::new(bytes.to_vec()) };
+                to.textures.insert(name, LoadedTexture { info: TexInfo { offset: 0, ..t.info.clone() }, blob, archive: t.archive.clone() });
             }
         }
     }

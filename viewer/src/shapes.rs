@@ -1,13 +1,13 @@
 //! Shapes of Reloaded's own, put together into few meshes (#984).
 //!
-//! What Reloaded adds to the game's models (the hummer's cab interior, play_vehicle_cab.rs) is built here in code from plain shapes,
+//! What Reloaded adds to the game's models (the vehicles' interiors, play_interior.rs) is built here in code from plain shapes,
 //! boxes, bars, rings, flat panels, and from the game's own props (`Shapes::place`), all in one frame, the model's. Everything drawn
 //! with one look goes into one mesh (`Part`), however many shapes that is, so an interior of a hundred shapes and twenty props costs
 //! as many draws as it has looks. A look is whatever the caller tells materials apart by.
 //!
-//! Only one side of a flat panel is drawn (a level's materials cull back faces), the side toward the point given with it; a box's, a
-//! bar's and a ring's outer sides are. A panel's texture is laid flat on it from the side it faces most, `scale` repeats a metre, or
-//! fills it as a picture does.
+//! Only one side of a flat panel is drawn (a level's material culls back faces unless it is two-sided), the side toward the point given
+//! with it; a box's, a bar's and a ring's outer sides are. A panel's texture is laid flat on it from the side it faces most, `scale` repeats
+//! a metre, or fills it as a picture does.
 
 use bevy::asset::RenderAssetUsages;
 use bevy::math::{Mat4, Vec2, Vec3};
@@ -57,6 +57,27 @@ impl<L> Part<L> {
         }
         m
     }
+
+    /// The part as its middle (its box's) and its mesh about it: how a see-through part is hung, as the renderer sorts those by where they
+    /// hang.
+    pub fn centred(&self) -> (Vec3, Mesh)
+    where
+        L: Clone,
+    {
+        let (lo, hi) = box_round(self.positions.iter().map(|p| Vec3::from(*p))).unwrap_or_default();
+        let middle = (lo + hi) / 2.0;
+        let mut about = self.clone();
+        about.positions.iter_mut().for_each(|p| *p = (Vec3::from(*p) - middle).to_array());
+        (middle, about.mesh())
+    }
+}
+
+/// The box round `points` (its corners), None with none.
+fn box_round(points: impl Iterator<Item = Vec3>) -> Option<(Vec3, Vec3)> {
+    points.fold(None, |b, p| match b {
+        None => Some((p, p)),
+        Some((lo, hi)) => Some((lo.min(p), hi.max(p))),
+    })
 }
 
 /// The shapes put together so far, a part a look, in the order the looks were first used.
@@ -89,8 +110,9 @@ impl<L: Copy + PartialEq> Shapes<L> {
     }
 
     /// A flat convex panel, its corners in order round it either way, drawn on the side that faces along `side`, with each corner's
-    /// texture place from `uv`. Nothing for one with no area.
-    fn panel(&mut self, paint: Paint<L>, corners: &[Vec3], side: Vec3, uv: impl Fn(usize, Vec3, Vec3) -> Vec2) {
+    /// texture place from `uv` and its light from `lit`: the normal there, given the corner and the panel's own. Nothing for one with no
+    /// area.
+    fn panel(&mut self, paint: Paint<L>, corners: &[Vec3], side: Vec3, uv: impl Fn(usize, Vec3, Vec3) -> Vec2, lit: impl Fn(Vec3, Vec3) -> Vec3) {
         // (Newell's sum: right for a panel whose first three corners lie in a line)
         let normal = (0..corners.len()).map(|i| corners[i].cross(corners[(i + 1) % corners.len()])).sum::<Vec3>().normalize_or_zero();
         if normal == Vec3::ZERO {
@@ -102,7 +124,7 @@ impl<L: Copy + PartialEq> Shapes<L> {
         let out = if turned { -normal } else { normal };
         for (i, c) in corners.iter().enumerate() {
             part.positions.push(c.to_array());
-            part.normals.push(out.to_array());
+            part.normals.push(lit(*c, out).to_array());
             part.uvs.push(uv(i, *c, normal).to_array());
             part.colours.push([paint.colour[0], paint.colour[1], paint.colour[2], 1.0]);
         }
@@ -111,13 +133,24 @@ impl<L: Copy + PartialEq> Shapes<L> {
         }
     }
 
-    /// A flat panel seen from `from`, its texture repeating `scale` times a metre (`plane_axes`).
-    pub fn quad(&mut self, paint: Paint<L>, corners: [Vec3; 4], from: Vec3, scale: f32) {
-        let middle = corners.iter().sum::<Vec3>() / 4.0;
-        self.panel(paint, &corners, from - middle, |_, c, normal| {
+    /// A flat convex panel seen from `from`, its corners in order round it, its texture repeating `scale` times a metre (`plane_axes`).
+    pub fn polygon(&mut self, paint: Paint<L>, corners: &[Vec3], from: Vec3, scale: f32) {
+        self.curved(paint, corners, from, scale, |_, own| own);
+    }
+
+    /// A `polygon` that is a piece of a curved surface: `lit` gives the surface's normal at each corner (a unit long), from the corner and
+    /// the panel's own normal, so that the light goes over from one panel to the next without an edge.
+    pub fn curved(&mut self, paint: Paint<L>, corners: &[Vec3], from: Vec3, scale: f32, lit: impl Fn(Vec3, Vec3) -> Vec3) {
+        let middle = corners.iter().sum::<Vec3>() / corners.len() as f32;
+        self.panel(paint, corners, from - middle, |_, c, normal| {
             let (u, v) = plane_axes(normal);
             Vec2::new(c[u] * scale, -c[v] * scale)
-        });
+        }, lit);
+    }
+
+    /// A `polygon` of four corners.
+    pub fn quad(&mut self, paint: Paint<L>, corners: [Vec3; 4], from: Vec3, scale: f32) {
+        self.polygon(paint, &corners, from, scale);
     }
 
     /// A flat panel seen from `from` that a texture fills once: its corners are the picture's bottom left, bottom right, top right and
@@ -125,7 +158,7 @@ impl<L: Copy + PartialEq> Shapes<L> {
     pub fn picture(&mut self, paint: Paint<L>, corners: [Vec3; 4], from: Vec3) {
         const PLACES: [Vec2; 4] = [Vec2::new(0.0, 1.0), Vec2::new(1.0, 1.0), Vec2::new(1.0, 0.0), Vec2::new(0.0, 0.0)];
         let middle = corners.iter().sum::<Vec3>() / 4.0;
-        self.panel(paint, &corners, from - middle, |i, _, _| PLACES[i]);
+        self.panel(paint, &corners, from - middle, |i, _, _| PLACES[i], |_, own| own);
     }
 
     /// The closed solid of two four-cornered ends, `a` and `b`, whose corners go round the same way: six panels facing out.
@@ -180,7 +213,7 @@ impl<L: Copy + PartialEq> Shapes<L> {
         self.panel(paint, &p, from - centre, |k, _, _| {
             let a = std::f32::consts::TAU * k as f32 / n as f32;
             Vec2::new(0.5 + 0.49 * a.cos(), 0.5 - 0.49 * a.sin())
-        });
+        }, |_, own| own);
     }
 
     /// The triangles of `g` (a geoset of one of the game's meshes) that `keep` passes, by their three corners in the mesh's own frame,
@@ -220,10 +253,7 @@ impl<L: Copy + PartialEq> Shapes<L> {
 
     /// The box round everything put together so far (its corners), None with nothing.
     pub fn bounds(&self) -> Option<(Vec3, Vec3)> {
-        self.parts.iter().flat_map(|p| &p.positions).map(|p| Vec3::from(*p)).fold(None, |b, p| match b {
-            None => Some((p, p)),
-            Some((lo, hi)) => Some((lo.min(p), hi.max(p))),
-        })
+        box_round(self.parts.iter().flat_map(|p| &p.positions).map(|p| Vec3::from(*p)))
     }
 }
 
@@ -295,6 +325,11 @@ mod tests {
         let mut s = Shapes::default();
         s.quad(WALL, floor, Vec3::Y, 2.0);
         assert_eq!(s.parts[0].uvs, vec![[0.0, 0.0], [2.0, 0.0], [2.0, -2.0], [0.0, -2.0]]);
+        // (as a piece of a curved surface its light is bent, not the side it's drawn on; and any number of corners)
+        let mut s = Shapes::default();
+        s.curved(WALL, &floor[..3], Vec3::NEG_Y, 2.0, |c, own| (own + c).normalize());
+        assert_eq!(faces(&s.parts[0]).iter().map(|f| f.1).collect::<Vec<_>>(), vec![Vec3::NEG_Y]);
+        assert!(Vec3::from(s.parts[0].normals[1]).distance(Vec3::new(1.0, -1.0, 0.0).normalize()) < 1e-6);
     }
 
     /// A box's, a bar's and a ring's panels all face out, and shapes of one look share a part.
@@ -327,6 +362,17 @@ mod tests {
         let mut s = Shapes::default();
         s.bar(RED, Vec3::ZERO, Vec3::Z * 2.0, 0.4, 0.1);
         assert_eq!(s.bounds(), Some((Vec3::new(-0.2, -0.05, 0.0), Vec3::new(0.2, 0.05, 2.0))));
+    }
+
+    /// A part about its middle (`Part::centred`): the box's middle, and the mesh moved by it, so that the two together are the part.
+    #[test]
+    fn a_part_hangs_about_its_middle() {
+        let mut s = Shapes::default();
+        s.block(RED, Vec3::new(1.0, 2.0, 3.0), Vec3::new(2.0, 4.0, 7.0), 1.0);
+        let (at, mesh) = s.parts[0].centred();
+        assert_eq!(at, Vec3::new(1.5, 3.0, 5.0));
+        let Some(bevy::render::mesh::VertexAttributeValues::Float32x3(p)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) else { panic!("no corners") };
+        assert_eq!(box_round(p.iter().map(|p| Vec3::from(*p))), Some((Vec3::new(-0.5, -1.0, -2.0), Vec3::new(0.5, 1.0, 2.0))));
     }
 
     /// One geoset of two triangles, upright, facing +z.

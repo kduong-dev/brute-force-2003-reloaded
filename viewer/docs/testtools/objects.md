@@ -128,16 +128,23 @@
     some are fragments (a `-master` that spawns its `-add`, a `-trail`). `BF_TEST_PLACER=<s>,tornado` picks one,
     `BF_TEST_PLACE=<s>,tornado,<x>,<z>` plays it there, and `BF_TEST_EFFECT=<s>,tornado,<x>,<z>`
     plays it without the menu.
-  * **vehicles** (#662): the group "vehicles", after the ALE effects (the list's last, so every entry
-    before it keeps its place), its first entry "Hummer" (`fv_hummer`, h_f624d98a, 100 hp), with the model's
-    thumbnail. One put down is the drivable hummer a level places (`play_placed_vehicles.rs`): drawn as a
-    level draws its hummer, its hit points, its collision and its blocker in the arena, the use prompt
-    "Hold [X] to drive the hummer.", the ride, the sounds, the damage cues, the death and the wreck; its
-    name is `vehicle:<n>` (`BF_TEST_VEHICLE_ENTER=<s>,vehicle:0`). Its tyres go on the ground where it is
-    put; put in the air it falls (the product owner's choice). The editor's selection moves, turns, copies,
-    duplicates and deletes it, and a map file saves it (`"object": "vehicle"`): [../editor.md](../editor.md),
-    "Vehicles", and [../play/vehicles.md](../play/vehicles.md), "A hummer the map editor puts down".
-  * **ships** (#1016): the same group's other two entries, "Atlas troop ship" and "Phoenix" (54 and 35 m long), Reloaded's own ships with
+  * **vehicles** (#662, #824): the group "vehicles", after the ALE effects (so every entry
+    before it keeps its place), three entries for what is driven or flown, each with the model's
+    thumbnail: "Hummer" (`fv_hummer`, h_f624d98a, 100 hp), "Attack chopper" (`fv_chopper`, h_f96a4b05,
+    400 hp) and "Transport chopper" (the original `xv_transport`, h_f8f66fa8, 40 hp), the two ships
+    after them (below). A hummer put down is the drivable hummer a level places (`play_placed_vehicles.rs`):
+    drawn as a level draws its hummer, its hit points, its collision and its blocker in the arena, the use
+    prompt "Hold [X] to drive the hummer.", the ride, the sounds, the damage cues, the death and the wreck;
+    its name is `vehicle:<n>` (`BF_TEST_VEHICLE_ENTER=<s>,vehicle:0`). Its tyres go on the ground where it is
+    put; put in the air it falls (the product owner's choice). A chopper put down is the flyable chopper
+    a level places (#824, [../play/vehicles.md](../play/vehicles.md), "Choppers the map editor puts down"):
+    the prompt "Hold [X] to fly the chopper." and the flight of play_chopper.rs (the transport flies as the
+    chopper does until #973, and takes the chopper's collision, its model having none). Each is named
+    `vehicle:<n>` (`BF_TEST_VEHICLE_ENTER=<s>,vehicle:0`); put in the air, a chopper hangs. The editor's
+    selection moves, turns, copies, duplicates and deletes them, and a map file saves them
+    (`"object": "vehicle"`): [../editor.md](../editor.md), "Vehicles", and [../play/vehicles.md](../play/vehicles.md),
+    "A hummer the map editor puts down" and "Choppers the map editor puts down".
+  * **ships** (#1016): the group's last two entries, "Atlas troop ship" and "Phoenix" (54 and 35 m long), Reloaded's own ships with
     rooms that people walk through, parked ([../maps/troop-ship.md](../maps/troop-ship.md), [../maps/phoenix.md](../maps/phoenix.md)). One
     goes on the ground at the crosshair or the pointer, in the free camera too, turned as the wheel has turned its copy, and leans on its
     legs there. The first of its kind on a map is built first, on a thread, a fifth of a second to a second. What about the ground doesn't

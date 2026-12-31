@@ -11,6 +11,15 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 - The Atlas, a Confed troop ship with furnished rooms you can walk through: a cockpit, a crew room, a gunner's room and an engine room, with consoles and panels on their walls.
 - The Phoenix: the wrecked Confed ship of the campaign levels e06 and e40 made whole again, with a cabin, a cockpit and a hold you can walk through, twin guns under its nose, rocket pods under its arms, and jets for its engines. It stands parked: it doesn't fly or shoot yet. The name is our own.
 - Map editor: place the Atlas and the Phoenix, both under "vehicles" in the object list. They stand on their legs with the ramp down, as many as you like, and you move, turn, copy, undo and save them like anything else you place. The editor says when the ground is too steep or uneven for one.
+- The map editor's vehicles group now has the attack chopper and a transport chopper (made from the original transport model as a stand-in). Both can be placed, moved, copied, saved in a map and flown.
+- Getting in and out of the attack chopper and the transport plays a climb with the game's countdown ring over it: walk at the attack chopper's steps to board it, the transport's passenger doors are its own sliding panels that open and close by hand, and a ladder inside it is the way up to the controls.
+- Squad mates near the transport chopper board its four cabin chairs and sit there during the flight.
+- Leaving the transport chopper sets you down on the ground outside its left door, with the camera clear of the hull.
+
+### Changed
+
+- The hummer has a furnished cab with real window glass, and its driver and passenger sit in it.
+- The chopper has a furnished cockpit under a glass canopy, and you can see its pilot at the sticks.
 
 ## [0.2.1] - 2026-12-25
 

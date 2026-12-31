@@ -90,7 +90,8 @@
 //!      stays) and the "turrets" group "Human turret on its stand": the base and e05's turret at one spot,
 //!      one placement (the demo's own convenience: the levels place them as two objects), the turret's
 //!      team as any turret's. play_placed_turrets.rs makes both.
-//!    - The hummer (VEHICLES, #662), in a "vehicles" group: the drivable hummer a level places
+//!    - The hummer (VEHICLES, #662) and the choppers (VEHICLES, #824: the attack chopper and a makeshift transport chopper), in a
+//!      "vehicles" group: the drivable hummer a level places
 //!      (play_placed_vehicles.rs: drawn as a level draws its own and lit by the level, its collision
 //!      and blocker, its 100 hit points, the prompt, the ride, the exits, its sounds, its death and its
 //!      wreck), named `vehicle:<n>` in hooks and logs. Put in the air it falls to the ground under the
@@ -481,9 +482,9 @@ pub(super) enum Kind {
     /// e05's human turret (the type) on its base, the demo's own pairing (#614): a turret as `Turret`
     /// puts it and, at the same transform, a `Stand`, as the levels place the two; one placement
     OnStand(u32),
-    /// a vehicle type (the hummer, `vehicles::HUMMER`, see VEHICLES, #662): the drivable hummer a level
-    /// places, made one by play_placed_vehicles.rs (`LateVehicle`) and drawn as a level draws its own;
-    /// put in the air, it falls
+    /// a vehicle type (the hummer, `vehicles::HUMMER`, or a chopper, play_chopper.rs `CHOPPER` and `TRANSPORT`, see VEHICLES, #662,
+    /// #824): made the drivable hummer or the flyable chopper a level places, by play_placed_vehicles.rs (`LateVehicle`) and drawn as a
+    /// level draws its own; a hummer put in the air falls, a chopper hangs there
     Vehicle(u32),
     /// a ship with rooms (#1016, the Atlas and the Phoenix): play_placed_ships.rs makes it (`Orders`), on its legs on
     /// the ground
@@ -545,11 +546,13 @@ const STAND: (&str, u32) = ("Turret stand (the levels' base)", bf_viewer::bf::tu
 /// one transform as e05 places them. The ticket's name for it.
 const ON_STAND: &str = "Human turret on its stand";
 
-/// The vehicles the object menu has (#662): the hummer, the one vehicle the demo drives (play_vehicles.rs; the
-/// type `fv_hummer` and its model come with mp8, one of the test session's data levels, play_testmap.rs
-/// `TEST_LEVELS`), with the name the demo gives it (the type's display name, h_f29aa5e9, has no string). The
-/// data's other vehicle types are set pieces or static (#662's leads): not here.
-const VEHICLES: [(&str, u32); 1] = [("Hummer", super::vehicles::HUMMER)];
+/// The vehicles the object menu has (#662, #824): the hummer, the one vehicle the demo drives (play_vehicles.rs), and the two
+/// choppers it flies (play_chopper.rs): the attack chopper (`fv_chopper`, the Confed chopper a level places, 400 hp) and the
+/// makeshift transport chopper (the original `xv_transport`, 40 hp, flown as the chopper is until #973 gives it its own flight). The
+/// types and their models come with the test session's data levels (play_testmap.rs `TEST_LEVELS`: mp8, mp6 and m01_a), with the names
+/// the demo gives them (the types' display names have no string). Last, so every entry before keeps its place in the list.
+const VEHICLES: [(&str, u32); 3] = [("Hummer", super::vehicles::HUMMER), ("Attack chopper", super::chopper::CHOPPER),
+                                    ("Transport chopper", super::chopper::TRANSPORT)];
 /// The vehicles group's name in the menu.
 const VEHICLES_GROUP: &str = "vehicles";
 
@@ -2694,6 +2697,10 @@ impl Spot {
 /// A hummer drops (#662, the PO's choice: it falls to the ground under play_driving.rs's car physics, as a
 /// driven one does off a ledge). A ship (#1016) is never in the air.
 fn drops(k: Kind) -> bool {
+    // (#824: a hummer put in the air falls; a chopper hangs there, as it flies where it is put)
+    if let Kind::Vehicle(kind) = k {
+        return !super::placed_vehicles::is_chopper(kind);
+    }
     !matches!(k, Kind::Breakable(_) | Kind::Body(_) | Kind::Ale(_) | Kind::Effect(_) | Kind::Turret(_) | Kind::Stand(_) | Kind::OnStand(_) | Kind::Ship(_))
 }
 
@@ -3661,6 +3668,30 @@ mod tests {
         let entry = |label: &str, kind| Entry { label: label.into(), group: VEHICLES_GROUP, kind, lift: 0.0, rest: Quat::IDENTITY, model: model() };
         let list = [entry("exp-hummer-add", Kind::Ale(1)), entry(label, Kind::Vehicle(kind))];
         assert_eq!(find_entry(&list, "hummer"), Some(1));
+    }
+
+    /// #824: the attack chopper (`fv_chopper`) and the makeshift transport chopper (`xv_transport`) are rows of the same group, each
+    /// with its own type and a label a hook can ask for (`attack` and `transport` name them); a chopper hangs when put in the air, a
+    /// hummer drops.
+    #[test]
+    fn the_choppers_are_entries_of_the_vehicles_group() {
+        use super::super::chopper::{CHOPPER, TRANSPORT};
+        assert_eq!(VEHICLES.map(|v| v.1), [super::super::vehicles::HUMMER, CHOPPER, TRANSPORT]);
+        assert_eq!(VEHICLES.map(|v| v.0), ["Hummer", "Attack chopper", "Transport chopper"]);
+        for (label, kind) in VEHICLES {
+            assert!(!label.contains(',') && !label.contains(';'));
+            assert_eq!(kind_key(Kind::Vehicle(kind)), kind);
+            assert!(!Kind::Vehicle(kind).is_turret());
+        }
+        assert!(drops(Kind::Vehicle(VEHICLES[0].1)) && !drops(Kind::Vehicle(CHOPPER)) && !drops(Kind::Vehicle(TRANSPORT)));
+        let model = || WeaponModel { parts: vec![], hardpoints: Default::default() };
+        let entry = |label: &str, kind| Entry { label: label.into(), group: VEHICLES_GROUP, kind, lift: 0.0, rest: Quat::IDENTITY, model: model() };
+        let list = [entry("Attack chopper", Kind::Vehicle(CHOPPER)), entry("Transport chopper", Kind::Vehicle(TRANSPORT)),
+                    entry("exp-chopper-add", Kind::Ale(1))];
+        assert_eq!(find_entry(&list, "attack"), Some(0));
+        assert_eq!(find_entry(&list, "transport"), Some(1));
+        assert_eq!(find_entry(&list, "attack chopper"), Some(0));
+        assert_eq!(find_entry(&list, "transport chopper"), Some(1));
     }
 
     /// A turret's team button is the fifth, after the copy's four; the other side of the level

@@ -240,11 +240,15 @@ fn hand(side: Side) -> &'static str {
 }
 
 /// The side a passenger's seat is on, the door a mate getting into it comes in by (play_vehicle_ai.rs `seat_local`): the driver's and
-/// the back left on the hull's -x, the driver's side; the front passenger's and the back right on its +x, the passenger's.
+/// the back left on the hull's -x, the driver's side; the front passenger's and the back right on its +x, the passenger's. (No mate comes to
+/// a chopper: its pilot's is by its one door, on its left, #985.)
 fn seat_side(seat: Seat) -> Side {
     match seat {
-        Seat::Driver | Seat::BackLeft => Side::Driver,
+        Seat::Driver | Seat::BackLeft | Seat::Pilot => Side::Driver,
         Seat::Front | Seat::BackRight => Side::Passenger,
+        // (a transport's cabin chairs: no mate comes to a hummer's door for one, but by the side of the cabin it is on; the passenger's side
+        // for an index past the design's chairs)
+        Seat::Chair(i) => if super::chopper_board::CHAIRS.get(i).is_some_and(|c| c.0 < 0.0) { Side::Driver } else { Side::Passenger },
     }
 }
 
@@ -544,7 +548,7 @@ pub(super) fn frame(v: Option<&Vehicle>, speed: f32, righting: bool, parked: Opt
             println!("t {now:.2}: {} (a mate) boards {} at its {} door into the {} seat{}, {:.2} m from the door's spot, after running {ran:.1} m in {:.1} s \
                       (it set off {:.1} m from the spot): at {:.2}, {}; health {:.1} of {:.1}, mode {} (#678)", unit_name(m), name(), side.name(), seat.name(),
                      if crosses_bed(side, seat) { " across the bed" } else { "" }, m.position.xz().distance(spot.xz()), now - c.since, c.from,
-                     points.hips + Vec3::Y * GROUND, super::vehicle_seated::drawn_as(m), m.health, m.max_health, m.command.mode.name());
+                     points.hips + Vec3::Y * GROUND, super::vehicle_seated::drawn_as(m, seat), m.health, m.max_health, m.command.mode.name());
         }
         get_in(m, v, place, seat, bodies);
         add_rider(m.who(), seat);

@@ -242,13 +242,41 @@ impl Usable {
         // (a hummer, #554, the demo's own: in reach of its hull from any side, whatever the aim, which only ranks it
         // against what else is in reach: the dot with the way to the point of its hull the ring sits on. Not offered with no ground at
         // either door or round it to come out on, on the water if not dry (`Vehicle::exit_anywhere`, #650, #635): nobody gets in who can't get
-        // out; nor while it rolls, #555 (`Vehicle::rolling`); a flooded one isn't `offered` at all (`Vehicle::usable`))
+        // out (a chopper hanging clear of the ground, #824, is let in: `Vehicle::hanging`); nor while it rolls, #555
+        // (`Vehicle::rolling`); a flooded one isn't `offered` at all (`Vehicle::usable`))
         if let Some(v) = &self.vehicle {
             if v.rolling() {
                 return None;
             }
-            let button = v.reach(v.place(), at, held)?;
-            v.exit_anywhere()?;
+            let chopper = self.craft == vehicles::Craft::Chopper;
+            let transport = chopper && v.arch == super::chopper::TRANSPORT;
+            // (#985: a chopper on its gear is boarded by walking at its steps, play_chopper_board.rs: no hold prompt; one hanging
+            // clear of the ground, #824, keeps it and goes in at once)
+            if chopper && !transport && !v.hanging() {
+                return None;
+            }
+            // (#973: the transport's ladder, through its open left door: the prompt is offered at the ladder's foot alone, and
+            // the transport must be down)
+            let button = if transport {
+                if !super::chopper_board::ladder_ready(v) || super::chopper::aloft(v.object as u32) {
+                    return None;
+                }
+                // (the left side, ahead of the passenger door: the door's own hold keeps the door)
+                let local = v.place().inverse().transform_point3(at);
+                let b = super::chopper_board::ladder_foot(v);
+                let to = Vec2::new(b.x - at.x, b.z - at.z);
+                if local.x > 0.0 || local.z > super::chopper_board::LADDER_ZONE_Z || (b.y - at.y).abs() > HEIGHT
+                    || to.length() * if held { KEEP } else { 1.0 } > super::chopper_board::LADDER_REACH {
+                    return None;
+                }
+                b
+            } else {
+                let b = v.reach(v.place(), at, held)?;
+                if !(chopper && v.hanging()) {
+                    v.exit_anywhere()?;
+                }
+                b
+            };
             let to = Vec2::new(button.x - at.x, button.z - at.z);
             return Some(if to.length() > 1e-4 { to.normalize().dot(look) } else { 1.0 });
         }
@@ -281,6 +309,10 @@ impl Usable {
     fn sees(&self, at: Vec3) -> bool {
         // (a hummer's line starts at its hull's door point and passes its own collision: `Vehicle::sees`)
         if let Some(v) = &self.vehicle {
+            // (the transport's ladder prompt: from beside its open door, not through the hull's own line test)
+            if self.craft == vehicles::Craft::Chopper && v.arch == super::chopper::TRANSPORT {
+                return true;
+            }
             return v.sees(at);
         }
         let (dir, length, own) = self.use_line(at);
@@ -430,12 +462,16 @@ impl Usables {
         (self.was_down, self.armed, self.held) = (true, false, 0.0);
     }
 
-    /// The usable `x` joins the list (a turret the map editor placed, `Usable::of_turret`, #538; a hummer it placed,
-    /// `Usable::of_vehicle`, #662); BF_DOOR_LOG lists it. A level's list is made by `new`; the flat floor has none until a turret
-    /// or a hummer is put on it (`placed_turrets::late_turrets` and `placed_vehicles::late_vehicles` make an `empty` one).
+    /// The usable `x` joins the list (a turret the map editor placed, `Usable::of_turret`, #538; a hummer or a chopper it placed,
+    /// `Usable::of_vehicle` and `Usable::of_chopper`, #662, #824); BF_DOOR_LOG lists it. A level's list is made by `new`; the flat floor has none until a turret
+    /// or a vehicle is put on it (`placed_turrets::late_turrets` and `placed_vehicles::late_vehicles` make an `empty` one).
     pub(super) fn add(&mut self, x: Usable) {
         if self.log {
-            let what = if x.vehicle.is_some() { "a placed hummer" } else { "a placed turret" };
+            let what = match (x.vehicle.is_some(), x.craft) {
+                (true, vehicles::Craft::Chopper) => "a placed chopper",
+                (true, vehicles::Craft::Hummer) => "a placed hummer",
+                _ => "a placed turret",
+            };
             println!("usable h_{:08x} ({:?}): {what}, use point at {:.1}", x.name, x.label, x.reach);
         }
         self.list.push(x);
@@ -494,6 +530,11 @@ impl Usables {
     /// choppers (#562, `choppers`): what reads this is the hummers' own (their damage, wreck and liquids, the editor's selection, the log).
     pub(super) fn vehicles(&self) -> impl Iterator<Item = &vehicles::Vehicle> {
         self.list.iter().filter(|u| u.craft == vehicles::Craft::Hummer).filter_map(|u| u.vehicle.as_ref())
+    }
+
+    /// The map's choppers (#562), in the level's order: what gets a cockpit (#985, play_cockpit.rs).
+    pub(super) fn choppers(&self) -> impl Iterator<Item = &vehicles::Vehicle> {
+        self.list.iter().filter(|u| u.craft == vehicles::Craft::Chopper).filter_map(|u| u.vehicle.as_ref())
     }
 
     /// The hummer placed under `name` (#554).
@@ -723,7 +764,10 @@ fn target(usables: Option<ResMut<Usables>>, mut tr: ResMut<triggers::Triggers>, 
             }
             // (a hummer's: "Hold [X] to drive the hummer.", Reloaded's own words, #554; a chopper's "Hold [X] to fly the chopper.", #562)
             None if x.vehicle.is_some() => {
-                let text = if x.craft == vehicles::Craft::Chopper { super::chopper::PROMPT } else { vehicles::PROMPT };
+                let text = if x.craft == vehicles::Craft::Chopper {
+                    // (#973: the transport's ladder: "Hold [X] to climb."; the chopper's own: "to fly the chopper.")
+                    if x.vehicle.as_ref().is_some_and(|v| v.arch == super::chopper::TRANSPORT) { super::chopper::CLIMB } else { super::chopper::PROMPT }
+                } else { vehicles::PROMPT };
                 use_panel.prompt = Some(Prompt::Special { glyph: true, text: text.to_string() });
                 use_panel.ring.colour = RingColour::Usable;
             }
