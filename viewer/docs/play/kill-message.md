@@ -33,6 +33,9 @@ the takes (`todo/886-kill-message/`, two-player split screen) measured the look.
   player's own name in green. The name rises, fades and ends as a cash popup does
   ([cash-display.md](cash-display.md)); in a deathmatch the container stands 64 lower, (56, 355),
   and in a squad deathmatch at (56, 291).
+* **Two kills in one instant** (#918). Two names that come in one frame are drawn over each other and
+  can't be read. Left so on purpose (the product owner, 2027-01-01: like the original): nothing read in
+  the game's display keeps two apart. No take shows a double kill, so this is from the code alone.
 * **Reloaded's own.** Bots are slots here (#852), so they are named as slots are; the game has
   none. Only the one view is drawn (split screen is #606).
 * **Its schedules.** `KillNamesUpdate`, right before `CashUpdate`, so the name is in the display's
