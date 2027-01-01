@@ -839,7 +839,9 @@ fn fly_grenades(
             // game's rules (`Rules::Game`): FUN_000d9a20 makes the weapon blast (0x22bfc0, at
             // 0xd9cdc) and the explosion's effect (0x22cea0, at 0xd9cf3) in the same pass, and the
             // effect ticks from its spawn; the blast object's delay (+0x2c, FUN_00225220) gates the
-            // blast's own gather and deal alone (DAMAGE_DELAY below), not the effect
+            // blast's own gather and deal alone (DAMAGE_DELAY below), not the effect. It has no owner,
+            // as in the game: the blast takes the whole hit, its thrower and his slot included, the
+            // effect only its type and its place, so what the cloud kills is nobody's kill (#916)
             if !kit.blast_fx.damage.is_empty() || !kit.blast_fx.shakes.is_empty() {
                 effects.0.push(super::effects::EffectSpawn::new(kit.blast.blast_effect, at).without_look());
             }

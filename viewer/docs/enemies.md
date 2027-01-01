@@ -129,8 +129,11 @@ The game's rule, as the analyst read the brain (`answers.md` Q1, Q2):
   trigger's record (FUN_001f8510's: the plate's, the sphere's) has none, so a dummy in a damage sphere or on a
   plate posts nothing and isn't knocked down (`Cause::null_attacker`, `posted_event`; the log: "no enemy known
   and no attacker on the record: nothing posted (0x3dce0)"). A grenade's record names its thrower and a turret's
-  bolt its weapon (#492), so they keep EVT_DAMAGED_NO_ENEMIES (whether a blast nobody caused has a null
-  attacker hasn't been read; the demo keeps its reaction); **a turret's instant ray has a null attacker** too
+  bolt its weapon (#492), so they keep EVT_DAMAGED_NO_ENEMIES. **What nobody caused has a null attacker** too
+  (read for #916): a blast's record takes its hit's attacker as it is (FUN_0022c4d0, 0x22c7bb) and an effect's
+  damage area the effect's owner (FUN_0021ade0, 0x21b0be), and both are 0 with none, as for a Molotov's cloud. So
+  the game posts nothing for them; Reloaded doesn't mark them yet and still posts EVT_DAMAGED_NO_ENEMIES.
+  **A turret's instant ray has a null attacker** too
   (FUN_00230040, 0x23018d-0x230194: m03_b's turrets), so since #549 it posts nothing to an enemy that knows no
   enemy, where it posted the stun's event before (`damage::Hit::attacker_null`, `Cause::null_attacker`); with an enemy known the trigger's hit posts
   EVT_DAMAGE_LIGHT or HEAVY as any ([the damage sphere](triggers/the-damage-sphere.md), "What the demo does").

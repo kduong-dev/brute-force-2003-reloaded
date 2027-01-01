@@ -679,8 +679,9 @@ pub fn drive(u: &mut Player, mt: i64, goal: Option<Vec2>, ready: bool) {
 ///     ray, FUN_00230040 at 0x23018d-0x230194, #549), when
 ///     the handler leaves at once and nothing is posted (`posted_event`; ai.md's 0x3dce0 (#471) row: "with
 ///     no enemy known, a null attacker ... out"). A grenade's record names its thrower and a turret's bolt its
-///     weapon (#492), so they keep EVT_DAMAGED_NO_ENEMIES; whether a blast nobody caused (FUN_0021ade0's
-///     +0x14) has a null attacker hasn't been read, so the demo keeps its reaction, as before;
+///     weapon (#492), so they keep EVT_DAMAGED_NO_ENEMIES. A blast or an effect's damage area nobody caused has
+///     a null attacker too (FUN_0022c4d0 and FUN_0021ade0 put 0 in +0x14, read for #916), so the game posts
+///     nothing for it; Reloaded doesn't mark it yet and keeps its reaction, as before;
 ///  4. REACTION_DELAY s later the brain takes the event (`step`): the entry's draw
 ///     (`take_event`); STUN or KNOCKDOWN starts then, NOOP does nothing.
 /// One in a hummer's seat, or lying limp thrown out of one (#668, a friendly NPC riding along: play_vehicle_seated.rs), keeps the
