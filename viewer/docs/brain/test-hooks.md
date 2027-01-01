@@ -115,6 +115,10 @@
   personality (h_032b0602): its cover goal's pushes of the throw from the walk, state 7 and state 8 can
   then be run on open ground (the ledge Ugly's own pushes at Tex on the plain below it were all refused by
   the throw's first world ray in the runs).
+* `BF_TEST_SQUAD_BRAINS=1` (#855): each character of a match's other squads (set to fight, with no brain)
+  gets a deathmatch bot's brain as it is made, and again after a round makes it again, named
+  "squad bot <n> (<type>)" (`BF_TEST_GRENADES=squad bot,Frag:3` finds them). Nothing else gives a squad
+  deathmatch's squads a brain, so this is how their AI's throws are run ([throw.md](throw.md)).
 
 * `BF_ALARM_LOG=1` (#388, or `BF_BRAIN_LOG=1`): the calls for help ([calling-for-help.md](calling-for-help.md)): each call a
   brain makes (which goal's start, or its death, and what it is about), who it reached and who it didn't with the

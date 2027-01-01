@@ -30,7 +30,7 @@
 //!    the thrower's node position + 1 m to 80% of the way to the point (at most D x 0.81 long), and from
 //!    + 2 m to the middle of the lob, (v + 2 m up) / 2 from the node (at most 1.05 of its length) (0x4ce30,
 //!    `nav::clear`). Passed, the AI's throw impulse is on (char+0x748 bit 2, 12 + 18 p^2: FUN_00122ea0,
-//!    `grenade::ai_throw_velocity`) and the cooldown is 5 s.
+//!    `grenade::ai_throw_velocity`) and the cooldown is 5 s (2 s in a squad deathmatch, #855).
 //!  - **The update** (0x35490): it turns to the throw point until the horizontal angle between its
 //!    facing and it is under acos(0.98) = 11.5 degrees (FUN_000337f0 with 0.98: a one-entry route and the
 //!    brain's turn), selects the grenade (FUN_00035740) and **uses it** (FUN_00035770 -> the item use
@@ -40,6 +40,10 @@
 //!    no personality has an entry for 54) and the cooldown **9 s** (0x35638). The goal is done once the
 //!    timer is out. Its end (0x35440) clears the impulse bit and the grenadier bit when no grenade is
 //!    left.
+//!  - **In a squad deathmatch** (the mode h_efb18d28, #855) the cooldown is **2 s** at the start and
+//!    after the use, and the brain's handler of EVT_FRIENDLY_GRENADE_THROWN (0x3de17) restarts each
+//!    told friend's at 2 s too (elsewhere at 10 s, which Reloaded doesn't do: #855 left the missions
+//!    as they were). The mode is the map's in the level list (`find_mode`).
 //!  - **The pace record** (#431): the update zeroes its move output and calls FUN_0004d970 in one place
 //!    only, the turn (FUN_000337f0 returned 1, 0x3553a: the holder's +0x5c0, 0x33c80, walks a one-entry
 //!    route, brain+0x684, toward the throw point). What it asks comes out of the steering's answer
@@ -66,17 +70,55 @@
 //! gates are the game's own: a throw to stage at a given moment, from a cover point's crouch for one);
 //! `BF_TEST_GRENADIER=<name>[;...]` makes the level character whose brain is named `name` a cover grenadier
 //! (brain+0x464 bit 2), which only e23's ledge Ugly is by its personality, so the pushes of the goal from its
-//! cover goal can be run on open ground.
+//! cover goal can be run on open ground; `BF_TEST_SQUAD_BRAINS=1` gives the other squads' characters of a
+//! match a deathmatch bot's brain, so a squad deathmatch's throws can be run (no character there has one).
+
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::goals::Foe;
 use super::*;
-use bf_viewer::bf::character::Game;
+use bf_viewer::bf::character::{Game, LEVEL_SQUAD_DEATHMATCH};
 use bf_viewer::bf::nav::{self, Graph};
 use bf_viewer::bf::personality::QG_GRENADIER;
 
-/// The hooks' systems: BF_TEST_GRENADES, BF_TEST_AI_THROW and BF_TEST_GRENADIER.
+/// The grenade throws' systems: what a frame needs before the brains' step (`before_step`: the map's mode, a
+/// squad deathmatch's holds, the hooks BF_TEST_SQUAD_BRAINS and BF_TEST_GRENADES) and the hooks
+/// BF_TEST_AI_THROW and BF_TEST_GRENADIER. Three systems as before #855: one more in `Update` moves others'
+/// (viewer/docs/testtools/captures.md, #145).
 pub fn plugin(app: &mut App) {
-    app.add_systems(Update, (give_hook, post_hook, grenadier_hook).after(read_input).before(update_player).run_if(in_state(AppState::Playing)));
+    app.add_systems(Update, (before_step, post_hook, grenadier_hook).after(read_input).before(update_player).run_if(in_state(AppState::Playing)));
+}
+
+/// Whether the map being played is a squad deathmatch map (the mode h_efb18d28), set as it starts
+/// (`find_mode`): what picks the throw's cooldowns (`start_cooldown`, `use_cooldown`). A static, as the
+/// goal's start and use are called from the brain's step, which has no resource for it.
+static SQUAD_DEATHMATCH: AtomicBool = AtomicBool::new(false);
+
+/// `SQUAD_DEATHMATCH`.
+fn squad_deathmatch() -> bool {
+    SQUAD_DEATHMATCH.load(Ordering::Relaxed)
+}
+
+/// Whether `map` is one of the game's squad deathmatch maps (campaign-bf.xmb `Type` h_efb18d28, by its
+/// file or one of its zones, as play_damage.rs `multiplayer_map`).
+fn squad_deathmatch_map(game: &Game, map: &str) -> bool {
+    let map = map.to_lowercase();
+    game.campaign.iter().any(|l| l.kind == LEVEL_SQUAD_DEATHMATCH && (l.file == map || l.zones.contains(&map)))
+}
+
+/// Sets `SQUAD_DEATHMATCH` when the map being played is another than `seen`'s (a map's start), logged with
+/// BF_THROW_LOG.
+fn find_mode(map: Option<&CurrentMap>, game: &Game, seen: &mut Option<String>) {
+    let Some(map) = map.map(|m| m.0.as_str()) else { return };
+    if seen.as_deref() == Some(map) {
+        return;
+    }
+    *seen = Some(map.to_string());
+    let sdm = squad_deathmatch_map(game, map);
+    SQUAD_DEATHMATCH.store(sdm, Ordering::Relaxed);
+    if sdm && log_on() {
+        println!("throw: a squad deathmatch: the AI's throws cool down {SDM_COOLDOWN} s, and a throw holds its friends' as long");
+    }
 }
 
 /// GOAL_THROW_GRENADE (44, the GOAL_ name table 0x3bcbb4) and the events it concerns (the EVT_ table
@@ -133,9 +175,14 @@ const LOB_FROM: f32 = 2.0;
 const LOB_HALF: f32 = 0.5;
 const LOB_LONG: f32 = 1.05;
 /// The cooldown the start leaves (0x35405: 5.0) and the one the use sets (0x35638: 9.0; 1.0 for a
-/// throw at an explicit point, 0x355bc; 2.0 in the mode h_efb18d28, which the demo has no use for).
+/// throw at an explicit point, 0x355bc, which the demo has none of), outside squad deathmatch.
 const START_COOLDOWN: f32 = 5.0;
 const COOLDOWN: f32 = 9.0;
+/// The cooldown in squad deathmatch (the mode h_efb18d28, #855): the start's (0x353d5-0x3540c: 2.0 in
+/// that mode, else 5.0), the use's (0x355a9-0x3563d: 2.0, else 9.0) and the one the brain's handler of
+/// EVT_FRIENDLY_GRENADE_THROWN restarts for each friend told (0x3de17: FUN_000124f0 with 2.0 at
+/// 0x3de34, else 10.0 at 0x3de4f; Reloaded holds the friends in squad deathmatch alone).
+const SDM_COOLDOWN: f32 = 2.0;
 /// The update's facing test (FUN_000337f0's cosine, 0x35503: 0x3f7ae148, 0.98) and the use's timer
 /// (0x355a9: 1.0): the goal is done when it runs out.
 const FACING_COS: f32 = 0.98;
@@ -147,6 +194,16 @@ const FRIENDS_TOLD: f32 = 30.0;
 /// off. A fit: the selection (FUN_00035740 asks for the pair, FUN_000357e0 asks if it is the selected
 /// one) is the likely cause, not read.
 const SELECT_DELAY: f32 = 0.25;
+
+/// The cooldown a throw's start leaves (`begin`), in squad deathmatch (`sdm`) or not.
+fn start_cooldown(sdm: bool) -> f32 {
+    if sdm { SDM_COOLDOWN } else { START_COOLDOWN }
+}
+
+/// The cooldown a throw's use sets (`use_grenade`), in squad deathmatch (`sdm`) or not.
+fn use_cooldown(sdm: bool) -> f32 {
+    if sdm { SDM_COOLDOWN } else { COOLDOWN }
+}
 
 /// A character's throw state (`Goals::throw`): the sense step's clocks, the events it posted that the
 /// goal machine hasn't taken, the cooldown, the grenades it carries and the goal while it runs.
@@ -163,6 +220,9 @@ pub struct State {
     group: Option<f32>,
     /// holder+0x24: the cooldown's time left (s; 0 ready)
     cooldown: f32,
+    /// in a squad deathmatch, the friends this frame's use told of the throw, whose own throws
+    /// `hold_friends` holds
+    told: Vec<Who>,
     /// the events posted and not yet taken (the brain's heap)
     posted: Vec<Posted>,
     /// the grenades it carries: (the item type, how many), the placement's `<inventory>` items (the
@@ -551,8 +611,8 @@ fn start(m: &Player, g: Option<&Graph>, kits: &[grenade::GrenadeKit], ev: &Poste
     }
     let power = power_of(d);
     if log_on() {
-        println!("t={:.2} brain {label}: GOAL_THROW_GRENADE starts: {how} ({:.1}, {:.1}, {:.1}), {d:.1} m off, power {power:.2}{}", m.sim_time,
-                 at.x, at.y, at.z, if pushed { " (pushed by its cover goal)" } else { "" });
+        println!("t={:.2} brain {label}: GOAL_THROW_GRENADE starts: {how} ({:.1}, {:.1}, {:.1}), {d:.1} m off, power {power:.2}{}; cooldown {} s",
+                 m.sim_time, at.x, at.y, at.z, if pushed { " (pushed by its cover goal)" } else { "" }, start_cooldown(squad_deathmatch()));
     }
     Ok(Goal { at, power, kit: kits[k].def.name, age: 0.0, total: 0.0, used: None, pushed })
 }
@@ -577,7 +637,8 @@ fn friend_near<'a>(m: &Player, at: Vec3, everyone: &'a [follow::Lead]) -> Option
     everyone.iter().find(|l| l.alive && l.who != me && !damage::hostile(l.team, m.team) && l.at.distance_squared(at) < FRIENDS_CLEAR * FRIENDS_CLEAR)
 }
 
-/// The goal starts (FUN_0003b750's push, or FUN_00024540's for the cover's): the cooldown 5 s (0x35405),
+/// The goal starts (FUN_0003b750's push, or FUN_00024540's for the cover's): the cooldown 5 s (0x35405; 2 s
+/// in squad deathmatch),
 /// the impulse bit on (0x353ce), the interrupted goals ended unless the cover grenadier pushed it: the cover
 /// goal's end (0x2f900, DEBUG1's 0x36b50: the point unclaimed, the crouch let go), the attack's approach and
 /// pursuit, a walk away (ATTACK_FALLBACK, MOVE_BACK) or home (PATH_TOWARD_HOME): each starts again when it
@@ -585,7 +646,7 @@ fn friend_near<'a>(m: &Player, at: Vec3, everyone: &'a [follow::Lead]) -> Option
 /// others (FUN_0003b750 calls the running goal's end, 0x3b7ad; no resume: `hide::erase`, #453); a hide for an
 /// event 93 (27) is never running here, `take` having dropped the events.
 fn begin(m: &mut Player, cover: &mut cover::Cover, g: Option<&mut Graph>, goal: Goal, label: &str, pushed: bool) {
-    m.goals.throw.cooldown = START_COOLDOWN;
+    m.goals.throw.cooldown = start_cooldown(squad_deathmatch());
     m.goals.throw.goal = Some(goal);
     m.ai_throw = true;
     if !pushed {
@@ -609,7 +670,8 @@ fn begin(m: &mut Player, cover: &mut cover::Cover, g: Option<&mut Graph>, goal: 
 /// acos(0.98) off it goes on to the use (after SELECT_DELAY), over it the character turns (`Out::Busy`'s
 /// `face`, and `turning`: the frame the game's update runs the holder's +0x5c0, which asks the pace record for a
 /// walk) and stands. The use (`use_grenade`) sets the timer 1 s, tells the friends within 30 m and sets the
-/// cooldown 9 s. The throw point stays the view while the throw plays, so the grenade leaves toward it.
+/// cooldown 9 s (2 s in squad deathmatch, and theirs). The throw point stays the view while the throw plays,
+/// so the grenade leaves toward it.
 fn update(m: &mut Player, kits: &[grenade::GrenadeKit], everyone: &[follow::Lead], label: &str, dt: f32) -> Out {
     let Some(mut goal) = m.goals.throw.goal.take() else { return Out::Off };
     goal.total += dt;
@@ -661,7 +723,8 @@ fn facing_ok(yaw: f32, to: Vec3) -> bool {
 /// its release at 0.67 s, `step_player`'s overlay with the AI's impulse, `Player::ai_throw`) begins when
 /// the body takes it (`body_takes`), and the grenade leaves the stack with it; when it doesn't nothing
 /// flies (the footage's crouched Uglys), and the timer and the cooldown run all the same. EVT_FRIENDLY_GRENADE_THROWN
-/// goes to the friends within 30 m (logged: no personality lists it).
+/// goes to the friends within 30 m (no personality lists it; in squad deathmatch their brains' handler holds their
+/// throws, `hold_friends`).
 fn use_grenade(m: &mut Player, kits: &[grenade::GrenadeKit], goal: &Goal, everyone: &[follow::Lead], label: &str) {
     let now = m.sim_time;
     let kind = kits.iter().position(|k| k.def.name == goal.kit);
@@ -694,12 +757,45 @@ fn use_grenade(m: &mut Player, kits: &[grenade::GrenadeKit], goal: &Goal, everyo
             }
         }
     }
-    m.goals.throw.cooldown = COOLDOWN;
+    let sdm = squad_deathmatch();
+    m.goals.throw.cooldown = use_cooldown(sdm);
     let me = m.who();
-    let told = everyone.iter().filter(|l| l.alive && l.who != me && !damage::hostile(l.team, m.team) && l.at.distance_squared(m.position) < FRIENDS_TOLD * FRIENDS_TOLD).count();
+    let told: Vec<Who> = everyone.iter()
+        .filter(|l| l.alive && l.who != me && !damage::hostile(l.team, m.team) && l.at.distance_squared(m.position) < FRIENDS_TOLD * FRIENDS_TOLD)
+        .map(|l| l.who).collect();
     if log_on() {
-        println!("t={now:.2} brain {label}: EVT_FRIENDLY_GRENADE_THROWN ({EVT_FRIENDLY_GRENADE_THROWN}) to {told} friend{} within {FRIENDS_TOLD} m; cooldown {COOLDOWN} s",
-                 if told == 1 { "" } else { "s" });
+        println!("t={now:.2} brain {label}: EVT_FRIENDLY_GRENADE_THROWN ({EVT_FRIENDLY_GRENADE_THROWN}) to {} friend{} within {FRIENDS_TOLD} m; cooldown {} s{}",
+                 told.len(), if told.len() == 1 { "" } else { "s" }, use_cooldown(sdm), if sdm { ", and theirs" } else { "" });
+    }
+    if sdm {
+        m.goals.throw.told = told;
+    }
+}
+
+/// Holds the throws of the friends a squad deathmatch's uses told of them (`State::told`): each one's
+/// cooldown restarts at 2 s, whatever it had left, as their brains' handler restarts the timer (FUN_000124f0
+/// sets it, 0x3de34). The game calls a friend's handler at once (FUN_0004b8f0); here the hold takes it before
+/// the next brains' step, so a friend stepped after the thrower in the same step may still start a throw of
+/// its own. Only a brain's cooldown is ever read.
+fn hold_friends(player: &mut Player, squad: &mut [Player]) {
+    let mut told = std::mem::take(&mut player.goals.throw.told);
+    for m in squad.iter_mut() {
+        told.append(&mut m.goals.throw.told);
+    }
+    let now = player.sim_time;
+    for m in std::iter::once(player).chain(squad.iter_mut()) {
+        hold(m, &told, now);
+    }
+}
+
+/// Holds `m`'s throws if `told` names it (`hold_friends`).
+fn hold(m: &mut Player, told: &[Who], now: f32) {
+    if !told.contains(&m.who()) {
+        return;
+    }
+    m.goals.throw.cooldown = SDM_COOLDOWN;
+    if let (true, Some(b)) = (log_on(), m.brain.as_ref()) {
+        println!("t={now:.2} brain {}: told of a friend's throw: its own held {SDM_COOLDOWN} s (squad deathmatch)", b.label());
     }
 }
 
@@ -768,7 +864,7 @@ fn finish(m: &mut Player, goal: &Goal, kits: &[grenade::GrenadeKit], label: &str
 /// whose brain is named `name` (`Brain::label`, as BF_BRAIN_LOG names it; contains, any case) is given
 /// `n` grenades of the type labelled `label` (any case: Frag, Gas, Molotov ...). The tutorial's terrorists carry
 /// none; the e23 Uglys carry the placement's.
-fn give_hook(player: Res<Player>, mut squad: ResMut<Squad>, kits: Option<Res<grenade::GrenadeKits>>, mut done: Local<Vec<String>>) {
+fn give_hook(player: &Player, squad: &mut ResMut<Squad>, kits: Option<&grenade::GrenadeKits>, done: &mut Vec<String>) {
     let Ok(spec) = std::env::var("BF_TEST_GRENADES") else { return };
     let Some(kits) = kits else { return };
     for entry in spec.split(';').map(str::trim).filter(|e| !e.is_empty()) {
@@ -794,6 +890,42 @@ fn give_hook(player: Res<Player>, mut squad: ResMut<Squad>, kits: Option<Res<gre
             done.push(entry.to_string());
         }
     }
+}
+
+/// BF_TEST_SQUAD_BRAINS=1 (#855): each character of the match's other squads (set to fight, with no brain)
+/// gets a deathmatch bot's brain (play_brain.rs `bot`) as it is made, and again after a round makes it again:
+/// nothing else gives a squad deathmatch's characters one, so their goals' throws can't be run there. Named
+/// "squad bot <n> (<type>)", which the other hooks find (`BF_TEST_GRENADES=squad bot,Frag:3`).
+fn squad_brains_hook(squad: &mut ResMut<Squad>, game: &Game) {
+    if std::env::var("BF_TEST_SQUAD_BRAINS").is_err() {
+        return;
+    }
+    for (i, m) in squad.0.iter_mut().enumerate() {
+        if m.dead || m.brain.is_some() || !m.npc.is_some_and(|n| n.fight) {
+            continue;
+        }
+        let Some(ty) = game.character_type(m.kind) else { continue };
+        let label = format!("squad bot {i} ({})", game.type_label(m.kind));
+        println!("BF_TEST_SQUAD_BRAINS: {label} given a bot's brain");
+        super::brain::bot(m, game, ty, label);
+    }
+}
+
+/// What a frame needs before the brains' step, in the system slot the grenades' hook had: the map's mode
+/// (`find_mode`), the holds the last step's squad deathmatch uses asked for (`hold_friends`), then the hooks
+/// BF_TEST_SQUAD_BRAINS (`squad_brains_hook`) and BF_TEST_GRENADES (`give_hook`), the brains first so that the
+/// grenades' hook finds them.
+#[allow(clippy::too_many_arguments)]
+fn before_step(mut player: ResMut<Player>, mut squad: ResMut<Squad>, kits: Option<Res<grenade::GrenadeKits>>, map: Option<Res<CurrentMap>>,
+               game: Option<Res<GameData>>, mut mode: Local<Option<String>>, mut given: Local<Vec<String>>) {
+    if let Some(game) = &game {
+        find_mode(map.as_deref(), &game.0, &mut mode);
+        squad_brains_hook(&mut squad, &game.0);
+    }
+    if std::iter::once(&*player).chain(&squad.0).any(|m| !m.goals.throw.told.is_empty()) {
+        hold_friends(&mut player, &mut squad.0);
+    }
+    give_hook(&player, &mut squad, kits.as_deref(), &mut given);
 }
 
 /// BF_TEST_GRENADIER=<name>[;<name>...]: the level character whose brain is named `name` (`Brain::label`,
@@ -937,6 +1069,27 @@ mod tests {
         p.goals.throw.goal = Some(Goal { used: Some(USE_TIMER), ..goal });
         p.cam_yaw = 0.0;
         assert!(matches!(update(&mut p, &[], &[], "t", dt), Out::Busy { aim: false, turning: false, .. }), "after the use: the 1 s timer, whichever way it faces");
+    }
+
+    /// #855: in squad deathmatch the start and the use leave 2 s, elsewhere 5 s and 9 s.
+    #[test]
+    fn squad_deathmatch_cools_down_two_seconds() {
+        assert_eq!((start_cooldown(false), use_cooldown(false)), (5.0, 9.0), "the missions and the deathmatch");
+        assert_eq!((start_cooldown(true), use_cooldown(true)), (2.0, 2.0), "squad deathmatch");
+    }
+
+    /// #855: a friend told of a squad deathmatch's throw has its own held 2 s, whatever it had left; a
+    /// character not told keeps its own.
+    #[test]
+    fn a_told_friend_is_held_two_seconds() {
+        let mut told = Player::new(0);
+        let mut other = Player::new(1);
+        told.goals.throw.cooldown = 0.5;
+        other.goals.throw.cooldown = 7.0;
+        let names = [told.who()];
+        hold(&mut told, &names, 0.0);
+        hold(&mut other, &names, 0.0);
+        assert_eq!((told.goals.throw.cooldown, other.goals.throw.cooldown), (2.0, 7.0));
     }
 
     /// FUN_000356b0 and FUN_00035670: the first stack with a count among the grenade types, by the item
