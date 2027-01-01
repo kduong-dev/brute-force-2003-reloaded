@@ -925,6 +925,13 @@ impl Selection {
     pub(super) fn loaded(&mut self) {
         self.quiet.clear();
     }
+
+    /// Whether thing `id` is asked of its tool by an edit of the selection's own (an undo, a redo, a paste)
+    /// and not made yet: a map file's load waits for one it has seen taken off and that is coming back
+    /// (play_editor_maps.rs `is_made`, #1045).
+    pub(super) fn awaits(&self, id: u32) -> bool {
+        self.expected.contains(&id)
+    }
 }
 
 /// A map starts: nothing selected, copied, waited for or to do, no history, none of the level's objects
