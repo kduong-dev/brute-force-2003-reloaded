@@ -79,7 +79,8 @@
 //!    each under its number, an NPC under its NPC number) and the level's objects moved and deleted
 //!    (play_editor_select.rs `load_edits`): with scenery among them the pieces and lights first, and the
 //!    characters and objects once every piece is in (`wait_for_pieces`, #1045: they come down on the floor
-//!    under them as they're made); then, once they're made (or a tool gave up
+//!    under them as they're made; one taken off the map while the load waits counts as made, `is_made`);
+//!    then, once they're made (or a tool gave up
 //!    on them), the lists are in and the sky and the music it asked for are up, what couldn't be made (a
 //!    piece, a pool's liquid or a paint's texture the lists haven't) is reported, on the status bar and
 //!    line by line where the run's lines go: the console, or a release build's log file, which the status
@@ -162,7 +163,7 @@ const PEEK_BYTES: u64 = 4096;
 /// editor's freeze: play_editor_freeze.rs `hooks_clock`, #192): the lists of every level's
 /// pieces, textures and liquids are read on threads (some seconds), then the pieces are built one a
 /// frame; the characters and objects that wait for them (#1045) wait this long past the last piece that
-/// came in, then as long for themselves. The demo's.
+/// came in, then as long for themselves. Reloaded's own.
 const LOAD_WAIT: f32 = 60.0;
 /// The file names Windows keeps for its devices: a map named so is saved as `<name>_.json` (and
 /// COM1-9, LPT1-9, `reserved`).
@@ -1567,9 +1568,10 @@ enum Stage {
 /// asked the hooks for a sky and for music (it waits for them: #188's review), the placed things asked
 /// for (by number, with what each is, a piece's level and type) and those a tool gave up on (by number,
 /// and why: `Asks::unmade`), what waits for the pieces and how many of those were in when last looked and
-/// since when (#1045), whether the level's objects were asked to change, when the things were asked for,
-/// and what went wrong so far. Its times are the hooks' clock (play_editor_freeze.rs `hooks_clock`,
-/// #192: the sim time and the time the map editor's freeze held it).
+/// since when (#1045), which of the things asked for have been on the map, whether the level's objects were
+/// asked to change, when the things were asked for, and what went wrong so far. Its times are the hooks'
+/// clock (play_editor_freeze.rs `hooks_clock`, #192: the sim time and the time the map editor's freeze held
+/// it).
 struct Pending {
     file: MapFile,
     path: PathBuf,
@@ -1586,6 +1588,9 @@ struct Pending {
     /// how many of the pieces asked for were in, or given up on, at the last look, and when that last rose
     in_count: usize,
     in_at: f32,
+    /// the things asked for that have been on the map: one taken off since (the selection's Delete, the NPC
+    /// tool's) still counts as made (`is_made`, #1045)
+    seen: BTreeSet<u32>,
     edits: bool,
     asked_at: f32,
     problems: Vec<String>,
@@ -1595,7 +1600,20 @@ impl Pending {
     /// `file`, read from `path` with `problems`, to be loaded on the first map after map count `after`.
     fn new(file: MapFile, path: PathBuf, problems: Vec<String>, after: usize) -> Pending {
         Pending { file, path, after, on: None, stage: Stage::Start, started: 0.0, wait_sky: false, wait_music: false, asked: vec![], unmade: vec![],
-                  held: vec![], in_count: 0, in_at: 0.0, edits: false, asked_at: 0.0, problems }
+                  held: vec![], in_count: 0, in_at: 0.0, seen: BTreeSet::new(), edits: false, asked_at: 0.0, problems }
+    }
+
+    /// Notes which of the things asked for are on the map now (`on_map`), for `is_made`.
+    fn note_made(&mut self, on_map: impl Fn(u32) -> bool) {
+        self.seen.extend(self.asked.iter().map(|a| a.0).filter(|&id| on_map(id)));
+    }
+
+    /// Whether thing `id` counts as made: it's on the map (`on_map`), or it has been and was taken off since,
+    /// unless the selection is making it again (`awaited`, an undo of the delete: `Selection::awaits`). A
+    /// piece deleted while the load waited never counted as in, so the people and pickups were held 60 s past
+    /// the last piece and the load 60 s more, refusing saves, and the next save wrote the piece back (#1045).
+    fn is_made(&self, id: u32, on_map: bool, awaited: bool) -> bool {
+        on_map || (self.seen.contains(&id) && !awaited)
     }
 
     /// Of the pieces asked for, how many are on the map or never will be (`there` says which of them, by
@@ -1624,9 +1642,12 @@ impl Pending {
 /// down on the ground under it, and past the edge of the ground it was brought onto the ground or fell, and a
 /// save wrote it there. With scenery among them, the pieces and the lights (which stay where they're put) are
 /// asked at once and the rest once every piece is in (`Stage::Pieces`); with none, all at once, as before.
-/// Reloaded's own models (#1022, on their own branch) are pieces to the tools too: joined with them, this wait
-/// takes the place of their `OwnModels::hold`, and `Stage::Pieces` counts a model in only once it's dressed (its
-/// collision in the arena then).
+/// Reloaded's own models (#1022, on their own branch) are pieces to the tools too. Joined with them, this wait
+/// takes the place of their `OwnModels::hold`, and `Stage::Pieces` has to count a model in only once it's dressed
+/// (its collision in the arena then): that test has to be written, neither branch has it, with a give-up for one
+/// that is never dressed. Don't put `hold`'s filter in front of this one: it keeps back everything but the
+/// scenery and the lights, so this would find nothing to hold and its wait would be off on any map with an own
+/// model.
 fn wait_for_pieces(remakes: Vec<Remake>) -> (Vec<Remake>, Vec<Remake>) {
     if !remakes.iter().any(|r| matches!(r.thing, Thing::Scenery { .. })) {
         return (remakes, vec![]);
@@ -1983,7 +2004,11 @@ fn maps(mut files: ResMut<MapFiles>, input: Input, mut making: Making, reading: 
         }
         Stage::Pieces => {
             p.unmade.extend(unmade);
-            let pieces = p.pieces_in(|id, piece| making.placements.get(id).is_some() || unmakeable(&reading.pieces, piece) || p.unmade.iter().any(|u| u.0 == id));
+            p.note_made(|id| making.placements.get(id).is_some());
+            let pieces = p.pieces_in(|id, piece| {
+                p.is_made(id, making.placements.get(id).is_some(), making.selection.awaits(id))
+                    || unmakeable(&reading.pieces, piece) || p.unmade.iter().any(|u| u.0 == id)
+            });
             if let Some((held, gave_up)) = p.held_due(pieces, now) {
                 let (n, all) = pieces;
                 if gave_up {
@@ -1991,9 +2016,8 @@ fn maps(mut files: ResMut<MapFiles>, input: Input, mut making: Making, reading: 
                 } else if log {
                     println!("t {now:.2}: map file: \"{}\": its {all} pieces are in (or given up on): {} things asked for", p.file.name, held.len());
                 }
-                // (the selection waits for them from now, as it did from the load's start: a slow disk may take longer
-                // over the pieces than it waits, play_editor_select.rs MAKE_WAIT, and what's asked for after that it lets
-                // go of)
+                // (the selection drops what's still asked MAKE_WAIT after the load's start, play_editor_select.rs: these
+                // get that long from now, as a slow disk's pieces may have used it up)
                 making.selection.loading(held.iter().map(|r| r.id), now);
                 making.asks.remake.extend(held);
                 p.asked_at = now;
@@ -2002,6 +2026,7 @@ fn maps(mut files: ResMut<MapFiles>, input: Input, mut making: Making, reading: 
         }
         Stage::Wait => {
             p.unmade.extend(unmade);
+            p.note_made(|id| making.placements.get(id).is_some());
             if load_done(p, &input, &mut making, &reading) {
                 // (what it didn't load stays with the map, for a save to write back)
                 files.kept = std::mem::take(&mut p.file.kept);
@@ -2448,7 +2473,9 @@ fn load_done(p: &mut Pending, input: &Input, making: &mut Making, reading: &Read
         }
     }
     let passed_over = |piece: &Option<(String, u32)>| piece.as_ref().is_some_and(|p| unmakeable(&reading.pieces, p));
-    let things = p.asked.iter().all(|(id, _, piece)| making.placements.get(*id).is_some() || passed_over(piece) || p.unmade.iter().any(|u| u.0 == *id));
+    let things = p.asked.iter().all(|(id, _, piece)| {
+        p.is_made(*id, making.placements.get(*id).is_some(), making.selection.awaits(*id)) || passed_over(piece) || p.unmade.iter().any(|u| u.0 == *id)
+    });
     // (#705: the shade's layer waits for no list)
     let painted = making.ground.shape().is_some_and(|s| s.paint.iter().any(|l| !is_shade(&l.key)));
     let lists = (!painted || reading.painter.scanned()) && (making.ground.pools().is_empty() || reading.pourer.scanned());
@@ -2473,7 +2500,8 @@ fn load_done(p: &mut Pending, input: &Input, making: &mut Making, reading: &Read
     }
     let mut made = 0;
     for (id, what, piece) in &p.asked {
-        if making.placements.get(*id).is_some() {
+        // (one taken off since it was made counts too, and isn't kept: a save would put it back)
+        if p.is_made(*id, making.placements.get(*id).is_some(), false) {
             made += 1;
             continue;
         }
@@ -3466,6 +3494,22 @@ mod tests {
         assert_eq!((ids(&at_once), ids(&held)), (vec![3, 4], vec![1, 2]));
         let (at_once, held) = wait_for_pieces(vec![remake(1, npc()), remake(2, pickup()), remake(4, lamp())]);
         assert_eq!((ids(&at_once), ids(&held)), (vec![1, 2, 4], vec![]));
+    }
+
+    /// A thing taken off the map while the load still waits counts as made, so what waits for it isn't held and
+    /// it isn't kept; one the selection is making again (an undo of the delete) doesn't till it's back, and one
+    /// that never came doesn't at all (#1045).
+    #[test]
+    fn a_thing_taken_off_during_the_wait_still_counts() {
+        let rock = || Some(("sdm_e34".to_string(), 1_u32));
+        let mut p = Pending::new(sample(), PathBuf::new(), vec![], 0);
+        p.asked = vec![(1, "a rock".into(), rock()), (2, "a rock".into(), rock()), (3, "a rock".into(), rock())];
+        p.note_made(|id| id == 1);
+        // (the first taken off, the second in)
+        p.note_made(|id| id == 2);
+        let on_map = |id: u32| id == 2;
+        assert_eq!(p.pieces_in(|id, _| p.is_made(id, on_map(id), false)), (2, 3), "the third never came");
+        assert_eq!(p.pieces_in(|id, _| p.is_made(id, on_map(id), id == 1)), (1, 3), "the first being made again");
     }
 
     /// What waits for the scenery is asked for once every piece asked for is in, or LOAD_WAIT s after the

@@ -896,7 +896,7 @@ impl std::fmt::Debug for FreeCam {
 ///    menu's click (the picked piece at the crosshair), that piece at the crosshair, or that piece
 ///    put at x, z, `height` m up (it hangs there); each placed once its archive is loaded and
 ///    it's built. BF_TEST_SCENERY_FAIL=<level>[,<level>...] (#1045, play_testscenery.rs): those levels'
-///    archives fail to load, as a broken one does.
+///    archives fail to load, as a broken one does; BF_TEST_SCENERY_HANG, the same, never finish.
 ///  - BF_TEST_SKY_MENU / BF_TEST_MUSIC_MENU / BF_TEST_LEVEL_MENU=<s>: Y / U / L (the menu opens).
 ///  - BF_TEST_SKY=<s>,<level|none|map>: that level's sky (by its archive's name, e.g. sdm_e10),
 ///    none, or the map's own.

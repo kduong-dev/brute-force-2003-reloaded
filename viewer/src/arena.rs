@@ -2901,13 +2901,16 @@ impl Arena {
     /// (`move_object`, `settle_moves`). What says whether someone over the void of the map editor's
     /// ground (`over_void`) stands on something there (#1022, bf_play's play_editor_edge.rs
     /// `over_nothing`): the hummer that goes over the edge is no floor to those falling with it, and a
-    /// piece the editor has moved is one again two frames after its last move.
-    pub fn still_floor_below(&self, x: f32, z: f32, top: f32, body: Body) -> Option<f32> {
+    /// piece the editor has moved is one again two frames after its last move. Nothing at or under
+    /// `under` (bf_play's world floor, `driving::OUT_OF_WORLD`) counts either, nor any floor of an object
+    /// whose origin is under it: a hummer that fell out of the world stops just under it, its roof maybe
+    /// over it, and keeps its collision (#1045).
+    pub fn still_floor_below(&self, x: f32, z: f32, top: f32, body: Body, under: f32) -> Option<f32> {
         // (the numbers first: the query below reads the moving objects itself)
-        let moving: Vec<u32> = self.movers().map_or(vec![], |m| {
-            m.iter().filter(|o| o.moved || o.old != o.at.w_axis.truncate()).map(|o| o.object).collect()
+        let gone: Vec<u32> = self.movers().map_or(vec![], |m| {
+            m.iter().filter(|o| o.moved || o.old != o.at.w_axis.truncate() || o.at.w_axis.y < under).map(|o| o.object).collect()
         });
-        self.floor_below_except(x, z, top, body, &moving).map(|f| f.0)
+        self.floor_below_except(x, z, top, body, &gone).map(|f| f.0).filter(|&y| y > under)
     }
 
     /// The breakable object (its index, see `breakable`) whose surface is the floor a thing finds

@@ -1842,8 +1842,16 @@ edge or over a hole, `Arena::has_void` a map with either.
     the squad's formation and an NPC a map file or an undo makes again need it no more than `PUT_DROP` under the
     place's own height (5 m, **a guess**: the longest drop that hurts nobody): a mate whose place is past the
     edge his leader stands at is brought onto the ground beside him, not put down on a hull 40 m below.
+  * **Round a map's start**, where no leader is the formation's origin (Shift+F5 and a respawn on a map with no
+    start points), a place looks for its floor from the floor's height, as `stand_y` does there: a plate that
+    stands up to a step over the floor, past the edge or over a hole, is no floor to it, and the mate goes onto
+    the ground. Looked for from a step higher he stayed on the plate's column and fell out of the world.
   * **Deep under a holed ground** (#1045): a piece down there holds what stands on it beside a hole as under
-    one (`held_up`), so a guard saved on it doesn't die as the map loads.
+    one (`held_up`), so one standing there isn't in the void for its depth.
+  * **Out of the world isn't a floor** (#1045): a hummer that fell under -500 m stops there with its collision,
+    and the editor parks the level's objects it deletes 1000 m down. Neither is a floor to anyone falling in
+    that column, though its top may be above -500 m (`still_floor_below` leaves out floors under the world's
+    and everything of a thing whose origin is under it).
   * **A save keeps the place**: an NPC made from a map file or by an undo keeps its saved place in its listing
     wherever it has to stand for now, as an object does, so a save has it there still even when what it stood
     on is missing.
@@ -2978,8 +2986,10 @@ folder.
      last one came in, then they're made without it, with a line ("map file: "x": 2 of its 3 pieces are in,
      and no more for 60 s: the rest goes down without them"). With `BF_TOOLS_LOG`: "map file: "x": 4 placed
      things asked for (2 of them once the scenery is in), 0 level objects", then "map file: "x": its 2 pieces
-     are in (or given up on): 2 things asked for". Loading a map with no scenery asks for everything here, as
-     before;
+     are in (or given up on): 2 things asked for". A thing taken off the map while the load waits (the
+     selection's Delete, the NPC tool's) counts as made: the others don't wait for it, and it isn't reported or
+     kept, so a save doesn't bring it back; one an undo is making again is waited for till it's back. Loading a
+     map with no scenery asks for everything here, as before;
   3. once they're made (or their tool gave up on them: a scenery piece whose archive couldn't be loaded,
      `Asks::unmade`, which had kept the load waiting its 60 s), the lists that check them are in (the scenery
      pieces', the ground textures' and the liquids', read on threads) and the sky and the music it asked for
@@ -6066,9 +6076,20 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
   ground, the one under the ground fell to -1000 m, the medkit on the piece on the ground came down and the
   two others fell out of the map (guns, turret, crates and hummers stayed), and a save wrote the guards' wrong
   places. With it every place is the saved one, in edit and play, after F5 and back (also with F5 pressed while
-  the load still waits for the pieces), after a delete and its undo, and over a second save, and F5 from a
-  piece past the edge puts the whole squad on it.
+  the load still waits for the pieces) and over a second save, and F5 from a piece past the edge puts the
+  whole squad on it. After a delete and its undo every one is on its piece too, but the NPC deleted and
+  undone stands 2.3 cm from where it was saved: the undo makes it where it stood when deleted (`record`),
+  and it had edged that far.
   `BF_TEST_SCENERY_FAIL=mp1` with an `mp1` piece and a piece the list hasn't: the rest is made at 3.2 s and both
   are reported. A map with no scenery, and `sdm_e34` through two F5 round trips, give the same frames (130 and
   170, `capture_diff.py`) and state lines as without the fix. On a large made map (1,239 pieces) six people on
   its pieces, which without the fix came down 4 to 50 m off, stand where they were put.
+  * The review round, each against the build before it. A 16 m ground with a hole under the first formation
+    place and a tower hung so that its roof is less than a step over the floor there, and another past the
+    edge under the third, played from the map's start (`BF_TEST_PLAY=6,start`): two of the squad fell out of
+    the world in the first frame, and now they're put on the ground beside. A piece of the large map deleted
+    5 s into its load: before, the save at 40 s was refused, its 11 turrets (all that waits there) came at
+    77 s, and the next save had the piece again; now the load ends at 18 s, the save lacks only that piece, and
+    the map loaded again has one thing fewer. With `BF_TEST_SCENERY_HANG=mp1`, Ctrl+S at 20 s and a second load
+    at 22 s are refused, the wait gives up on the piece at 63 s and the save at 150 s has all 27 entries where
+    they were.

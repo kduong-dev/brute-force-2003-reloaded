@@ -318,7 +318,9 @@ pub(super) enum Now {
 }
 
 /// One placed thing: its number (in the order placed), what it is, where it was put (an object's
-/// or a piece's lowest point or origin as the tool put it, an NPC's feet) and its turn (rad),
+/// or a piece's lowest point or origin as the tool put it, an NPC's feet; one a map file or an undo
+/// made again has the place it was made for, though it stands elsewhere for now: what it stood on
+/// is gone, #1045) and its turn (rad),
 /// whether it was put in the air (to drop, or hang), how far under the ground it's set (`sunk`, #769),
 /// its root in the world (objects and scenery; an NPC is `Squad`'s, by its number), where it is now
 /// and whether its root has been seen yet (it's made by the tool's commands). The selection's edits

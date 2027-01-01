@@ -532,7 +532,15 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
             // (test hook, #1045: BF_TEST_SCENERY_FAIL=<level>[,<level>...] has those archives fail to load, as a
             // broken one does, for what a map file's load does about a piece that can't be made)
             let broken = std::env::var("BF_TEST_SCENERY_FAIL").is_ok_and(|v| v.split(',').any(|z| z.trim() == name));
+            // (and BF_TEST_SCENERY_HANG=<level>[,<level>...] has them never finish, as on a disk that hangs, for a
+            // load's give-up on a piece that neither comes nor fails)
+            let hangs = std::env::var("BF_TEST_SCENERY_HANG").is_ok_and(|v| v.split(',').any(|z| z.trim() == name));
             std::thread::spawn(move || {
+                if hangs {
+                    loop {
+                        std::thread::park();
+                    }
+                }
                 let t = Instant::now();
                 let mut g = base;
                 let load = if broken { Err("BF_TEST_SCENERY_FAIL".to_string()) } else { g.load_scenery(&data_dir(), &name) };
