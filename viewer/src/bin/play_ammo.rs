@@ -63,6 +63,7 @@
 //! for waits until berserk is over; each gun's empty cycle clicks with its own empty sound.
 
 use super::*;
+use bf_viewer::bf::character_class::{AMMO_11MM, BIO_AMMO, HIGH_ROF_AMMO, PARTICLE_AMMO, SHOTGUN_AMMO, SONIC_AMMO};
 
 /// The ammo items' stack limits by ammo-type, for a level that doesn't define the item: the
 /// stack-limit of the `<inventory>` entry with function-type 14 and that h_e5f51266, which is the
@@ -70,6 +71,16 @@ use super::*;
 /// 400, Shotgun 80, Cutter 120, Bio 200, Rocket 40, Energy 200). Types without an item (the
 /// LZRs' 11) have no reserve.
 const STACK_LIMITS: [(i64, i64); 10] = [(1, 50), (2, 600), (3, 200), (4, 200), (5, 400), (6, 80), (7, 120), (8, 200), (10, 40), (12, 200)];
+/// The data's ammo item of each ammo-type that has one: (name, ammo-type, its name on screen). Every
+/// objecttypes that defines an ammo item of a type names it alike, with STACK_LIMITS' stack-limit (the
+/// decompiled XML of all of them), but a map's data needn't define the items its characters carry:
+/// mp1's has no Particle Ammo, mp2's no Sonic, and e01's, loaded beside them, neither. `fallback_item`
+/// makes the record of one that is missing.
+const AMMO_ITEMS: [(u32, i64, &str); 10] = [
+    (AMMO_11MM, 1, "11mm Ammo"), (HIGH_ROF_AMMO, 2, "High ROF Ammo"), (SONIC_AMMO, 3, "Sonic Ammo"), (PARTICLE_AMMO, 4, "Particle Ammo"),
+    (0xE428_6255, 5, "Rail Ammo"), (SHOTGUN_AMMO, 6, "Shotgun Ammo"), (0xFE01_8D0B, 7, "Cutter Ammo"), (BIO_AMMO, 8, "Bio Ammo"),
+    (0x1111_9186, 10, "Rocket Ammo"), (0x15C8_66A4, 12, "Energy Ammo"),
+];
 /// IFSET_AMMO_BOX (default.xbe's IFSET_ name table at 0x3be3cc): an ammo item's function-type.
 const AMMO_ITEM: i64 = 14;
 /// How loud the dry-fire click plays (the demo's mix, as the reload sound's).
@@ -186,6 +197,23 @@ pub fn plugin(app: &mut App) {
 /// (play_inventory.rs `top_up_dry_guns`, #813).
 pub(super) fn ammo_item(game: &Game, ammo_type: i64) -> Option<u32> {
     game.items.iter().filter(|(_, i)| i.function == AMMO_ITEM && i.group == super::inventory::IG_AMMO && i.kind == ammo_type).map(|(&k, _)| k).min()
+}
+
+/// The store's record (play_inventory.rs `ItemInfo`) of the ammo item named `kind`, as the data's records
+/// have it (`AMMO_ITEMS`: category 1, its ammo-type, STACK_LIMITS' stack-limit, listed (h_1852ab6c), use
+/// type 4 (h_1ee2f4ed), its name), for a map whose data doesn't define it; None for any other name. For
+/// Reloaded's own types alone (play_inventory.rs `own_item_info`): the game's multiplayer types know
+/// only what the loaded data defines, as the game does.
+pub(super) fn fallback_item(kind: u32) -> Option<super::inventory::ItemInfo> {
+    let &(_, ammo_type, label) = AMMO_ITEMS.iter().find(|&&(k, ..)| k == kind)?;
+    let &(_, limit) = STACK_LIMITS.iter().find(|&&(t, _)| t == ammo_type)?;
+    Some(super::inventory::ItemInfo { group: super::inventory::IG_AMMO, index: ammo_type, limit, listed: true, use_type: 4, label: label.into() })
+}
+
+/// The name of the data's ammo item of `ammo_type` (`AMMO_ITEMS`), for a map whose data defines none:
+/// what one of Reloaded's own squads is topped up with then (play_inventory.rs `own_ammo_item`).
+pub(super) fn fallback_ammo(ammo_type: i64) -> Option<u32> {
+    AMMO_ITEMS.iter().find(|&&(_, t, _)| t == ammo_type).map(|&(k, ..)| k)
 }
 
 /// The ammo item stack limits of the loaded data, by ammo-type (STACK_LIMITS for the rest).

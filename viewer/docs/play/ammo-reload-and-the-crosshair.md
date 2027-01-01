@@ -55,8 +55,16 @@ in the code), checked against the weapon takes in `todo/49-*` … `todo/68-*`.
     the type (Rail 200, Cutter 60, Rocket 20), once for each such gun and held to the limit. The
     grenades stay as Reloaded had them (#832: none at the start). The top-up is Reloaded's own
     rule, not the game's. Reloaded's own deathmatch characters ("reloaded/dm") follow it too, so
-    that they match the game's (the lead's choice, told to the product owner); none of them is dry
-    without it. A new round and a respawn start with the same counts.
+    that they match the game's (the lead's choice, told to the product owner). Each carries rounds
+    for its own gun, so none needs the top-up on any map. A new round and a respawn start with the
+    same counts.
+  * **Our types' rounds don't go by the map.** The game knows an item only where the map's data,
+    or e01's loaded beside it, defines it, and Reloaded's own types carry some that neither does:
+    mp1 has no Particle Ammo and mp2 no Sonic, so the Red Hand on mp1, and Private Cogburn and the
+    Filthy Mutant on mp2, would read "N / 0". For our own squads and characters the data's record of
+    the ammo item stands in there (`play_ammo::fallback_item`: category 1, its ammo-type and
+    stack-limit, which are the same in every objecttypes that defines it). The game's types keep the
+    game's behaviour, and a top-up that cannot be made is warned of in the log.
 
     | Squad | The store after the top-up | Topped-up guns |
     |---|---|---|
@@ -291,11 +299,14 @@ Militias 48/240, Ghent's Crew 40/60 and 8/20, the Feral Outcast Pack 12/40 and 8
 Lodge 50/60, the Shrike Assault Team 6/20, 30/400, 24/400 and 24/100, and the Terrorist Cell (no
 top-up) 35/240. The Red Hand's second round (`BF_MATCH_ROUND=4`) starts at 240 again after 48 were
 reloaded. A deathmatch as Corporal Stout through the front end (`BF_MENU_PRESS`, left five times
-on the character row) reads 48/120. e34, sdm_e34 with no match, the test map, a `BF_DEATHMATCH=1`
-deathmatch on mp1 and the Shrike Raiders draw the same frames as the build before the top-up (0
-differ). The unit test `every_own_squad_starts_with_rounds_for_its_guns` (`play_inventory.rs`, with
-the game's data) checks all thirteen squads' pools and top-ups and the fourteen deathmatch
-characters.
+on the character row) reads 48/120. Through the front end with `BF_INVENTORY_LOG=1`, the Red Hand,
+Private Cogburn and the Filthy Mutant read 30/100, 24/100 and 16/100, each of them on mp1 and on
+mp2 (before the map-independent records the Red Hand read 30/0 on mp1, and the other two 24/0 and
+16/0 on mp2). e34, sdm_e34 with no match, the test map, a `BF_DEATHMATCH=1` deathmatch on mp1 and
+the Shrike Raiders draw the same frames as the build before the top-up (0 differ). The unit test
+`every_own_squad_starts_with_rounds_for_its_guns` (`play_inventory.rs`, with the game's data)
+checks all thirteen squads' pools and top-ups on each of the seven squad deathmatch maps, and the
+fourteen deathmatch characters on each of the seven arenas.
 
 * **A gun in the second hand** (Tex's berserk, [skills.md](../skills/texs-berserker.md)): the character's reload,
   FUN_00120d40, returns at once while the inventory holds one (+0x198), before it touches the

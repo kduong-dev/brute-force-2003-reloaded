@@ -1196,6 +1196,8 @@ mod tests {
         world.run_system_once(before_step).expect("before_step runs");
         assert!(squad_deathmatch());
         assert_eq!(world.resource::<Squad>().0[0].goals.throw.cooldown, 2.0);
+        // (the static is every test's: off again, as it starts)
+        SQUAD_DEATHMATCH.store(false, Ordering::Relaxed);
     }
 
     /// FUN_000356b0 and FUN_00035670: the first stack with a count among the grenade types, by the item
