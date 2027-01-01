@@ -107,18 +107,17 @@ fn squad_deathmatch_map(game: &Game, map: &str) -> bool {
 }
 
 /// Sets `SQUAD_DEATHMATCH` when the map being played is another than `seen`'s (a map's start), logged with
-/// BF_THROW_LOG.
-fn find_mode(map: Option<&CurrentMap>, game: &Game, seen: &mut Option<String>) {
-    let Some(map) = map.map(|m| m.0.as_str()) else { return };
-    if seen.as_deref() == Some(map) {
-        return;
+/// BF_THROW_LOG, and returns it: whether the map being played is a squad deathmatch one.
+fn find_mode(map: Option<&CurrentMap>, game: &Game, seen: &mut Option<String>) -> bool {
+    if let Some(map) = map.map(|m| m.0.as_str()).filter(|&m| seen.as_deref() != Some(m)) {
+        *seen = Some(map.to_string());
+        let sdm = squad_deathmatch_map(game, map);
+        SQUAD_DEATHMATCH.store(sdm, Ordering::Relaxed);
+        if sdm && log_on() {
+            println!("throw: a squad deathmatch: the AI's throws cool down {SDM_COOLDOWN} s, and a throw holds its friends' as long");
+        }
     }
-    *seen = Some(map.to_string());
-    let sdm = squad_deathmatch_map(game, map);
-    SQUAD_DEATHMATCH.store(sdm, Ordering::Relaxed);
-    if sdm && log_on() {
-        println!("throw: a squad deathmatch: the AI's throws cool down {SDM_COOLDOWN} s, and a throw holds its friends' as long");
-    }
+    squad_deathmatch()
 }
 
 /// GOAL_THROW_GRENADE (44, the GOAL_ name table 0x3bcbb4) and the events it concerns (the EVT_ table
@@ -355,8 +354,9 @@ pub fn run(m: &mut Player, cover: &mut cover::Cover, mut g: Option<&mut Graph>, 
     if let Some(c) = ctx {
         sense(m, g.as_deref(), foe, c, label, dt);
     }
-    take(m, cover, g.as_deref_mut(), game, kits, personality, foe, ctx, everyone, label);
-    update(m, kits, everyone, label, dt)
+    let sdm = squad_deathmatch();
+    take(m, cover, g.as_deref_mut(), game, kits, personality, foe, ctx, everyone, label, sdm);
+    update(m, kits, everyone, label, dt, sdm)
 }
 
 /// FUN_00044560, the sense step's two posts. **EVT_TGT_ENTRENCHED**: a brain in a fight (an
@@ -470,7 +470,7 @@ fn outranking(events: &mut Vec<Posted>, held: Option<f32>, priority: impl Fn(&Po
 /// `begin`), which start again when it is done (a hide's is erased, with no resume).
 #[allow(clippy::too_many_arguments)]
 fn take(m: &mut Player, cover: &mut cover::Cover, mut g: Option<&mut Graph>, game: &Game, kits: &[grenade::GrenadeKit], personality: u32, foe: Option<Foe>,
-        ctx: Option<&cover::Ctx>, everyone: &[follow::Lead], label: &str) {
+        ctx: Option<&cover::Ctx>, everyone: &[follow::Lead], label: &str, sdm: bool) {
     if m.goals.throw.posted.is_empty() || enemies::reacting(m) || restart::dodging(m) {
         return;
     }
@@ -509,7 +509,7 @@ fn take(m: &mut Player, cover: &mut cover::Cover, mut g: Option<&mut Graph>, gam
             }
             match start(m, g.as_deref(), kits, &ev, foe, ctx, everyone, label, false) {
                 Ok(goal) => {
-                    begin(m, cover, g.as_deref_mut(), goal, label, false);
+                    begin(m, cover, g.as_deref_mut(), goal, label, false, sdm);
                     return;
                 }
                 Err(why) => {
@@ -544,7 +544,7 @@ pub fn push(m: &mut Player, cover: &mut cover::Cover, g: Option<&mut Graph>, kit
     let ev = Posted { event: GOAL_THROW_GRENADE, subject: None, object: None };
     match start(m, g.as_deref(), kits, &ev, foe, ctx, everyone, label, true) {
         Ok(goal) => {
-            begin(m, cover, g, goal, label, true);
+            begin(m, cover, g, goal, label, true, squad_deathmatch());
             true
         }
         Err(why) => {
@@ -644,9 +644,9 @@ fn friend_near<'a>(m: &Player, at: Vec3, everyone: &'a [follow::Lead]) -> Option
 /// pursuit, a walk away (ATTACK_FALLBACK, MOVE_BACK) or home (PATH_TOWARD_HOME): each starts again when it
 /// is done. A running GOAL_HIDE for EVT_USER1 (15.1, under the throw's events) is ended and erased like the
 /// others (FUN_0003b750 calls the running goal's end, 0x3b7ad; no resume: `hide::erase`, #453); a hide for an
-/// event 93 (27) is never running here, `take` having dropped the events.
-fn begin(m: &mut Player, cover: &mut cover::Cover, g: Option<&mut Graph>, goal: Goal, label: &str, pushed: bool) {
-    m.goals.throw.cooldown = start_cooldown(squad_deathmatch());
+/// event 93 (27) is never running here, `take` having dropped the events. `sdm`: in a squad deathmatch.
+fn begin(m: &mut Player, cover: &mut cover::Cover, g: Option<&mut Graph>, goal: Goal, label: &str, pushed: bool, sdm: bool) {
+    m.goals.throw.cooldown = start_cooldown(sdm);
     m.goals.throw.goal = Some(goal);
     m.ai_throw = true;
     if !pushed {
@@ -670,9 +670,9 @@ fn begin(m: &mut Player, cover: &mut cover::Cover, g: Option<&mut Graph>, goal: 
 /// acos(0.98) off it goes on to the use (after SELECT_DELAY), over it the character turns (`Out::Busy`'s
 /// `face`, and `turning`: the frame the game's update runs the holder's +0x5c0, which asks the pace record for a
 /// walk) and stands. The use (`use_grenade`) sets the timer 1 s, tells the friends within 30 m and sets the
-/// cooldown 9 s (2 s in squad deathmatch, and theirs). The throw point stays the view while the throw plays,
-/// so the grenade leaves toward it.
-fn update(m: &mut Player, kits: &[grenade::GrenadeKit], everyone: &[follow::Lead], label: &str, dt: f32) -> Out {
+/// cooldown 9 s (2 s in squad deathmatch, `sdm`, and theirs). The throw point stays the view while the throw
+/// plays, so the grenade leaves toward it.
+fn update(m: &mut Player, kits: &[grenade::GrenadeKit], everyone: &[follow::Lead], label: &str, dt: f32, sdm: bool) -> Out {
     let Some(mut goal) = m.goals.throw.goal.take() else { return Out::Off };
     goal.total += dt;
     // (a pushed goal lives 1.3 s: the update is not asked again once the record's life is out)
@@ -702,7 +702,7 @@ fn update(m: &mut Player, kits: &[grenade::GrenadeKit], everyone: &[follow::Lead
         return Out::Busy { face, aim: true, turning: !facing };
     }
     goal.used = Some(USE_TIMER);
-    use_grenade(m, kits, &goal, everyone, label);
+    use_grenade(m, kits, &goal, everyone, label, sdm);
     m.goals.throw.goal = Some(goal);
     Out::Busy { face, aim: false, turning: false }
 }
@@ -723,9 +723,9 @@ fn facing_ok(yaw: f32, to: Vec3) -> bool {
 /// its release at 0.67 s, `step_player`'s overlay with the AI's impulse, `Player::ai_throw`) begins when
 /// the body takes it (`body_takes`), and the grenade leaves the stack with it; when it doesn't nothing
 /// flies (the footage's crouched Uglys), and the timer and the cooldown run all the same. EVT_FRIENDLY_GRENADE_THROWN
-/// goes to the friends within 30 m (no personality lists it; in squad deathmatch their brains' handler holds their
-/// throws, `hold_friends`).
-fn use_grenade(m: &mut Player, kits: &[grenade::GrenadeKit], goal: &Goal, everyone: &[follow::Lead], label: &str) {
+/// goes to the friends within 30 m (no personality lists it; in squad deathmatch, `sdm`, their brains' handler
+/// holds their throws, `step_told` and `hold_friends`).
+fn use_grenade(m: &mut Player, kits: &[grenade::GrenadeKit], goal: &Goal, everyone: &[follow::Lead], label: &str, sdm: bool) {
     let now = m.sim_time;
     let kind = kits.iter().position(|k| k.def.name == goal.kit);
     // (the grenade is the inventory's current selection now, FUN_00035740 then FUN_00035770: what a scripted
@@ -757,7 +757,6 @@ fn use_grenade(m: &mut Player, kits: &[grenade::GrenadeKit], goal: &Goal, everyo
             }
         }
     }
-    let sdm = squad_deathmatch();
     m.goals.throw.cooldown = use_cooldown(sdm);
     let me = m.who();
     let told: Vec<Who> = everyone.iter()
@@ -774,9 +773,9 @@ fn use_grenade(m: &mut Player, kits: &[grenade::GrenadeKit], goal: &Goal, everyo
 
 /// Holds the throws of the friends a squad deathmatch's uses told of them (`State::told`): each one's
 /// cooldown restarts at 2 s, whatever it had left, as their brains' handler restarts the timer (FUN_000124f0
-/// sets it, 0x3de34). The game calls a friend's handler at once (FUN_0004b8f0); here the hold takes it before
-/// the next brains' step, so a friend stepped after the thrower in the same step may still start a throw of
-/// its own. Only a brain's cooldown is ever read.
+/// sets it, 0x3de34). The game calls a friend's handler at once (FUN_0004b8f0): `step_told` does so for a
+/// friend stepped after the thrower, and this, before the next brains' step, reaches every friend told (one
+/// that `step_told` held already restarts once more, a frame later). Only a brain's cooldown is ever read.
 fn hold_friends(player: &mut Player, squad: &mut [Player]) {
     let mut told = std::mem::take(&mut player.goals.throw.told);
     for m in squad.iter_mut() {
@@ -786,6 +785,19 @@ fn hold_friends(player: &mut Player, squad: &mut [Player]) {
     for m in std::iter::once(player).chain(squad.iter_mut()) {
         hold(m, &told, now);
     }
+}
+
+/// One brain character's step of the frame, with the friends this step's squad deathmatch throws have told
+/// so far (`told`, #855): the game calls a friend's handler as the use happens, so one stepped after the
+/// thrower has its cooldown restarted before its own step (a cover grenadier's push still clears it, as
+/// FUN_00024540's does), and what this one's use tells is added for those after it. Nothing is told outside
+/// squad deathmatch.
+pub fn step_told(m: &mut Player, told: &mut Vec<Who>, step: impl FnOnce(&mut Player)) {
+    if told.contains(&m.who()) {
+        m.goals.throw.cooldown = SDM_COOLDOWN;
+    }
+    step(m);
+    told.extend_from_slice(&m.goals.throw.told);
 }
 
 /// Holds `m`'s throws if `told` names it (`hold_friends`).
@@ -1061,35 +1073,129 @@ mod tests {
         let goal = Goal { at: p.position + Vec3::new(20.0, 0.0, 0.0), power: 0.5, kit: 0, age: 0.0, total: 0.0, used: None, pushed: false };
         p.goals.throw.goal = Some(goal.clone());
         p.cam_yaw = 0.0;
-        assert!(matches!(update(&mut p, &[], &[], "t", dt), Out::Busy { aim: true, turning: true, .. }), "90 degrees off: it turns");
+        assert!(matches!(update(&mut p, &[], &[], "t", dt, false), Out::Busy { aim: true, turning: true, .. }), "90 degrees off: it turns");
         // (turned to it, the view -90 degrees: the selection's wait, no turn)
         p.cam_yaw = -std::f32::consts::FRAC_PI_2;
-        assert!(matches!(update(&mut p, &[], &[], "t", dt), Out::Busy { aim: true, turning: false, .. }), "facing it, before the selection is done");
+        assert!(matches!(update(&mut p, &[], &[], "t", dt, false), Out::Busy { aim: true, turning: false, .. }), "facing it, before the selection is done");
         // (the use done: the timer runs, nothing is asked)
         p.goals.throw.goal = Some(Goal { used: Some(USE_TIMER), ..goal });
         p.cam_yaw = 0.0;
-        assert!(matches!(update(&mut p, &[], &[], "t", dt), Out::Busy { aim: false, turning: false, .. }), "after the use: the 1 s timer, whichever way it faces");
+        assert!(matches!(update(&mut p, &[], &[], "t", dt, false), Out::Busy { aim: false, turning: false, .. }), "after the use: the 1 s timer, whichever way it faces");
     }
 
-    /// #855: in squad deathmatch the start and the use leave 2 s, elsewhere 5 s and 9 s.
-    #[test]
-    fn squad_deathmatch_cools_down_two_seconds() {
-        assert_eq!((start_cooldown(false), use_cooldown(false)), (5.0, 9.0), "the missions and the deathmatch");
-        assert_eq!((start_cooldown(true), use_cooldown(true)), (2.0, 2.0), "squad deathmatch");
+    /// The characters round a thrower (squad slot 0 at the origin, team 0) as `use_grenade` sees them: slot 1
+    /// a friend 29 m off, slot 2 a friend 31 m off, slot 3 a dead friend 5 m off, an enemy (a test map NPC
+    /// of team 1) 5 m off, and the thrower itself.
+    fn round_a_thrower() -> (Player, [Player; 4], Vec<follow::Lead>) {
+        let at = |mut p: Player, x: f32| {
+            p.position = Vec3::new(x, 0.0, 0.0);
+            p
+        };
+        let thrower = at(Player::new(0), 0.0);
+        let mut enemy = at(Player::new(1), 5.0);
+        (enemy.npc, enemy.team) = (Some(testtools::Npc { id: 7, fight: true, face: 0.0, follow: false }), 1);
+        let mut dead = at(Player::new(3), 5.0);
+        dead.dead = true;
+        let others = [at(Player::new(1), 29.0), at(Player::new(2), 31.0), dead, enemy];
+        let everyone = others.iter().chain([&thrower]).map(follow::Lead::of).collect();
+        (thrower, others, everyone)
     }
 
-    /// #855: a friend told of a squad deathmatch's throw has its own held 2 s, whatever it had left; a
-    /// character not told keeps its own.
+    /// A GOAL_THROW_GRENADE record at (10, 0, 0) with no kit: the use throws nothing, its timer, friends told
+    /// and cooldown run all the same.
+    fn a_goal() -> Goal {
+        Goal { at: Vec3::X * 10.0, power: 0.5, kit: 0, age: 0.0, total: 0.0, used: None, pushed: false }
+    }
+
+    /// #855: a use in a squad deathmatch leaves a 2 s cooldown and tells the living friends within 30 m of the
+    /// thrower, no one else; elsewhere it leaves 9 s and tells nobody.
     #[test]
-    fn a_told_friend_is_held_two_seconds() {
-        let mut told = Player::new(0);
-        let mut other = Player::new(1);
-        told.goals.throw.cooldown = 0.5;
-        other.goals.throw.cooldown = 7.0;
-        let names = [told.who()];
-        hold(&mut told, &names, 0.0);
-        hold(&mut other, &names, 0.0);
-        assert_eq!((told.goals.throw.cooldown, other.goals.throw.cooldown), (2.0, 7.0));
+    fn a_use_in_squad_deathmatch_cools_down_two_seconds_and_tells_the_friends() {
+        let (mut thrower, others, everyone) = round_a_thrower();
+        use_grenade(&mut thrower, &[], &a_goal(), &everyone, "t", true);
+        assert_eq!(thrower.goals.throw.cooldown, 2.0);
+        assert_eq!(thrower.goals.throw.told, vec![others[0].who()]);
+        let (mut thrower, _, everyone) = round_a_thrower();
+        use_grenade(&mut thrower, &[], &a_goal(), &everyone, "t", false);
+        assert_eq!((thrower.goals.throw.cooldown, thrower.goals.throw.told.len()), (9.0, 0), "the missions and the deathmatch");
+    }
+
+    /// #855: the goal's start leaves a 2 s cooldown in a squad deathmatch, elsewhere 5 s.
+    #[test]
+    fn a_throws_start_cools_down_two_seconds_in_squad_deathmatch() {
+        for (sdm, want) in [(true, 2.0), (false, 5.0)] {
+            let mut m = Player::new(0);
+            let mut cover = cover::Cover::default();
+            begin(&mut m, &mut cover, None, Goal { pushed: true, ..a_goal() }, "t", true, sdm);
+            assert_eq!(m.goals.throw.cooldown, want, "sdm {sdm}");
+        }
+    }
+
+    /// #855: `hold_friends` holds every character the uses told, the player too, whatever it had left, leaves
+    /// the rest and clears every list.
+    #[test]
+    fn the_told_friends_are_held_two_seconds() {
+        let mut player = Player::new(0);
+        let mut squad = vec![Player::new(1), Player::new(2), Player::new(3)];
+        player.goals.throw.told = vec![squad[0].who()];
+        squad[1].goals.throw.told = vec![player.who(), squad[2].who()];
+        (player.goals.throw.cooldown, squad[0].goals.throw.cooldown) = (1.0, 0.5);
+        (squad[1].goals.throw.cooldown, squad[2].goals.throw.cooldown) = (3.0, 7.0);
+        hold_friends(&mut player, &mut squad);
+        let left: Vec<f32> = [&player].into_iter().chain(&squad).map(|m| m.goals.throw.cooldown).collect();
+        assert_eq!(left, vec![2.0, 2.0, 3.0, 2.0], "the second thrower wasn't told");
+        assert!([&player].into_iter().chain(&squad).all(|m| m.goals.throw.told.is_empty()));
+    }
+
+    /// #855: a friend stepped after the thrower in the same step is held before its own step, so it can't start
+    /// a throw in the use's frame; the thrower isn't held by its own use. Outside squad deathmatch nothing is.
+    #[test]
+    fn a_friend_stepped_after_the_thrower_is_held_before_its_step() {
+        for (sdm, friends) in [(true, 2.0), (false, 0.0)] {
+            let (mut thrower, mut others, everyone) = round_a_thrower();
+            let mut told = vec![];
+            step_told(&mut thrower, &mut told, |m| use_grenade(m, &[], &a_goal(), &everyone, "t", sdm));
+            assert_eq!(told.len(), usize::from(sdm));
+            let mut seen = [0.0; 2];
+            for (i, m) in others.iter_mut().take(2).enumerate() {
+                step_told(m, &mut told, |m| seen[i] = m.goals.throw.cooldown);
+            }
+            assert_eq!(seen, [friends, 0.0], "sdm {sdm}: the friend 29 m off, then the one 31 m off");
+        }
+    }
+
+    /// #855: the mode is on for the game's squad deathmatch maps alone (by the level list's kind, their file or
+    /// a zone), goes off again as the map changes, and the frame's `before_step` sets it and holds the friends
+    /// told. (The one test that writes `SQUAD_DEATHMATCH`.)
+    #[test]
+    fn the_mode_is_the_maps() {
+        use bevy::ecs::system::RunSystemOnce;
+        use bf_viewer::bf::bxml::SchemaSet;
+        use bf_viewer::bf::character::{CampaignLevel, LEVEL_DEATHMATCH};
+        let level = |file: &str, zones: &[&str], kind: u32| CampaignLevel {
+            file: file.into(), zones: zones.iter().map(|z| z.to_string()).collect(), name: 0, description: 0, preview: 0,
+            planet: 0, kind, players: (0, 0), id: 0, movies: vec![],
+        };
+        let mut game = Game::empty(SchemaSet::default());
+        game.campaign = vec![level("sdm_e34", &["sdm_e34"], LEVEL_SQUAD_DEATHMATCH), level("mp1", &["mp1"], LEVEL_DEATHMATCH),
+                             level("m01_a", &["m01_a", "m01_b"], 0x1234)];
+        assert!(squad_deathmatch_map(&game, "sdm_e34") && squad_deathmatch_map(&game, "SDM_E34"));
+        assert!(["mp1", "m01_b", "nowhere"].iter().all(|m| !squad_deathmatch_map(&game, m)));
+        let mut seen = None;
+        let mut mode = |map: &str| find_mode(Some(&CurrentMap(map.into())), &game, &mut seen);
+        assert_eq!((mode("sdm_e34"), mode("mp1"), mode("sdm_e34"), mode("m01_b")), (true, false, true, false));
+        // (the frame's system: the map's mode and the holds of the last step's uses)
+        let mut player = Player::new(0);
+        let squad = vec![Player::new(1)];
+        player.goals.throw.told = vec![squad[0].who()];
+        let mut world = World::new();
+        world.insert_resource(GameData(game));
+        world.insert_resource(CurrentMap("sdm_e34".into()));
+        world.insert_resource(player);
+        world.insert_resource(Squad(squad));
+        world.run_system_once(before_step).expect("before_step runs");
+        assert!(squad_deathmatch());
+        assert_eq!(world.resource::<Squad>().0[0].goals.throw.cooldown, 2.0);
     }
 
     /// FUN_000356b0 and FUN_00035670: the first stack with a count among the grenade types, by the item

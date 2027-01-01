@@ -7437,6 +7437,9 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         let units: Vec<&Player> = std::iter::once(&*player).chain(squad.0.iter()).collect();
         pairs.run(&units, &sight, dt, clock);
     }
+    // (#855) the friends this step's squad deathmatch throws have told so far, for the brains stepped after the
+    // throwers (play_throw.rs `step_told`)
+    let mut throws_told = vec![];
     for (slot, m) in squad.0.iter_mut().enumerate() {
         // (#192) the map editor's freeze: no character's AI runs while the world stands (no sight, goal or aim, and none of
         // their random draws, which ran on at dt 0 and left an NPC with no target a different run of numbers after it), so
@@ -7623,7 +7626,9 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             // (a deathmatch bot's own difficulty in the match's place, #809: `think` takes the n for the
             // accuracy alone, FUN_00024ae0)
             let accuracy_n = m.bot_difficulty.unwrap_or(difficulty.n);
-            brain::think(m, &player, lead, &follow_mates, place, heading, dt, target, patrols, &game.0, accuracy_n, nav.graph.as_mut(), &leads, &profiles, kits);
+            throw::step_told(m, &mut throws_told, |m| {
+                brain::think(m, &player, lead, &follow_mates, place, heading, dt, target, patrols, &game.0, accuracy_n, nav.graph.as_mut(), &leads, &profiles, kits);
+            });
             // (#265: a joined member's brain drives the body by `testtools::npc_ai` in the goals that aren't the follow's, and that
             // takes the character's NPC state, which the brain makes where it finds none: the member goes on being one of the squad)
             if m.joined {

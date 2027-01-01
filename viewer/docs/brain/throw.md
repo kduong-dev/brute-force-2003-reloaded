@@ -96,10 +96,14 @@ todo/132-mutants take06 and take08 (the Uglys' Frags). The throw itself is the s
   0x3de17) also restarts each told friend's cooldown, whatever it had left: **2.0 s** in this mode
   (FUN_000124f0 at 0x3de34), 10.0 s elsewhere (0x3de4f). Reloaded holds the friends in squad deathmatch
   only; the missions' 10 s hold is a separate change and isn't made. The game calls a friend's handler at
-  once (FUN_0004b8f0); Reloaded holds the friends before the next brains' step (`hold_friends` from
-  `before_step`), so a friend stepped after the thrower in the same step may still start a throw of its
-  own. Reloaded's squad deathmatch squads have no brains ([bots.md](bots.md)), so no AI throws there
-  yet; `BF_TEST_SQUAD_BRAINS` gives the other squads' characters a deathmatch bot's brain to run it.
+  once (FUN_0004b8f0); Reloaded does so for a friend stepped after the thrower in the same step
+  (`step_told`, round the brain's step in `update_player`: its cooldown restarts before its own step, a
+  cover grenadier's push still clearing it as FUN_00024540's does), and holds every told friend again
+  before the next brains' step (`hold_friends` from `before_step`), which reaches those stepped before
+  the thrower. Reloaded's squad deathmatch squads have no brains ([bots.md](bots.md)), so no AI throws
+  there yet; `BF_TEST_SQUAD_BRAINS` gives the other squads' characters a deathmatch bot's brain to run
+  it. The unit tests (`play_throw.rs`) run the use, the start and both holds with the mode passed in, and
+  `find_mode` over an sdm map, an arena and a mission, and `before_step` in a world.
 * **The pace record while it runs** (#431; `Out::Busy`'s `turning`, `goals::stand_unasked`, `think`). The update calls FUN_0004d970 in one place only: when the facing test above fails (FUN_000337f0 returned 1, 0x3553a) it
   sets up a route (one entry, a point 10 m along the throw point's direction, FUN_00025730 on **brain+0x684, the holder's +0x644**) and the update then runs the holder's +0x5c0 (0x33c80), which walks that turn route. Its call comes out of the
   steering's answer (FUN_000255d0 with mask 0 says which avoidance stage acted: 1 the feelers, 2 a later stage, 0 none): an answer 2, or an answer 1 and then 2 from a second steer with the feelers masked, zeroes the move and returns with **no call**;

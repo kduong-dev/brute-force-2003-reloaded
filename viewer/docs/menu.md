@@ -1027,7 +1027,7 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     `join: p1 Refused(h_e41e3614) on quadrant 1`, a refusal's line by its id) and the roster of
     two to four ready, `BF_CAPTURE` for their frames; `BF_TEST_UNLOCK=all` (#739,
     [pickups/dna-canisters.md](pickups/dna-canisters.md)) opens every character and squad for the run
-    (#740: no padlock, no refusal) and `BF_TEST_UNLOCK=<type>,...` the ones named; `BF_MATCH="<minutes>,<kills>,<squads>,<team 1>,<team 2>,<your team>"`
+    (#740: no padlock, no refusal) and `BF_TEST_UNLOCK=<type>,...` the ones named; `BF_MATCH="<minutes>,<kills>,<squads>,<your squad>,<other squad>,<your team>"`
     (the sixth value `1` puts the player's squad on Team 2 in a squad deathmatch, on team 1's start points;
     anything else, and none, is Team 1, #798;
     e.g. `0.05,-,1` for three seconds and a bot squad, `0.5,-,0,1,2` for the Feral Hunting
