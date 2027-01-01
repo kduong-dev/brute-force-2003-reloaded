@@ -1255,7 +1255,7 @@ fn stays(kit: &GrenadeKit) -> bool {
 /// bolts call it too (play_energy.rs).
 pub(super) fn blast_on_corpse(u: &mut Player, game: &Game, kit: &GrenadeKit, at: Vec3, thrower: usize, difficulty: &Difficulty) {
     let (radius, max) = (kit.blast.blast_radius, kit.blast.damage);
-    let root = u.body_at.unwrap_or(u.position);
+    let root = u.body_at.unwrap_or(super::vehicles::met(u).at);
     let k = (1.0 - root.distance(at) / radius).max(0.0);
     let mut hit = Hit::new(max * k, "Damage max x (1 - d / r)", kit.blast.damage_type).source(Who::Squad(thrower));
     let damage = hit.on(u, game, difficulty);
@@ -1279,12 +1279,14 @@ pub(super) fn hurt_by_blast(u: &mut Player, game: &Game, kit: &GrenadeKit, at: V
         blast_on_corpse(u, game, kit, at, thrower, difficulty);
         return None;
     }
-    let d = u.position.distance(at);
+    // (whoever is at the controls of a hummer or a chopper: in his seat)
+    let place = super::vehicles::met(u).at;
+    let d = place.distance(at);
     if d >= radius {
         return None;
     }
     let k = 1.0 - d / radius;
-    let away = Vec3::new(u.position.x - at.x, 0.0, u.position.z - at.z).normalize_or(Vec3::X);
+    let away = Vec3::new(place.x - at.x, 0.0, place.z - at.z).normalize_or(Vec3::X);
     // (the thrower is the squad's: a test map NPC of their character isn't them)
     let own_blast = u.who() == Who::Squad(thrower);
     // (the player's slot on its record: his own throw's, the grenade's +0x1ec set at the throw; the
@@ -1300,14 +1302,14 @@ pub(super) fn hurt_by_blast(u: &mut Player, game: &Game, kit: &GrenadeKit, at: V
         return None;
     }
     hit.report(u, game, now);
-    hurt(u, game, dealt, chatter::Cause::hit(&hit), (away * 6.0 + Vec3::Y * 4.0) * k, u.position + Vec3::Y * 1.0, -1);
+    hurt(u, game, dealt, chatter::Cause::hit(&hit), (away * 6.0 + Vec3::Y * 4.0) * k, place + Vec3::Y * 1.0, -1);
     // (a kill's own shoves on the body, play_ragdoll.rs `death_shoves`: the blast's record has no
     // part, FUN_00224a90 gives it the character's root as the body struck and the root's place
     // as the point, the way from the blast's centre to it (take06 at the feet: up and away,
     // take07 2.5 m off: away), and a push of 2 when its weapon's is 0, FUN_0022c4d0)
     if u.dead {
         let push = if kit.blast.push > 0.0 { kit.blast.push } else { 2.0 };
-        let root = super::missile::root_point(u);
+        let root = super::missile::met_root(u);
         ragdoll::death_shoves(u, ragdoll::Target::Root, root, (root - at).normalize_or(Vec3::Y), dealt, kit.blast.damage_type, push);
     }
     if std::env::var("BF_COMBAT_LOG").is_ok() {

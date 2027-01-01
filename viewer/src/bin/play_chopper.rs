@@ -36,7 +36,7 @@
 //!    owner's: Shift climbed, Ctrl descended and Space got out before; Ctrl does nothing now). A Space held on from a menu's accept
 //!    (the pause menu's RESUME, a panel's) climbs nothing until it is pressed again (`Fleet::space`). Nothing strafes.
 //!  - **The hover assist**: let go of everything and it slows to a hover and holds its height (`BRAKE`, `LIFT_ACCEL`); nobody at its
-//!    controls (a ride ended in the air by a hand-over, a turret or the pilot's death) and it keeps its momentum and falls under gravity.
+//!    controls (a ride ended in the air by a hand-over or a turret, or its pilot dead at them) and it keeps its momentum and falls under gravity.
 //!  - **The engine** spools up over `SPOOL_UP` once someone is in it; it lifts off at `LIFT_SPOOL` with the climb held, and spools
 //!    down over `SPOOL_DOWN` once it is on the ground with nobody in it. The engine loop and the beacons run while it turns.
 //!  - **The flight**: forward at `TOP_SPEED` at most (`BACK_SPEED` back), reached at `ACCEL`, slowed at `BRAKE`; climbing at
@@ -59,7 +59,9 @@
 //!  - **The pilot's body** stays parked where it got in, as a turret's operator's does (play_vehicles.rs: there is no
 //!    ground beside a chopper in the air to carry it along on), so the AI doesn't see it, the squad stays with it and the radar is
 //!    drawn round it. Only his model goes along, in the cockpit's seat (#985, play_cockpit.rs `seat_pilot`; the hounds and the Shadoon, who
-//!    aren't drawn there, play_vehicle_seated.rs `HIDDEN_SETS`, stay hidden, as every pilot was). The get-out in the air is refused
+//!    aren't drawn there, play_vehicle_seated.rs `HIDDEN_SETS`, stay hidden, as every pilot was), and there he can be hit, by whatever gets past the hull
+//!    or goes off near it (play_vehicles.rs `met`: the product owner's decision of 2027-01-01; nothing hurt him before). **Dead in the air**, he goes down
+//!    with it, and his ride is over once it is on the ground (play_vehicles.rs `died`). The get-out in the air is refused
 //!    (`AIRBORNE`); on the ground it sets him down at the chopper's side (the hummer's exit spots, `Vehicle::exit_among`). Shot down, the
 //!    pilot is put out at the chopper's side if it is on the ground, else thrown out under it where it breaks, at the first spot clear of
 //!    walls and roofs (`thrown_out`), and falls under the game's fall rule (a long fall hurts, or kills).
@@ -314,7 +316,8 @@ fn set_aloft(objects: Vec<u32>) {
 /// `driver`), kept while he does and, where it is destroyed with him in it, until the map ends, so its break's effect (its debris list's
 /// h_0aa3f030: 250 EXPLOSION over half a second to 15 m) leaves him alone whenever it starts (play_scenery.rs, `spared`). Written by
 /// `fly`. As a wrecked hummer's driver is spared its blast (#649, play_vehicle_wreck.rs): **the product owner's rule for the hummer,
-/// taken for the chopper (Reloaded's own)**; the fall from one shot down in the air is not spared.
+/// taken for the chopper (Reloaded's own)**, and kept since a pilot can be hurt in his seat (2027-01-01), as that is about what hits him there and not
+/// about the chopper's own end; the fall from one shot down in the air is not spared.
 static PILOTS: Mutex<Vec<(u32, Who)>> = Mutex::new(Vec::new());
 
 /// Whom the break of the chopper named `name` leaves alone (see PILOTS): its pilot, if it was destroyed with him in it.
@@ -1144,7 +1147,7 @@ fn measure(mut fleet: ResMut<Fleet>, game: Option<Res<GameData>>, map: Option<Re
 /// The frame's flight: a flight made for the chopper the player has got into (`Flight::new`: its gear read from its model); each flight
 /// that hasn't ended stepped. The engine spools up while its pilot is in it or it is in the air and down after; one on its gear lifts off
 /// when the pilot climbs with the engine spooled up to `LIFT_SPOOL` (its collision made movable then, `Arena::movable`; refused, with a
-/// warning, for one whose collision can't move); one in the air is steered (`Flight::steer`: the pilot's controls, or none: it comes down),
+/// warning, for one whose collision can't move); one in the air is steered (`Flight::steer`: the pilot's controls, or none, a dead pilot's: it comes down),
 /// moved (`Flight::travel`), and set down on its gear where a foot touches the ground (`settle`), or as it rests where the ground under
 /// its hull holds it up (`Down::Body`), or as it is where it has been held still from under it for `STALL_TIME` with no stick input
 /// (`idle`) without settling (`Down::Stall`); its collision, model and scenery record put where it is (play_moving.rs `move_placed`).
@@ -1174,7 +1177,8 @@ fn fly(aim_input: flight_aim::Input, mut fleet: ResMut<Fleet>, ctl: Res<VehicleC
     let dt = frame_dt(&time);
     // (Space's climb, #826: from a press made at the controls, on a running frame with the keys the pilot's, while it is held; a frame
     // under the pause lets it go, so the Space that resumes the game, held on, climbs nothing)
-    let at_controls = dt > 0.0 && piloted.is_some() && vehicles::parks(&player) && blocks.held() == Held::None;
+    let flies = piloted.is_some() && vehicles::parks(&player) && !player.dead;
+    let at_controls = dt > 0.0 && flies && blocks.held() == Held::None;
     fleet.space = space_climbs(fleet.space, &keys, at_controls);
     if dt <= 0.0 {
         return;
@@ -1185,8 +1189,8 @@ fn fly(aim_input: flight_aim::Input, mut fleet: ResMut<Fleet>, ctl: Res<VehicleC
         fleet.measure(map.0.as_ref(), &game.0, now);
     }
     let tops = fleet.tops.as_ref();
-    // (the pilot's controls: the player's, with the player in the parked body: `parks`)
-    let pilot = piloted.as_ref().filter(|_| vehicles::parks(&player));
+    // (the pilot's controls: the player's, with the player in the parked body, `parks`, and alive)
+    let pilot = piloted.as_ref().filter(|_| flies);
     let aimed = pilot.filter(|_| !aim_input.settings.classic_flight)
         .map(|_| aim_input.read(&mut pad, &keys, &pads, now, dt, blocks.held(), hook, false));
     let pushed = pilot.filter(|_| aimed.is_none()).map(|_| controls(&mut pad, now, &keys, &pads, hook, blocks.held(), fleet.space));

@@ -732,7 +732,7 @@ fn hands_full(mut player: ResMut<Player>) {
 /// The nearest hostile character within the skill's reach of each character whose skill names
 /// one and is on (`SkillKind::foe_reach`), into `Skill::foe` for the skill's `update`: living, in the
 /// world and drawn, on a side hostile to his (`damage::hostile`, the team table 0x3ffd80 FUN_000bf6d0
-/// reads), and its root node (`missile::root_point`, the vtable +0x40 record GOAL_ATTACK_MOLOTOV's
+/// reads), and its root node (`missile::met_root`, the vtable +0x40 record GOAL_ATTACK_MOLOTOV's
 /// compare reads, FUN_000370b0) under the reach by the squared distance in 3D. First the lunges'
 /// ages count on (`Lunge`, the dead's too).
 fn watch_foes(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Squad>) {
@@ -742,7 +742,7 @@ fn watch_foes(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Squ
     }
     let all: Vec<(Who, u8, Vec3)> = std::iter::once(&*player).chain(squad.0.iter())
         .filter(|u| !u.dead && !u.absent && !u.stand_in && u.loaded.is_some())
-        .map(|u| (u.who(), u.team, missile::root_point(u))).collect();
+        .map(|u| (u.who(), u.team, missile::met_root(u))).collect();
     for u in std::iter::once(&mut *player).chain(squad.0.iter_mut()) {
         u.skill.foe = None;
         let Some(reach) = skills::foe_reach(u) else { continue };

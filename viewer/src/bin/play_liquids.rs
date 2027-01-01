@@ -241,18 +241,19 @@ fn run_liquids(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Sq
     let log = std::env::var("BF_LIQUID_LOG").is_ok();
     let now = player.sim_time;
     for u in std::iter::once(&mut *player).chain(squad.0.iter_mut()) {
-        // (nor a body parked in a vehicle, #1003: a wading hummer takes its driver's hidden body along through the liquid beside it, and it is
-        // no part of the liquid's: play_vehicles.rs `ride_along`; its damage is `safe_inside`'s, #649)
-        if u.dead || u.absent || u.stand_in || super::vehicles::passed_over(u) {
+        if u.dead || u.absent || u.stand_in {
             // (its wade entries go with its parts; char+0x414 stays)
             let surface = u.wading.surface;
             u.wading = Wading { surface, ..Default::default() };
             continue;
         }
-        // its parts' bodies now; without parts, one at its feet, with no sphere
+        // its parts' bodies now; without parts, one at its feet, with no sphere. (Of whoever is in a vehicle, where he sits, its driver as its riders: a
+        // wading hummer takes the driver's parked body along through the liquid beside it, #1003, and that is no part of the liquid's,
+        // play_vehicles.rs `ride_along`, `met`)
         let bodies = damage::part_bodies(u, &game.0);
+        let met = super::vehicles::met(u);
+        let feet = met.at + Vec3::Y * (GROUND + met.height.max(0.0));
         let bodies = if bodies.is_empty() {
-            let feet = u.position + Vec3::Y * (GROUND + u.height.max(0.0));
             vec![PartBody { bone: 0, low: feet, node: feet, centre: feet, radius: -1.0 }]
         } else {
             bodies
@@ -269,8 +270,7 @@ fn run_liquids(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Sq
         u.wading.bodies = bodies;
         if log && u.wading.count() > 0 && now - u.wading.logged >= 1.0 {
             u.wading.logged = now;
-            println!("t {now:.2}: {} in a liquid, {} parts: {:.2} hp, at {:.2}", unit_name(u), u.wading.count(), u.health,
-                     u.position + Vec3::Y * (GROUND + u.height.max(0.0)));
+            println!("t {now:.2}: {} in a liquid, {} parts: {:.2} hp, at {feet:.2}", unit_name(u), u.wading.count(), u.health);
         }
     }
 }
@@ -321,7 +321,7 @@ fn game_frame(u: &mut Player, game: &Game, a: &world::Arena, difficulty: &damage
         // alike: 0x221780 -> 0x125600 every game frame; `burn`)
         let mut hit = damage::Hit::new(if entered { rate } else { rate * shots::TICK }, "liquid", DTYPE_FLAME);
         let amount = if entered { hit.land(u, game, difficulty, at) } else { hit.on(u, game, difficulty) };
-        let point = u.position + Vec3::Y * GROUND;
+        let point = super::vehicles::met(u).at + Vec3::Y * GROUND;
         burn(u, game, amount, point);
         if log && entered {
             println!("t {at:.2}: {} {} of its parts in liquid {l} (type {kind}): a part in, hit {amount:.2}: {:.2} hp", unit_name(u),

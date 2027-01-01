@@ -449,15 +449,14 @@ fn ray_aabb_both(origin: Vec3, dir: Vec3, lo: Vec3, hi: Vec3) -> Option<(f32, f3
 /// axis; dead, its ragdoll (`Ragdoll::first_hit`); a Sentry, its sphere (`MineTargets::first_on`).
 /// The dead and the Sentries are met with the normal straight back along the line: the demo's (no bolt
 /// bounces off them: none has the character count, and a Sentry a cutter's blade meets goes off).
-/// The body parked in the player's hummer isn't met: it is in the hummer, whose hull is (#558,
-/// play_vehicle_ai.rs). Nor is anyone in the hummer by a bolt a rider fired from its seat (#679,
-/// play_vehicle_gunners.rs `spares`: the demo's own).
+/// Who drives the player's hummer or flies his chopper is met in his seat, as who rides in it is,
+/// and not where his body is parked (play_vehicles.rs `met`); nobody in the hummer by a bolt a rider
+/// fired from its seat (#679, play_vehicle_gunners.rs `spares`: the demo's own).
 pub(super) fn units_met(from: Vec3, dir: Vec3, len: f32, owner: Option<Who>, skip: Option<Struck>, units: &[&Player],
                         mines: &super::sentry::MineTargets) -> Vec<Met> {
     let mut out = vec![];
     let spared = super::vehicle_gunners::spares(owner);
-    for u in units.iter().filter(|u| Some(u.who()) != owner && !u.absent && skip != Some(Struck::Unit(u.who())) && !super::vehicles::passed_over(u)
-        && !spared(u)) {
+    for u in units.iter().filter(|u| Some(u.who()) != owner && !u.absent && skip != Some(Struck::Unit(u.who())) && !spared(u)) {
         let id = Struck::Unit(u.who());
         if u.dead {
             if let Some((t, _)) = u.ragdoll.as_ref().and_then(|r| r.first_hit(from, dir, len)).filter(|&(t, _)| t <= len) {
@@ -466,8 +465,8 @@ pub(super) fn units_met(from: Vec3, dir: Vec3, len: f32, owner: Option<Who>, ski
             continue;
         }
         if let Some(t) = ray_body(from, dir, u, len) {
-            let at = from + dir * t;
-            let normal = Vec3::new(at.x - u.position.x, 0.0, at.z - u.position.z).normalize_or(-dir);
+            let (at, axis) = (from + dir * t, super::vehicles::met(u).at);
+            let normal = Vec3::new(at.x - axis.x, 0.0, at.z - axis.z).normalize_or(-dir);
             out.push(Met { t, what: What::Body(u.who()), id, normal });
         }
     }
@@ -477,8 +476,8 @@ pub(super) fn units_met(from: Vec3, dir: Vec3, len: f32, owner: Option<Who>, ski
 }
 
 /// What a bolt's sweep meets first (see the module notes): from `from` along `dir` within `len`
-/// m, the world (`world_met`, past the placed objects `past`: none but for a bolt an AI aimed at a
-/// rider in the player's hummer, #561, or one a rider fired from its seat, #679: the hummer and its
+/// m, the world (`world_met`, past the placed objects `past`: none but for a bolt an AI aimed at
+/// someone in the player's hummer, #561, or one a rider fired from its seat, #679: the hummer and its
 /// cargo, `Shot::past_ride`) and the characters and Sentries (`units_met`), but `skip`,
 /// the thing it last passed through. A turret's instant ray finds what it strikes the same way
 /// (play_turret_ray.rs: the same world query, FUN_000ddd10, the weapons' filter).
@@ -530,7 +529,7 @@ fn fly_bolts(mut commands: Commands, time: Res<Time>, mut player: ResMut<Player>
             let dir = b.dir;
             // (what it last passed through is left out of this sweep only)
             let skip = b.skip.take();
-            // (a bolt an AI aimed at a rider in the player's hummer passes the hummer and its cargo, as they are now, #561; so does
+            // (a bolt an AI aimed at someone in the player's hummer passes the hummer and its cargo, as they are now, #561; so does
             // one a rider fired from its seat, #679: play_vehicle_gunners.rs `past`)
             let past = if b.shot.past_ride { super::vehicle_ai::ride_objects() } else { vec![] };
             let met = {
@@ -704,7 +703,7 @@ pub(super) fn deal(commands: &mut Commands, game: &mut Game, ale: Option<&mut bf
             // a turret's when the player runs it)
             let hit = hit.from_turret(k.turret).from_ray(k.ray).falloff(k.falloff).struck(u, game, bone).push(game.weapons.get(&s.weapon).map_or(0.0, |w| w.push))
                 .from_slot(k.human);
-            let landing = PendingHit { delay: 0.0, member: 0, hit, dir, local: at - u.position, ammo: s.ammo };
+            let landing = PendingHit { delay: 0.0, member: 0, hit, dir, local: at - super::vehicles::met(u).at, ammo: s.ammo };
             // (the player's shot's rules on anyone but the controlled character: control may have
             // passed while it flew)
             if k.human && !controlled {

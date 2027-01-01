@@ -573,7 +573,8 @@ fn land(player: &mut Player, squad: &mut Squad, k: usize, j: usize, cast: (Vec3,
     // squad alone, #852)
     let own = damage::same_squad(who, team, v.who(), v.team);
     let unaware = !v.sensor.identified(who) && damage::hostile(team, v.team);
-    let (factor, dot) = melee_factor(v.yaw, v.position, from, own, unaware);
+    let met = super::vehicles::met(v);
+    let (factor, dot) = melee_factor(met.yaw, met.at, from, own, unaware);
     let mut hit = damage::Hit::new(roll, "roll", def.damage_type).skill(skill).power(power).by(who, team, v)
         .struck(v, game, Some(damage::Struck { bone, found: damage::Found::Surface })).push(def.push).melee(factor).from_slot(slot);
     if log {
@@ -592,7 +593,7 @@ fn land(player: &mut Player, squad: &mut Squad, k: usize, j: usize, cast: (Vec3,
     if let Some(b) = v.blood.get_mut(bled) {
         b.record = Some(hit.record());
     }
-    if let Some(by) = hit.by.filter(|_| hit.friendly >= 1.0 && !super::vehicles::safe_inside(v)) {
+    if let Some(by) = hit.by.filter(|_| hit.friendly >= 1.0) {
         brain::attacked(v, by, true);
     }
     if log {

@@ -362,11 +362,17 @@ fn aimed(yaw: f32, pitch: f32, hinges: TurretHinges) -> bool {
 /// which gates the pair table's ray, FUN_000577c0): within its sight distance (`Sensor::reach`: the type's or
 /// the placement's `vision-range`, else its gun's range) x FUN_000481c0 (1.15 while it is alerted, or once the
 /// turret is its contact: a kind-5 entry, #540, play_turret_contacts.rs) x the turret's visibility (1.0),
-/// from the character's eye (the demo's `AI_EYE` over its feet: as `brain::Sensor::scan` measures the reach).
+/// from the character's eye (`eye`: as `brain::Sensor::scan` measures the reach).
 fn in_reach(u: &Player, object: usize, origin: Vec3) -> bool {
-    let eye = u.position + Vec3::Y * (GROUND + u.height + AI_EYE);
     let engaged = if u.sensor.alert_state() != 0 || turret_contacts::knows(u, object) { brain::ENGAGED } else { 1.0 };
-    eye.distance(origin) < u.sensor.reach(ai_range(u)) * engaged
+    eye(u).distance(origin) < u.sensor.reach(ai_range(u)) * engaged
+}
+
+/// The eye of `u`, the demo's `AI_EYE` over its feet; of whoever is at the controls of a hummer or a chopper, over his feet in his seat
+/// (play_vehicles.rs `met`).
+fn eye(u: &Player) -> Vec3 {
+    let met = super::vehicles::met(u);
+    met.at + Vec3::Y * (GROUND + met.height + AI_EYE)
 }
 
 /// FUN_00057360 with the character `u` the shooter and the turret `own` (its index in `Level::objects`) the
@@ -398,7 +404,7 @@ fn muzzle_to(u: &Player, units: &[&Player], own: usize, centre: Vec3, game: &Gam
     let past = len + CORRIDOR_PAST;
     sight(from, to, own).is_none()
         && !units.iter().any(|o| o.who() != u.who() && !o.dead && !o.absent
-                                 && (ray_cylinder(from, dir, o.position + Vec3::Y * (GROUND + o.height), past).is_some() || damage::held_parts(o, game).met(from, dir, past)))
+                                 && (ray_cylinder(from, dir, super::vehicles::met(o).feet(), past).is_some() || damage::held_parts(o, game).met(from, dir, past)))
 }
 
 /// How far past the turret's sphere centre the muzzle corridor runs (m): FUN_00057360's length + 0.01 (0x3a4f98, added at
@@ -491,7 +497,7 @@ fn renew_pairs(pairs: &mut HashMap<Who, Pair>, units: &[&Player], team: i64, own
             if e.ray {
                 e.muzzle = muzzle_to(u, units, own, centre, game);
             }
-            made.push((u.who(), stop, (u.position + Vec3::Y * (GROUND + u.height + AI_EYE)).distance(origin), e.muzzle));
+            made.push((u.who(), stop, eye(u).distance(origin), e.muzzle));
         }
     }
     made
@@ -517,10 +523,11 @@ fn drive(mut commands: Commands, time: Res<Time>, turrets: Res<Turrets>, setting
     }
     let now = player.sim_time;
     let log = std::env::var("BF_TURRET_LOG").is_ok();
-    // each character's velocity (+0x710..: its displacement over the frame), which the weapon's lead reads
+    // each character's velocity (+0x710..: its displacement over the frame), which the weapon's lead reads; of whoever drives or flies, his
+    // seat's
     let velocity: HashMap<Who, Vec3> = {
         let units = std::iter::once(&*player).chain(squad.0.iter());
-        let here: HashMap<Who, Vec3> = units.map(|u| (u.who(), u.position)).collect();
+        let here: HashMap<Who, Vec3> = units.map(|u| (u.who(), super::vehicles::met(u).at)).collect();
         let v = here.iter().filter_map(|(w, p)| places.get(w).map(|q| (*w, (*p - *q) / dt))).collect();
         *places = here;
         v
@@ -558,7 +565,7 @@ fn drive(mut commands: Commands, time: Res<Time>, turrets: Res<Turrets>, setting
     }
     // 2. the target and the wanted angles (FUN_00229ae0) and 3. the fire request (the slew's, tested
     // here with the hinges as the slew will find them)
-    let units: Vec<&Player> = std::iter::once(&*player).chain(squad.0.iter()).filter(|u| !u.absent && !u.stand_in && !super::vehicles::passed_over(u)).collect();
+    let units: Vec<&Player> = std::iter::once(&*player).chain(squad.0.iter()).filter(|u| !u.absent && !u.stand_in).collect();
     // (the pair table's insert count, +0x1c: raised by each insert of the frame, all turrets', and zeroed
     // at the top of each pass, here)
     let mut inserts = 0u32;
@@ -601,7 +608,7 @@ fn drive(mut commands: Commands, time: Res<Time>, turrets: Res<Turrets>, setting
         if settings.enabled && (!keep || ai.since_find > HOLD_TIME) && ai.since_scan > RESCAN_AFTER {
             let best = units.iter().filter(|u| !u.dead && damage::hostile(u.team, t.team as u8) && skills::visibility(u) > MIN_VISIBILITY
                 && ai.pairs.get(&u.who()).is_some_and(|p| p.ray))
-                .filter_map(|u| within(missile::root_point(u) - origin, def.range, limits).map(|d2| (u.who(), d2)))
+                .filter_map(|u| within(missile::met_root(u) - origin, def.range, limits).map(|d2| (u.who(), d2)))
                 .min_by(|a, b| a.1.total_cmp(&b.1));
             let before = ai.target;
             match best {
@@ -630,7 +637,7 @@ fn drive(mut commands: Commands, time: Res<Time>, turrets: Res<Turrets>, setting
                 (aim.yaw, aim.pitch) = (0.0, 0.0);
             }
             Some(u) => {
-                let local = tr.rotation.inverse() * (missile::root_point(u) - origin);
+                let local = tr.rotation.inverse() * (missile::met_root(u) - origin);
                 let (yaw, pitch) = wanted(local, ty.elevation_offset);
                 aim.yaw = yaw;
                 aim.pitch = pitch;
@@ -660,7 +667,7 @@ fn aim_fire(time: Res<Time>, turrets: Res<Turrets>, settings: Res<AiSettings>, g
         return;
     }
     let now = player.sim_time;
-    let units: Vec<&Player> = std::iter::once(&*player).chain(squad.0.iter()).filter(|u| !u.absent && !u.stand_in && !super::vehicles::passed_over(u)).collect();
+    let units: Vec<&Player> = std::iter::once(&*player).chain(squad.0.iter()).filter(|u| !u.absent && !u.stand_in).collect();
     for (t, hinges, tr, aim, mut ai) in &mut list {
         if !t.alive || turret_control::gone(t) {
             continue;
@@ -668,7 +675,7 @@ fn aim_fire(time: Res<Time>, turrets: Res<Turrets>, settings: Res<AiSettings>, g
         if aim.ai {
             // the aim point, with the target's node as it is now
             let target = find(&units, ai.target);
-            ai.aim = target.filter(|_| aimed(aim.yaw, aim.pitch, *hinges)).map(|u| (u.who(), missile::root_point(u)));
+            ai.aim = target.filter(|_| aimed(aim.yaw, aim.pitch, *hinges)).map(|u| (u.who(), missile::met_root(u)));
             // the request becomes the weapon's fire flag, for the next frame (0x22a30e)
             let fire = ai.request && target.is_some();
             if fire {

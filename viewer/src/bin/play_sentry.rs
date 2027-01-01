@@ -371,9 +371,11 @@ fn reset(mut targets: ResMut<MineTargets>, mut rig: ResMut<TestRig>, mut mines: 
 const BODY_CENTRE: f32 = 0.9;
 
 /// Where a character is for the mine's check: BODY_CENTRE above the feet (play.rs's position is
-/// the root, -GROUND above them), raised with a jump.
+/// the root, -GROUND above them), raised with a jump; at the controls of a hummer or a chopper, in
+/// his seat, as those who ride with him are in theirs (play_vehicles.rs `met`).
 fn body_point(u: &Player) -> Vec3 {
-    u.position + Vec3::Y * (u.height + GROUND + BODY_CENTRE)
+    let met = super::vehicles::met(u);
+    met.at + Vec3::Y * (met.height + GROUND + BODY_CENTRE)
 }
 
 /// The skill whose +0x94 lets its own squad's mines count as usual: CSKILL 3, Tex's Berserker
@@ -515,7 +517,7 @@ pub(super) fn trip(mut commands: Commands, time: Res<Time>, player: Res<Player>,
         if log {
             // the nearest target and friend (3D to the body point, and across)
             let nearest = |friends: bool| units.iter().filter(|u| !u.dead && friend(u, g.thrower, m.team) == friends)
-                .map(|u| (body_point(u).distance(at), Vec2::new(u.position.x - at.x, u.position.z - at.z).length()))
+                .map(|u| (body_point(u).distance(at), (body_point(u) - at).xz().length()))
                 .min_by(|a, b| a.0.total_cmp(&b.0));
             if let Some((d, across)) = nearest(false).filter(|t| t.0 < radius + 1.5) {
                 let (f, f_across) = nearest(true).unwrap_or((f32::MAX, f32::MAX));

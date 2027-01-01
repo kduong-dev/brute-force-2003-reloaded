@@ -232,7 +232,8 @@ fn log_on() -> bool {
 /// played once, play_effects.rs `BodyRequest::once`) and the frame's pulse its update left
 /// (`Skill::pulse`: FUN_0013bb40's pass) taken to every character in range, the shaman among them:
 /// living, in the world (not `absent`, not the map editor's stand-in), each once, a friend healed by the
-/// pulse up to its maximum, a hostile one taking the harm when there is one (see the module notes).
+/// pulse up to its maximum, a hostile one taking the harm when there is one (see the module notes). Whoever
+/// is at the controls of a hummer or a chopper, the shaman too, is in his seat for it (`missile::met_root`).
 /// Several shamans each breathe on everyone in their own range, as each one's update does in the game.
 fn breathe(mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<GameData>, difficulty: Res<damage::Difficulty>,
            mut bodies: ResMut<super::effects::BodyRequests>) {
@@ -245,7 +246,7 @@ fn breathe(mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<GameD
         }
         let Some(p) = u.skill.pulse.take() else { continue };
         if !u.dead {
-            pulses.push((u.who(), u.team, missile::root_point(u), p, unit_name(u)));
+            pulses.push((u.who(), u.team, missile::met_root(u), p, unit_name(u)));
         }
     }
     for (healer, team, at, p, name) in pulses {
@@ -254,7 +255,7 @@ fn breathe(mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<GameD
             if u.dead || u.absent || u.stand_in {
                 continue;
             }
-            let point = missile::root_point(u);
+            let point = missile::met_root(u);
             let d2 = point.distance_squared(at);
             let before = u.health;
             let what = match reach(&p, team, u.team, d2) {

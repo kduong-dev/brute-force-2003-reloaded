@@ -368,7 +368,9 @@ impl Ev {
 
 /// A character the detectors see this frame (`actors`): its name (its trigger name, else a
 /// stand-in, see `actors`), type, whether its type is a squad type (h_e78efbb2) and it has a
-/// human player, its team (the game's alignment numbers), feet, height and radius. A door the map
+/// human player, its team (the game's alignment numbers), feet, height and radius; and where a
+/// damage plate or sphere finds its feet (`met`): the same, but for whoever is at the controls of a
+/// hummer or a chopper in his seat, not where he is parked (play_vehicles.rs `met`). A door the map
 /// editor placed asks for one by itself (`actor`, #725: play_placed_doors.rs).
 pub(super) struct Actor {
     name: u32,
@@ -377,6 +379,7 @@ pub(super) struct Actor {
     human: bool,
     team: i64,
     feet: Vec3,
+    met: Vec3,
     height: f32,
     radius: f32,
 }
@@ -1020,7 +1023,7 @@ pub(super) fn in_the_world(u: &Player) -> bool {
 pub(super) fn actor(u: &Player, human: bool, game: &Game) -> Actor {
     let (radius, height) = body_of(u, game);
     Actor { name: actor_name(u), kind: u.kind, squad_type: game.character_type(u.kind).is_some_and(|t| t.player_type), human, team: i64::from(u.team),
-            feet: u.position + Vec3::Y * GROUND, height, radius }
+            feet: u.position + Vec3::Y * GROUND, met: super::vehicles::met(u).at + Vec3::Y * GROUND, height, radius }
 }
 
 /// The name a character goes by in the detectors' occupant lists (see `actors`): its trigger
@@ -2832,6 +2835,14 @@ impl Triggers {
         let Some(at) = self.live[i].t.transform else { return };
         let ClassState::Detector { volume, filter, damage, .. } = &self.live[i].state else { return };
         let inv = at.inverse();
+        // (what hurts finds whoever is at the controls of a vehicle in his seat, `Actor::met`; any other detector where he is parked)
+        let met: Vec<Actor>;
+        let actors = if damage.is_some() {
+            met = actors.iter().map(|a| Actor { feet: a.met, ..*a }).collect();
+            &met[..]
+        } else {
+            actors
+        };
         // (a damage plate's occupants are the bodies that touch its box, `touches`; every other
         // detector's, a plain plate detector's box and a proximity detector's or a damage sphere's
         // ball, keep `inside`: the body's axis against the volume. `touches` is for the damage
@@ -3592,8 +3603,8 @@ mod tests {
         tr.live.push(live(data::H_RELAY, relay, Class::Relay { keep: false }, ClassState::Relay { keep: false }, &[], &[warp]));
         tr.live.push(live(h("warp-trigger"), warp, Class::Other, ClassState::Warp { point: 0, fade: 0.0 }, &[(sig::ENTER_DETECTOR, act::OPERATE)], &[]));
         tr.by_name.extend([(plate, 0), (relay, 1), (warp, 2)]);
-        let actor = |name: u32, x: f32| Actor { name, kind: 0, squad_type: false, human: false, team: 1, feet: Vec3::new(x, -1.0, 0.0), height: BODY_HEIGHT,
-                                                radius: BODY_RADIUS };
+        let actor = |name: u32, x: f32| Actor { name, kind: 0, squad_type: false, human: false, team: 1, feet: Vec3::new(x, -1.0, 0.0),
+                                                met: Vec3::new(x, -1.0, 0.0), height: BODY_HEIGHT, radius: BODY_RADIUS };
         let (landed, walker) = (MADE_UP_UNIT + 100, MADE_UP_UNIT + 101);
         let dt = 1.0 / 15.0;
         let warped = |tr: &mut Triggers| -> Vec<Vec<u32>> {
@@ -3637,7 +3648,7 @@ mod tests {
         let mut tr = Triggers::default();
         tr.live.push(sphere);
         tr.by_name.insert(name, 0);
-        let actor = |feet: Vec3| Actor { name: 7, kind: 0, squad_type: true, human: true, team: 0, feet, height: BODY_HEIGHT, radius: BODY_RADIUS };
+        let actor = |feet: Vec3| Actor { name: 7, kind: 0, squad_type: true, human: true, team: 0, feet, met: feet, height: BODY_HEIGHT, radius: BODY_RADIUS };
         let (far, near) = (Vec3::new(30.0, -1.0, 0.0), Vec3::new(1.0, -1.0, 0.0));
         let dt = 1.0 / 15.0;
         // (enabled, nobody in it: the restart is asked at once, with no hit to carry it)
@@ -3656,6 +3667,35 @@ mod tests {
         tr.live[0].enabled = true;
         tr.detector_update(0, dt, &[actor(far)]);
         assert_eq!(tr.plate_restarts.len(), 1);
+    }
+
+    /// What hurts whoever is in it finds the pilot of a chopper in his seat, and every other detector finds him where he is parked (`Actor::met`, play_vehicles.rs
+    /// `met`): a ball round his seat hurts him and has nobody in it otherwise, one round his parked body the other way about. Character 48 is no other test's.
+    #[test]
+    fn a_damage_sphere_finds_a_pilot_in_his_seat() {
+        let ball = |name: u32, damage: Option<data::PlateDamage>| {
+            let filter = Filter { characters: true, alignment: -1, ..Default::default() };
+            let class = Class::Detector { volume: Volume::Sphere(5.0), filter: filter.clone(), keep_when_disabled: false, phantom: 0, damage };
+            let state = ClassState::Detector { volume: Volume::Sphere(5.0), filter, keep: false, occupants: vec![], damage };
+            let mut ball = live(data::H_DAMAGE_SPHERE, name, class, state, &[], &[]);
+            ball.t.transform = Some(Mat4::IDENTITY);
+            ball
+        };
+        let (here, away) = (Vec3::new(1.0, 1.0, 0.0), Vec3::new(300.0, 80.0, -40.0));
+        let game = Game::empty(default());
+        for (parked, seat) in [(away, here), (here, away)] {
+            let mut tr = Triggers::default();
+            tr.live.extend([ball(0x0000_0521, Some(data::PlateDamage { amount: 20.0, falloff: 0, damage_type: 10 })), ball(0x0000_0522, None)]);
+            let pilot = Player { position: parked, ..Player::new(48) };
+            super::super::vehicles::with_parked(pilot.who(), super::super::vehicles::Craft::Chopper, (seat, 0.0), || {
+                let seen = [actor(&pilot, true, &game)];
+                for i in 0..2 {
+                    tr.detector_update(i, 1.0 / 15.0, &seen);
+                }
+            });
+            let ClassState::Detector { occupants, .. } = &tr.live[1].state else { panic!("a detector") };
+            assert_eq!((tr.plate_hits.len(), occupants.len()), if seat == here { (1, 0) } else { (0, 1) }, "parked at {parked}, sat at {seat}");
+        }
     }
 
     /// The join (#265): Cogburn's place 4 is the left (Hawk's slot 2), Stout's 3 the bottom (Brutus's

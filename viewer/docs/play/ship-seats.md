@@ -137,7 +137,7 @@ with it off, and the pilot wasn't drawn.
   the others changed places with each other, and with the two piped on to it others did. `BF_SCHEDULE_DUMP=1` gives every schedule the systems it had, in
   their order, but for `ShipsUpdate`, where `hover`, `carry`, `keep`, `view` and the pilot's HUD are new.
 * A sitter counts as a vehicle's rider for the AI, the shots and the HUD (play_vehicle_riders.rs `rides`). The one who flies counts as the one who has the
-  controls (play_vehicles.rs `parks`) and isn't passed over by what is fired or spreads (`passed_over`).
+  controls (play_vehicles.rs `parks`); what is fired or spreads meets him in his seat as it does the others, since that is where his body is (`met`).
 
 ### Test hook
 

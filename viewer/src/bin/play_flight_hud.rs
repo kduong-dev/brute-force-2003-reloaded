@@ -32,16 +32,15 @@
 //! health bar has. The hover assist is the flight's own habit of stopping and staying where it is with the sticks let go, said while it does.
 //!
 //! **What the drafts have and this hasn't**, as nothing is behind it yet: a circle where the guns point, their heat and where to aim at what
-//! moves (#820, no guns), brackets round a target (nobody aboard has a target: play_reticle.rs), and warnings of a missile (none can follow a craft the
-//! player flies: play_missile.rs and play_turret_ai.rs pass over whoever is in one).
+//! moves (#820, no guns), brackets round a target (nobody aboard has a target: play_reticle.rs), and warnings of a missile that is after him.
 //!
 //! **It comes and goes with the ride's HUD** (play_vehicle_hud.rs), whose root its nodes hang under: it fades in with it over a second, is hidden
 //! where that is (the Squad Command menu, the map editor, the OPTIONS over the paused game), isn't made with the HUD off, and goes as the ride
-//! ends. (A large ship has no ride's HUD: there it has a root of its own, by the same rules.)
+//! ends or the pilot dies. (A large ship has no ride's HUD: there it has a root of its own, by the same rules.)
 //! The letterbox's fade doesn't reach a node like these, so they take it themselves. While it is up the body's weapon panel is out of the picture
-//! (play_hud_fade.rs `HudFade::aside`), as its gun is put away, and so are a chopper pilot's bars, as he takes no harm aboard and their corner is the craft's.
-//! The pilot of a large ship can be hit in his seat and keeps his, which are over all that is on her windscreen. In the cockpit the radar is out of the
-//! picture too, as in the draft. The Squad Command menu has them back.
+//! (play_hud_fade.rs `HudFade::aside`), as its gun is put away. Its bars stay, as a pilot can be hit in his seat: a large ship's are over all that is on her
+//! windscreen, and a chopper's go down under the craft's hull and its heading, which have their corner (`BARS_DOWN`). In the cockpit the radar is out of the
+//! picture too, as in the draft. The Squad Command menu has it all back.
 //!
 //! Test hook: BF_VEHICLE_LOG prints what it shows twice a second.
 
@@ -196,6 +195,11 @@ const HULL_CAP: f32 = 10.5;
 const HULL_GAP: f32 = 6.0;
 const HULL_INSET: f32 = 8.0;
 
+/// How far down a chopper's pilot has his own bars (units of the 480-line screen): under the hull in the corner that they have on foot and under the heading's
+/// plate, from behind, and on the glass under the heading, with nothing but the horizon lines behind them (`the_pieces_keep_clear_of_each_other`). **Our own**:
+/// until 2027-01-01 nothing could hit him in there, and they were out of the picture.
+const BARS_DOWN: f32 = 36.0;
+
 /// How fast a reading may change (whole numbers a second) and still roll from one to the next; one that changes faster is a whole number each
 /// `READ_FOR` seconds; and one slower than `RESTS` stands at a whole number, not on its way to the next. **Our own**: figures that never stand
 /// still can't be read.
@@ -246,6 +250,19 @@ struct WindscreenRoot;
 
 /// The nodes of the pilot's HUD as a system has them.
 type Nodes<'w, 's> = Query<'w, 's, (&'static mut Node, &'static mut Visibility), With<FlightPiece>>;
+
+/// The nodes of the body's two panels (play_hud.rs).
+type Panels<'w, 's> = Query<'w, 's, (&'static hud::DeathFade, &'static mut Node), Without<FlightPiece>>;
+
+/// Puts the body's bars `down` units under where they are on foot (`BARS_DOWN`): a margin over each of their nodes, whose own places stay play_hud.rs's.
+fn lower(panels: &mut Panels, down: f32) {
+    let margin = if down > 0.0 { Val::Vh(down / 4.8) } else { Val::ZERO };
+    for (panel, mut node) in panels.iter_mut() {
+        if *panel == hud::DeathFade::Bars && node.margin.top != margin {
+            node.margin.top = margin;
+        }
+    }
+}
 
 impl PilotHud {
     /// Whether the picture has it on a large ship's windscreen, with its heading where the HUD's message line is else (play_hud.rs `update_message`).
@@ -735,9 +752,9 @@ pub fn plugin(app: &mut App) {
 fn update(mut commands: Commands, mut own: ResMut<PilotHud>, (ctl, fleet, player, time): (Res<VehicleControl>, Res<chopper::Fleet>, Res<Player>, Res<Time>),
           (off, menu, cutscenes): (Res<hud::HudOff>, Res<squad_menu::SquadMenu>, Res<script::Cutscenes>), (fonts, cockpits): (Option<Res<FontImages>>, Res<cockpit::Cockpits>),
           mut images: ResMut<Assets<Image>>, mut pieces: ResMut<Assets<Piece>>, mut fade: ResMut<HudFade>, roots: Query<Entity, With<VehicleHudRoot>>,
-          windows: Query<&Window, With<PrimaryWindow>>, cam: Query<(&Transform, &Projection), With<MainCamera>>, mut nodes: Nodes) {
+          windows: Query<&Window, With<PrimaryWindow>>, cam: Query<(&Transform, &Projection), With<MainCamera>>, mut nodes: Nodes, mut panels: Panels) {
     let own = &mut *own;
-    let flown = ctl.session.as_ref().filter(|s| !s.ending && s.craft == Craft::Chopper && !off.0);
+    let flown = ctl.session.as_ref().filter(|s| !s.ending && !player.dead && s.craft == Craft::Chopper && !off.0);
     let up = flown.and_then(|s| Some((s, fleet.reading(s.vehicle.object as u32)?, roots.single().ok()?)));
     if up.is_some() || fleet.on_map() {
         own.begin(fonts.as_deref(), &images);
@@ -745,6 +762,10 @@ fn update(mut commands: Commands, mut own: ResMut<PilotHud>, (ctl, fleet, player
     let Some((s, flight, root)) = up else {
         if own.root.is_some() && !own.ship {
             own.end(&mut fade);
+        }
+        // (a dead pilot's bars fade out where he had them, play_hud_fade.rs)
+        if !player.dead {
+            lower(&mut panels, 0.0);
         }
         return;
     };
@@ -770,10 +791,11 @@ fn update(mut commands: Commands, mut own: ResMut<PilotHud>, (ctl, fleet, player
     own.draw(laid, strength, half_of(window), &mut nodes, &mut pieces);
     // (the Squad Command menu hides the ride's HUD and wants the body's own)
     let gone = if menu.up() { 0.0 } else { level };
-    let aside = Aside { bars: gone, guns: gone, radar: if glass { gone } else { 0.0 } };
+    let aside = Aside { guns: gone, radar: if glass { gone } else { 0.0 } };
     if fade.aside != aside {
         fade.aside = aside;
     }
+    lower(&mut panels, BARS_DOWN * gone);
     own.say(player.sim_time, if glass { "on the glass" } else { "round the craft" }, &shown, &flight);
 }
 
@@ -834,7 +856,7 @@ fn on_a_windscreen(mut commands: Commands, mut own: ResMut<PilotHud>, (pilot, fi
     own.draw(laid, strength, half_of(window), &mut nodes, &mut pieces);
     own.shown = seen && !menu.up();
     let gone = if own.shown { own.level } else { 0.0 };
-    let aside = Aside { bars: 0.0, guns: gone, radar: gone };
+    let aside = Aside { guns: gone, radar: gone };
     if fade.aside != aside {
         fade.aside = aside;
     }
@@ -1058,8 +1080,8 @@ mod tests {
     }
 
     /// No two pieces lie over each other, and each is inside the picture, at 4:3, 16:9, 16:10 and 21:9, in both views; those round the craft keep clear of the radar
-    /// with its portraits and of the bottom row, which are in the 4:3 screen in the middle of the picture; none has more shapes than there is room for, whatever
-    /// it shows.
+    /// with its portraits and of the bottom row, which are in the 4:3 screen in the middle of the picture; the pilot's own bars are `BARS_DOWN` from where the craft's
+    /// hull would be over them, and over nothing but the horizon lines there; none has more shapes than there is room for, whatever it shows.
     #[test]
     fn the_pieces_keep_clear_of_each_other() {
         let l = Letters::blank();
@@ -1067,6 +1089,8 @@ mod tests {
         let mut taken = hud::radar_boxes();
         taken.push(Rect::new(150.0, 412.0, 490.0, 444.0));
         let taken: Vec<Rect> = taken.into_iter().map(|r| Rect::from_corners(r.min - Vec2::new(320.0, 240.0), r.max - Vec2::new(320.0, 240.0))).collect();
+        let on_foot = hud::bars_box(150.0);
+        let bars = |down: f32| Rect::from_corners(on_foot.min - Vec2::new(320.0, 240.0 - down), on_foot.max - Vec2::new(320.0, 240.0 - down));
         for aspect in [4.0 / 3.0, 16.0 / 10.0, 16.0 / 9.0, 21.0 / 9.0] {
             let half = Vec2::new(240.0 * aspect, 240.0);
             let turn = turned(-217.0, -4.0, 3.0);
@@ -1078,7 +1102,10 @@ mod tests {
                     assert!(got.min.distance(on.min) < 0.1 && got.max.distance(on.max) < 0.1, "{view} at {aspect}: {on:?} is cut off to {got:?}");
                     got
                 }).collect();
+                // (the fourth is the horizon lines on the glass and the hull round the craft)
+                assert!(view == "the glass" || !on[3].intersect(bars(0.0)).is_empty(), "{:?}", on[3]);
                 for (i, a) in on.iter().enumerate() {
+                    assert!(a.intersect(bars(BARS_DOWN)).is_empty() || (view, i) == ("the glass", 3), "{view} at {aspect}: {a:?} over the bars");
                     for b in &on[i + 1..] {
                         let both = a.intersect(*b);
                         assert!(both.is_empty() || both.width() < 2.0 || both.height() < 2.0, "{view} at {aspect}: {a:?} and {b:?}");

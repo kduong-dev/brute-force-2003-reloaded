@@ -23,7 +23,8 @@
 //!
 //! **The pilot** is drawn at his sticks while he flies (`seat_pilot`), as the hummer's driver is at his wheel: his model alone, sat by
 //! play_vehicle_seated.rs and play_vehicle_cab_pose.rs, turned and carried with the chopper. He casts no shadow there (`shade_pilot`).
-//! His place stays where he got in (play_chopper.rs), and getting in and out are as they were: at once.
+//! His place stays where he got in (play_chopper.rs), but what hits him finds him here (play_vehicles.rs `met`). Getting in and out are as they
+//! were: at once.
 //!
 //! It is only seen: no collision, so a shot and the flight meet the chopper as before. **The scripted choppers** of e01 and e16 are another
 //! type with the same mesh, which nobody flies: they stay as the game has them, and their maps read nothing for them.

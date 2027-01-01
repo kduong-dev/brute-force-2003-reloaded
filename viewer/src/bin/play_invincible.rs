@@ -53,9 +53,8 @@ thread_local! {
     static KILLING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Whether a deliberate kill is being dealt (`deliberately`): the test hooks' kills hold no protection, the squad's switch's nor a
-/// parked driver's (`vehicles::safe_inside`, #649).
-pub fn killing() -> bool {
+/// Whether a deliberate kill is being dealt (`deliberately`): the test hooks' kills pass the squad's switch.
+fn killing() -> bool {
     KILLING.with(|k| k.get())
 }
 

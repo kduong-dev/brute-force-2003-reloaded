@@ -74,7 +74,8 @@
 //!    exit finds one on the water, the sludge or the lava, for any hummer, flooded or not (the product owner's rule); and a flooded hummer's
 //!    driver is never kept in: a last pass takes a steep or far floor (`Floor::Last`), and where even that has none the ride ends with the body
 //!    where it is parked. While a hummer wades, its driver's hidden body rides along beside it on the water (play_vehicles.rs `ride_along`), so
-//!    the squad, the triggers and the radar have it where the hummer is; the liquids don't reach a parked body (play_liquids.rs `run_liquids`).
+//!    the squad, the triggers and the radar have it where the hummer is; the liquids have him in his seat, as they have his riders in theirs
+//!    (play_liquids.rs `run_liquids`), so what burns people burns him once the hummer is deep enough in it to reach him there.
 //!    In a liquid that burns people (sludge, toxic waste) it stays on the last spot that doesn't, and no mate is sent to a door there.
 //!
 //! Test hooks: none of its own; BF_TEST_MOVE_OBJECT, BF_TEST_DRIVE, BF_TEST_VEHICLE_ENTER and BF_TEST_VEHICLE_LEAVE drive a hummer into a pond

@@ -15,9 +15,9 @@
 //!    sets), and any model with neither leg, **stay hidden** (#561's state), but for the hunter lord at a chopper's sticks (`PILOT_SETS`,
 //!    #985), where he sits as a Shrike does in the cab.
 //!  - **The driver** is drawn at the wheel (#984: the cab's windows are see-through, and it was empty), his model alone: his place stays the
-//!    one he is parked at beside the hummer (play_vehicles.rs `parks`), as everything that reads it has it. **So is the pilot of a chopper**
-//!    at its sticks (#985, play_cockpit.rs `seat_pilot`), and there even what reads a body by where it is drawn (`root`: the AI's rays, a
-//!    liquid) finds him where he is parked: he may be hundreds of metres away from it, and nobody sees or hits him in there (#562).
+//!    one he is parked at beside the hummer (play_vehicles.rs `parks`), where the squad follows him and the triggers find him. **So is the pilot
+//!    of a chopper** at its sticks (#985, play_cockpit.rs `seat_pilot`), who may be hundreds of metres away from it. What hits either of them
+//!    finds him in his seat, as it finds a rider (`root`, play_vehicles.rs `met`: the product owner's decision of 2027-01-01).
 //!  - **The seats** (play_vehicle_ai.rs `seat_local`): the cab's two face the hummer's front, on the seats its interior has; the bed's two
 //!    are on its side boxes, facing the middle line, troop-truck style, the feet on the bed's floor between the boxes. A kneeler kneels on
 //!    the bed's floor `BED_KNEEL_SIDE` from the middle line, facing the front. The transport's four cabin chairs face the cabin's middle
@@ -755,10 +755,22 @@ fn between(model: &Character, pelvis: usize, legs: &[Leg; 2], out: &[(Quat, Vec3
 /// kneeler kneels there for that frame and gets up in its next step. The guns it had put away on a chair are on it again (`draw_guns`).
 pub(super) fn stand_up(m: &mut Player, visibility: &mut Query<&mut Visibility>, transforms: &mut Query<&mut Transform>) {
     draw_guns(m, visibility);
-    let Some(standing) = m.seated.take().and_then(|s| s.standing) else { return };
+    let Some(sat) = m.seated.take() else { return };
+    if let Some(root) = sat.root.filter(|_| m.dead) {
+        shoves_along(m, root.w_axis.truncate());
+    }
+    let Some(standing) = sat.standing else { return };
     let Some(l) = m.loaded.as_ref() else { return };
     m.last_world = l.model.world(&standing);
     super::apply_pose(l, &standing, transforms);
+}
+
+/// `m` was killed in its seat, its model drawn there with its root at `sat`, and is set down now somewhere else: the shoves asked of its ragdoll
+/// (play_ragdoll.rs `death_shoves`) go with it, each on the side of the body that was hit. Left where it sat, 2 or 3 m from where the ragdoll is
+/// built at a hummer's door, they turned it about like a lever that long. **Reloaded's own**: nobody rides in the game.
+fn shoves_along(m: &mut Player, sat: Vec3) {
+    let by = m.position + Vec3::Y * (m.height + m.lift_now) - sat;
+    m.shoves.iter_mut().for_each(|s| s.point += by);
 }
 
 /// Bends `legs` in `pose` (the model's frame: up +y, forward -z) so each ankle is on a floor `drop` m under the pelvis bone's joint
@@ -881,24 +893,18 @@ pub(super) fn place(m: &mut Player, hull: impl Into<Hull>, seat: Seat, place: Ma
     Some(Spot { root, feet, yaw: super::vehicles::heading_yaw(faces * Vec3::NEG_Z) })
 }
 
-/// Where `u`'s model is drawn while it sits in a hummer's seat (`drawn`): play_damage.rs `model_root` takes it over the standing
-/// frame, so a shot finds its part on the body as drawn (`struck_bone`'s surfaces and nearest part), and the head's node is where it is
-/// drawn (play_reticle.rs `head_point`). So with all who sit in a ship, her pilot among them, who can be hit as they can. None for anyone else, a
-/// chopper's pilot among them (#985): nobody sees or hits him in there (#562), so what asks this of him has him standing where he got in, his place, as
-/// it did before he was drawn.
+/// Where `u`'s model is drawn while it sits in a seat of a hummer, a chopper or a ship, at its controls too (`Seated::root`, as `place` last
+/// put it): play_damage.rs `model_root` takes it over the standing frame, so a shot finds its part on the body as drawn (`struck_bone`'s
+/// surfaces and nearest part), and the head's node is where it is drawn (play_reticle.rs `head_point`). None for anyone else. (A chopper's pilot
+/// was left out of it until 2027-01-01, while nothing could hit him in there.)
 pub(super) fn root(u: &Player) -> Option<Mat4> {
-    u.seated.as_ref().filter(|s| s.seat != Seat::Pilot).and_then(|s| s.root)
-}
-
-/// Where `u`'s model is drawn while it sits in any seat, a pilot's too (`Seated::root`, as `place` last put it).
-pub(super) fn drawn(u: &Player) -> Option<Mat4> {
     u.seated.as_ref().and_then(|s| s.root)
 }
 
 /// Whether `p` is drawn in its seat (placed seated at least once: `place`): what keeps a rider's body shown (play_vehicles.rs `hidden`,
 /// play_vehicle_riders.rs `seat`), under a cutscene's camera too.
 pub(super) fn shown(p: &Player) -> bool {
-    drawn(p).is_some()
+    root(p).is_some()
 }
 
 /// One sat in `seat`, its model drawn with its root at `root` (`shown`), for the unit tests of what a rider sees.
@@ -1236,15 +1242,30 @@ mod tests {
         assert_eq!(busy(&p), Some(0.0));
     }
 
-    /// A chopper's pilot is drawn in his seat, and what asks where his body is by its drawn place still has him where he got in (#985,
-    /// `drawn`, `root`); a hummer's driver is drawn and asked for in the one place.
+    /// Whoever is drawn in a seat has his parts there for what hits him (`root`, play_damage.rs `model_root`), at the controls as in a passenger's: a
+    /// hummer's driver, and a chopper's pilot, whose place stays where he got in (#985). Not before his seat has placed him.
     #[test]
-    fn a_pilot_is_drawn_away_from_his_place() {
-        let root = Mat4::from_translation(Vec3::new(300.0, 80.0, -40.0));
-        let at = |seat: Seat| Player { seated: Some(Seated { root: Some(root), ..sat(seat, 0.0) }), ..Player::new(1) };
-        assert!(shown(&at(Seat::Pilot)) && drawn(&at(Seat::Pilot)) == Some(root) && self::root(&at(Seat::Pilot)).is_none());
-        assert!(shown(&at(Seat::Driver)) && drawn(&at(Seat::Driver)) == Some(root) && self::root(&at(Seat::Driver)) == Some(root));
-        assert!(!shown(&Player { seated: Some(sat(Seat::Pilot, 0.0)), ..Player::new(1) }), "not before his seat has placed him");
+    fn whoever_is_drawn_in_a_seat_is_hit_there() {
+        let at = Mat4::from_translation(Vec3::new(300.0, 80.0, -40.0));
+        for seat in [Seat::Driver, Seat::Pilot, Seat::Front, Seat::BackLeft, Seat::Chair(1)] {
+            let him = Player { seated: Some(Seated { root: Some(at), ..sat(seat, 0.0) }), ..Player::new(1) };
+            assert!(shown(&him) && root(&him) == Some(at) && super::super::damage::model_root(&him) == at, "{seat:?}");
+            let boarding = Player { seated: Some(sat(seat, 0.0)), ..Player::new(1) };
+            assert!(!shown(&boarding) && root(&boarding).is_none(), "{seat:?}: not before his seat has placed him");
+        }
+    }
+
+    /// What killed him in his seat is asked of his ragdoll on the same side of his body where he is set down: here at a door, 2.5 m out and on lower ground.
+    #[test]
+    fn a_shove_goes_with_who_was_killed_in_his_seat() {
+        let sat = Vec3::new(10.0, 2.0, -5.0);
+        let mut him = Player { dead: true, position: Vec3::new(12.5, 1.0, -5.0), ..Player::new(1) };
+        ragdoll::death_shoves(&mut him, ragdoll::Target::Root, sat + Vec3::new(0.2, 0.3, 0.0), Vec3::NEG_X, 40.0, 1, 2.0);
+        let hit = |p: &Player| p.shoves[0].point;
+        let before = (hit(&him), him.shoves[0].dir);
+        shoves_along(&mut him, sat);
+        assert!((hit(&him) - him.position).distance(before.0 - sat) < 1e-5, "{:.3} by {:.3}", hit(&him), him.position);
+        assert_eq!(him.shoves[0].dir, before.1, "the way it came from is the world's");
     }
 
     /// The product owner's list rides hidden by its motion sets' names: the hunter lord, the hounds and the Shadoon (the names' hashes are

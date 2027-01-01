@@ -106,7 +106,8 @@ fn self_damage(kit: &super::grenade::GrenadeKit, d: f32) -> f32 {
 /// `self_damage`), with the red tint for the player if it hurt them by TINT_MIN or more. A body
 /// that has left the radius by then is missed. Nobody is knocked down by it: the recording's Tex
 /// took 28 HP at ~2 m and an enemy ~1 m away lurched back, and both stayed up (no blast moves a
-/// living body, #471).
+/// living body, #471). Whoever is at the controls of a hummer or a chopper is in his seat for it
+/// (play_vehicles.rs `met`).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn ring(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<GameData>, kits: Option<Res<GrenadeKits>>,
                    mut requests: ResMut<RingRequests>, mut hits: ResMut<RingHits>, mut tint: ResMut<super::grenade::ScreenTint>,
@@ -121,7 +122,7 @@ pub(super) fn ring(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMu
     for (kind, at, thrower) in requests.0.drain(..) {
         let Some(kit) = kits.0.get(kind) else { continue };
         for u in std::iter::once(&*player).chain(squad.0.iter()).filter(|u| !u.dead) {
-            let d = u.position.distance(at);
+            let d = super::vehicles::met(u).at.distance(at);
             if d >= kit.blast.blast_radius {
                 continue;
             }
@@ -141,7 +142,7 @@ pub(super) fn ring(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMu
         }
         let Some(kit) = kits.0.get(hit.kind) else { return false };
         if let Some((u, controlled)) = unit_mut(p, &mut squad, hit.target) {
-            let own = self_damage(kit, u.position.distance(hit.at));
+            let own = self_damage(kit, super::vehicles::met(u).at.distance(hit.at));
             // (the test map's instant kill: anyone but the player)
             let kill = instant && !controlled;
             let hurt = super::grenade::hurt_by_blast(u, &game.0, kit, hit.at, own, hit.thrower, kill, &difficulty, now);

@@ -323,7 +323,7 @@ change, the post and the contact forgotten (play/turrets.md "Turrets 8": its hoo
 **The driver of the player's hummer** (#558; `play_vehicle_ai.rs`, [play/vehicles.md](../play/vehicles.md#vehicles-6-the-ai-and-a-driven-hummer-558)
 "Vehicles 6" has the rest). The game has no drivable hummer and no contact kind for a vehicle, so this is **the demo's own**, made of
 the game's rules for a character: the driver stays a kind-1 contact, keyed by his `Who`, and only where he is seen changes. While a ride
-runs, the body parked in it (hidden beside the hummer, and no target where it stands) is seen at an invented seat inside the hull, on
+runs, the body parked in it (beside the hummer, where nobody sees it) is seen at an invented seat inside the hull, on
 the driver's side at the doors, its hips 1.15 m and its head 1.8 m over the model's origin (`seat_of`, `sight_list`), and is a target
 there; the attack goals' list of characters has his head and hips there too (play_follow.rs `Lead::of`: the cover's flank test and
 ATTACK_VARY's line). The scan, the identification, the sight ray, the muzzle corridor, the attack check, the target pick, the broadcast
@@ -337,10 +337,10 @@ past the hips) leaves out the hummer and its cargo (`line_of_sight` and `corrido
 seen through it. Any other ray meets the hummer as before, though its end be inside the hull's box: the corridor from a muzzle over
 the bonnet or against a door to an enemy across the hummer is blocked by it (#558's review: the first build took any end inside the
 box, and 0.05 m round it, for the driver's, which would have let such a ray through). **The demo's part**: the seat, and that the
-shots, aimed at the seat's hips, meet the hull (the hit is the hummer's, by its factors, and the driver takes nothing, #649), while no
-shot, bolt or missile meets the parked body. When he gets out the seat is
-cleared that frame and the same contact goes on with the body where it stands. Squad riders (#561) would be seats of their own, seen the
-same way. The turrets' AI leaves the parked body alone (#554): a turret takes no driver.
+shots, aimed at the seat's hips, pass the hummer as the rays do and hit him there ([since 2027-01-01](../play/vehicles.md#vehicles-whoever-is-at-the-controls-can-be-hurt); they met the
+hull until then, and the driver took nothing, #649), while nothing meets the parked body. When he gets out the seat is
+cleared that frame and the same contact goes on with the body where it stands. Squad riders (#561) are seats of their own, seen the
+same way. The turrets' AI finds a driver in his seat too since 2027-01-01, as it finds a rider; it left him alone until then (#554).
 
 The sensor is `play_brain.rs`'s `Sensor` (`Player::sensor`: its sight distance, field of view
 and contacts), and the squad's AI and the test map's NPCs, which have no brain, see by it too

@@ -386,7 +386,7 @@ fn suicide(keys: Res<ButtonInput<KeyCode>>, game: Res<GameData>, mut player: Res
         .is_some_and(|at| player.sim_time >= at && !*tested);
     if (keys.just_pressed(KeyCode::KeyX) || test) && !player.dead {
         *tested |= test;
-        let (at, back) = (player.position + Vec3::Y * 1.0, Quat::from_rotation_y(player.yaw) * Vec3::Z);
+        let (at, back) = (super::vehicles::met(&player).at + Vec3::Y * 1.0, Quat::from_rotation_y(player.yaw) * Vec3::Z);
         let all = super::enemies::lethal(&player);
         // (a deliberate kill: the editor's invincibility switch doesn't hold it, play_invincible.rs)
         super::invincible::deliberately(|| hurt(&mut player, &game.0, all, chatter::Cause::bare(0), back * 2.0 + Vec3::Y, at, -1));

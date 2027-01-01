@@ -26,7 +26,8 @@ hit through `hurt` and the rest straight off the hit points, the death thrown st
 differs is the volume: a plate's occupants are the bodies that touch its box (`touches`, a guess for the
 game's bone bodies); a sphere's are the proximity detector's (`inside`: the demo's body, an upright
 cylinder 0.4 m in radius and 1.9 m tall, counts when its axis, between 0.4 and 1.5 m above the feet, comes
-within the ball's radius + 0.4 of its middle). One change in `detector_update` keeps the two apart (the
+within the ball's radius + 0.4 of its middle). Who is at the controls of the player's hummer or chopper is in
+either where he sits ([the damage plate](the-damage-plate.md)). One change in `detector_update` keeps the two apart (the
 plate's test is for boxes alone); the hits' log line names the trigger's kind ("a damage sphere") and
 its rate.
 

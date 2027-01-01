@@ -643,8 +643,7 @@ fn missile_kit(game: &mut Game, assets: &mut ModelAssets, object: u32) -> Option
     Some(MissileKit { parts, trail, radius, splash_radius })
 }
 
-/// Where a character's feet are (the game's character position, char+0x458; the blast's body
-/// cylinder stands on them).
+/// Where a character's feet are (the game's character position, char+0x458).
 fn feet(u: &Player) -> Vec3 {
     u.position + Vec3::Y * (GROUND + u.height)
 }
@@ -659,7 +658,17 @@ fn feet(u: &Player) -> Vec3 {
 /// (model+0x40, not read: the demo's GROUND, 1.05). The crosshair's aim capsule hangs from it too
 /// (0x121d00, play_reticle.rs).
 pub(super) fn root_point(u: &Player) -> Vec3 {
-    let f = feet(u);
+    root_over(u, feet(u))
+}
+
+/// `root_point` where whatever is after `u` or hits him finds him (play_vehicles.rs `met`): in his seat, for who drives the player's hummer or flies
+/// his chopper, and not where he is parked. For anyone else the same point.
+pub(super) fn met_root(u: &Player) -> Vec3 {
+    root_over(u, super::vehicles::met(u).feet())
+}
+
+/// Where `u`'s root node is with its feet at `f` (`root_point`).
+fn root_over(u: &Player, f: Vec3) -> Vec3 {
     let Some(l) = u.loaded.as_ref() else { return f - Vec3::Y * GROUND };
     let height = u.layers.last().and_then(|x| l.model.anims.get(x.clip)).and_then(|a| a.root_height).unwrap_or(-GROUND);
     f + Vec3::Y * height
@@ -681,7 +690,7 @@ fn hostile(side: u8, team: u8) -> bool {
 }
 
 /// FUN_002237c0: up to `count` living characters hostile to `side` (see `hostile`) within
-/// `range` m of `at` and `cone` degrees of `fwd`, to their root (`root_point`), with nothing of
+/// `range` m of `at` and `cone` degrees of `fwd`, to their root (`met_root`), with nothing of
 /// the world in between, the most central first. The line of sight is a ray to the root that
 /// meets only the terrain (`Arena::ray_terrain`: the query's flags 0xfffffffa leave out the
 /// level's placed geometry, rocks and walls, FUN_000df0a0); at the hips, the ground they stand
@@ -689,7 +698,7 @@ fn hostile(side: u8, team: u8) -> bool {
 fn search(units: &[&Player], at: Vec3, fwd: Vec3, range: f32, cone: f32, count: usize, side: u8) -> Vec<Who> {
     let cos = cone.to_radians().cos();
     let mut found: Vec<(f32, Who)> = units.iter().filter(|u| !u.dead && hostile(side, u.team)).filter_map(|u| {
-        let to = root_point(u) - at;
+        let to = met_root(u) - at;
         let d = to.length();
         if d > range || d < 1e-3 {
             return None;
@@ -710,10 +719,10 @@ fn search(units: &[&Player], at: Vec3, fwd: Vec3, range: f32, cone: f32, count: 
     found.into_iter().take(count).map(|f| f.1).collect()
 }
 
-/// Where a missile aims on the character `who`: their root (`root_point`; None if they're
+/// Where a missile aims on the character `who`: their root (`met_root`; None if they're
 /// gone).
 fn origin_of(units: &[&Player], who: Who) -> Option<Vec3> {
-    units.iter().find(|u| u.who() == who).map(|u| root_point(u))
+    units.iter().find(|u| u.who() == who).map(|u| met_root(u))
 }
 
 /// What a tick of a missile came to.
@@ -819,7 +828,7 @@ fn tick(m: &mut Missile, b: &MeshBullet, range: f32, radius: f32, units: &[&Play
         return Tick::Split;
     }
     // the proximity fuse, after the give-up and the timers: every FUSE_EVERY s, a body (its
-    // target, if it has one, else any hostile) within reach of its root (`root_point`), that it
+    // target, if it has one, else any hostile) within reach of its root (`met_root`), that it
     // has passed (on it, or behind its velocity).
     // Only for a player's missile (FUN_00112800), and one with a target or a side other than
     // NEUTRAL (0x22731c-0x22732d): a child without the split's target has none
@@ -832,7 +841,7 @@ fn tick(m: &mut Missile, b: &MeshBullet, range: f32, radius: f32, units: &[&Play
             let reach = radius * FUSE_REACH;
             fused = units.iter().filter(|u| !u.dead && match m.target { Some(t) => u.who() == t, None => hostile(m.side, u.team) })
                 .find(|u| {
-                    let off = root_point(u) - m.pos;
+                    let off = met_root(u) - m.pos;
                     let d2 = off.length_squared();
                     d2 <= reach * reach && (d2 <= 0.0 || (m.vel.length_squared() > 1.2e-7 && off.dot(m.vel) <= 0.0))
                 }).map(|u| name(u));
@@ -1011,9 +1020,7 @@ fn launch_missiles(mut commands: Commands, mut player: ResMut<Player>, mut squad
     if out.is_empty() {
         return;
     }
-    // (the body parked in the player's hummer is on no line and is no one's target: it is in the hummer, whose hull a missile
-    // meets, #558, play_vehicle_ai.rs)
-    let units: Vec<&Player> = std::iter::once(&*player).chain(squad.0.iter()).filter(|u| !super::vehicles::passed_over(u)).collect();
+    let units: Vec<&Player> = std::iter::once(&*player).chain(squad.0.iter()).collect();
     for (l, owner, team) in out {
         let Some(def) = game.0.weapons.get(&l.weapon) else { continue };
         let Some(b) = &def.mesh_bullet else { continue };
@@ -1067,8 +1074,7 @@ fn fly_missiles(mut commands: Commands, time: Res<Time>, mut player: ResMut<Play
     let mut splashes = vec![];
     let arena = world::arena();
     {
-        // (not the body parked in the player's hummer, as at the launch: #558)
-        let units: Vec<&Player> = std::iter::once(&*player).chain(squad.0.iter()).filter(|u| !super::vehicles::passed_over(u)).collect();
+        let units: Vec<&Player> = std::iter::once(&*player).chain(squad.0.iter()).collect();
         for (e, mut m, mut tr) in &mut missiles {
             let Some(def) = game.0.weapons.get(&m.weapon) else { continue };
             let Some(b) = def.mesh_bullet.clone() else { continue };
@@ -1408,7 +1414,7 @@ fn deal_blasts(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Sq
                 // when the blast sees one of its hit parts, as it must the living's
                 // (FUN_00224a90, play_ragdoll.rs `blast_corpse`, #259, #307)
                 let eye = b.eye;
-                let share = blast_share(def, &b, radius, u.body_at.unwrap_or(u.position));
+                let share = blast_share(def, &b, radius, u.body_at.unwrap_or(super::vehicles::met(u).at));
                 let mut hit = damage::Hit::new(share, "the share", def.damage_type);
                 if let Some(o) = b.owner {
                     hit = hit.by(o, b.team, u);
@@ -1424,8 +1430,8 @@ fn deal_blasts(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Sq
             // bodies overlapping the ball): its hit parts' surfaces as drawn
             // (`damage::part_distances`), each within the radius and BLAST_PART_REACH more; a body without them (no model or
             // hit-part list) by its standing cylinder, BLAST_BODY_REACH round and BODY_HEIGHT tall
-            // from the feet
-            let f = feet(u);
+            // from the feet, in his seat for one at the controls of a hummer or a chopper (play_vehicles.rs `met`)
+            let f = super::vehicles::met(u).feet();
             let middle = f + Vec3::Y * BODY_MIDDLE;
             let parts = damage::part_distances(u, &game.0, b.at);
             let reach: Vec<(f32, Vec3)> = if parts.is_empty() {
@@ -1458,7 +1464,7 @@ fn deal_blasts(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Sq
                 }
                 continue;
             }
-            let share = blast_share(def, &b, radius, root_point(u));
+            let share = blast_share(def, &b, radius, met_root(u));
             let kind = if def.blast_core { "the core rule's share" } else { "half the roll" };
             // (the blast's records carry its slot, a kill by it the player's when the missile was, #214)
             let mut hit = damage::Hit::new(share, kind, def.damage_type).from_slot(b.slot);
@@ -1475,7 +1481,7 @@ fn deal_blasts(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Sq
             // place as the point, the way from the blast's centre to it, and a push of 2 when its
             // weapon's is 0, FUN_0022c4d0)
             if u.dead && before > 0.0 {
-                let root = root_point(u);
+                let root = met_root(u);
                 ragdoll::death_shoves(u, ragdoll::Target::Root, root, (root - b.eye).normalize_or(Vec3::Y), amount, def.damage_type,
                                       if def.push > 0.0 { def.push } else { 2.0 });
             }

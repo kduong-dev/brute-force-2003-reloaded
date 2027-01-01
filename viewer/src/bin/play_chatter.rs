@@ -1946,7 +1946,7 @@ fn test_hurt(mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<Gam
                     println!("t={t:6.2} chatter: BF_TEST_HURT hits {} for {amount}{}{}", unit_name(u), if cause.landing { " (a fall's)" } else { "" },
                              cause.by.map_or(String::new(), |b| format!(" by {b:?}")));
                 }
-                let at = u.position + Vec3::Y * (GROUND + BODY_HEIGHT * 0.5);
+                let at = super::vehicles::met(u).at + Vec3::Y * (GROUND + BODY_HEIGHT * 0.5);
                 hurt(u, &game.0, amount, cause, Vec3::ZERO, at, -1);
             }
         }

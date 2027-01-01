@@ -130,8 +130,9 @@ fn poison(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Squad>,
         if inside > 0.0 {
             let leader = std::iter::once((&mut *player, false));
             for (u, kill) in leader.chain(squad.0.iter_mut().map(|u| (u, instant))) {
-                // (the driver parked in a hummer is safe from it, #649: vehicles::safe_inside)
-                if u.dead || super::vehicles::safe_inside(u) || u.position.distance(c.at) >= radius {
+                // (whoever is at the controls of a hummer or a chopper breathes it in his seat, as those who ride with him)
+                let place = super::vehicles::met(u).at;
+                if u.dead || place.distance(c.at) >= radius {
                     continue;
                 }
                 // the rate was measured on the campaign's Tex: it holds STANDARD's step for the
@@ -146,7 +147,7 @@ fn poison(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Squad>,
                 let amount = if kill && u.who() != Who::Squad(c.thrower) { enemies::lethal(u) } else { poisoned };
                 if amount >= u.health {
                     // its last breath: dies as from any hurt
-                    hurt(u, &game.0, amount, chatter::Cause::hit(&hit), Vec3::Y, u.position, -1);
+                    hurt(u, &game.0, amount, chatter::Cause::hit(&hit), Vec3::Y, place, -1);
                     // (without the hurt's blood: the recording's gassed Tex falls without any)
                     u.blood.pop();
                     // (and with no death shoves, #366: the lethal tick's record has the shove gate

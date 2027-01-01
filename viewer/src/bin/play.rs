@@ -4097,8 +4097,8 @@ struct Shot {
     /// fired from the holder's scoped eye (`origin` the eye: the weapon's +0x225 bit 1), where an
     /// instant ray's beam starts off to the side (`beam_line`, FUN_002312e0)
     scoped: bool,
-    /// an AI's shot aimed at a rider in the player's hummer (#561, play_vehicle_ai.rs `shot_passes`),
-    /// so it meets the rider in its seat, or a rider's own shot from its seat (#679,
+    /// an AI's shot aimed at someone in the player's hummer (#561, play_vehicle_ai.rs `shot_passes`),
+    /// so it meets them in their seat, or a rider's own shot from its seat (#679,
     /// play_vehicle_gunners.rs `past`), so a graze off the hull's edge goes on: it passes that hummer
     /// and its cargo, an instant ray at the shot (`step_player`) and a bolt on each of its sweeps
     /// (play_bolts.rs `fly_bolts`). The demo's own: the game has no riders
@@ -4880,12 +4880,11 @@ impl Player {
     }
 
     /// Takes `amount` off the hit points, to 0 at the lowest, unless the map editor's invincibility
-    /// switch holds them (play_invincible.rs, #618: the demo's own; a squad member only) or they are
-    /// the driver parked in a hummer (`vehicles::safe_inside`, #649, the demo's own). The one
+    /// switch holds them (play_invincible.rs, #618: the demo's own; a squad member only). The one
     /// place a hit point is lost: `take_hit` and the three partial ticks (a damage plate's, an
     /// area's, a gas cloud's) call it.
     fn lose_health(&mut self, amount: f32) {
-        if !invincible::protects(self) && !vehicles::safe_inside(self) {
+        if !invincible::protects(self) {
             self.health = (self.health - amount).max(0.0);
         }
     }
@@ -5399,7 +5398,7 @@ fn squad_control(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     let die_at = std::env::var("BF_TEST_DIE").ok().map(|v| v.parse::<f32>().unwrap_or(1.0));
     if die_at.is_some_and(|at| player.sim_time > at) && !player.dead && !test_died.0 {
         test_died.0 = true;
-        let (at, side) = (player.position + Vec3::Y, Vec3::new(player.yaw.cos(), 0.0, -player.yaw.sin()));
+        let (at, side) = (vehicles::met(&player).at + Vec3::Y, Vec3::new(player.yaw.cos(), 0.0, -player.yaw.sin()));
         let all = enemies::lethal(&player);
         // (a deliberate kill: the editor's invincibility switch doesn't hold it, play_invincible.rs)
         invincible::deliberately(|| hurt(&mut player, &game.0, all, chatter::Cause::bare(0), side * 5.0 + Vec3::Y * 2.0, at, -1));
@@ -7366,11 +7365,11 @@ struct AiHits(Vec<PendingHit>);
 
 /// A shot of an AI character's landing on `u` (`AiHits`, and a bolt's hit, play_bolts.rs): the
 /// victim's step and damage-type factor taken as it lands (play_damage.rs), the hurt and its blood
-/// where the shot meets them (`h.local` from their feet), the record's damage for the struck
+/// where the shot meets them (`h.local` from their place, `vehicles::met`), the record's damage for the struck
 /// material's hit effect (play_fx.rs `flesh_sp`), and a level character hit by another side knows
 /// its shooter (play_brain.rs; a friend's hit posts no EVT_DAMAGED_NO_ENEMIES, 0x3e8fc).
 fn land_ai_shot(u: &mut Player, h: &PendingHit, game: &Game, difficulty: &damage::Difficulty, now: f32) {
-    let at = u.position + h.local;
+    let at = vehicles::met(u).at + h.local;
     let mut hit = h.hit;
     let amount = hit.land(u, game, difficulty, now);
     let bled = u.blood.len();
@@ -7383,7 +7382,7 @@ fn land_ai_shot(u: &mut Player, h: &PendingHit, game: &Game, difficulty: &damage
     if let Some(b) = u.blood.get_mut(bled) {
         b.record = Some(hit.record());
     }
-    if let Some(by) = h.hit.by.filter(|_| h.hit.friendly >= 1.0 && !vehicles::safe_inside(u)) {
+    if let Some(by) = h.hit.by.filter(|_| h.hit.friendly >= 1.0) {
         brain::attacked(u, by, true);
     }
 }
@@ -7395,7 +7394,7 @@ fn land_ai_shot(u: &mut Player, h: &PendingHit, game: &Game, difficulty: &damage
 /// it sidesteps by its command mode's personality (EVT_DAMAGED_BY_PC -> GOAL_DODGE: `hurt`'s
 /// play_squad_hit.rs).
 fn land_player_shot(m: &mut Player, h: &PendingHit, game: &Game, difficulty: &damage::Difficulty, now: f32, instant_kill: bool) {
-    let at = m.position + h.local;
+    let at = vehicles::met(m).at + h.local;
     let mut hit = h.hit;
     let amount = hit.land(m, game, difficulty, now);
     let amount = if instant_kill { enemies::lethal(m).max(amount) } else { amount };
@@ -7883,7 +7882,7 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             let bone = damage::struck_bone(m, &game.0, shot.origin, shot.dir, t);
             let hit = damage::Hit::new(roll, "roll", shot.damage_type).skill(factor).power(power).by(shooter, team, m).falloff(shot.falloff_at(t))
                 .struck(m, &game.0, bone).push(game.0.weapons.get(&shot.weapon).map_or(0.0, |w| w.push)).from_slot(by_slot);
-            let local = shot.origin + shot.dir * t - m.position;
+            let local = shot.origin + shot.dir * t - vehicles::met(m).at;
             player.pending_hits.push(PendingHit { delay: shot.delay(t), member: i, hit, dir: shot.dir, local, ammo: shot.ammo });
         } else if let Some((e, t)) = mine {
             mines.strike(e, shot.delay(t), 1.0, now);
@@ -7893,7 +7892,8 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             if m.dead || hit.is_some_and(|(i, _)| i == j) {
                 continue;
             }
-            let chest = m.position + Vec3::Y * (GROUND + m.height + 1.0);
+            let met = vehicles::met(m);
+            let chest = met.at + Vec3::Y * (GROUND + met.height + 1.0);
             let t = (chest - shot.origin).dot(shot.dir).clamp(0.0, shot.dist);
             if (shot.origin + shot.dir * t).distance(chest) >= SHOT_AT_RADIUS {
                 continue;
@@ -7915,9 +7915,9 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     player.shots = shots;
     // the AI's shots (the squad's and the test map's NPCs', only ever fired at a hostile in
     // sight: none in the main game) stop at the first body on their line but the shooter's own,
-    // anyone's - a teammate in the way takes it - and land when the shot gets there. The body
-    // parked in the player's hummer isn't on any line: it is in the hummer, whose hull the shot
-    // meets (#558, play_vehicle_ai.rs)
+    // anyone's - a teammate in the way takes it - and land when the shot gets there. Whoever drives
+    // the player's hummer or flies his chopper is met in his seat (`ray_body`), past the hummer's
+    // hull for a shot aimed at him (`Shot::past_ride`)
     for k in 0..squad.0.len() {
         if squad.0[k].shots.is_empty() {
             continue;
@@ -7929,8 +7929,8 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             let ((lo, hi), ammo, damage_type) = (shot_rolls(shot), shot.ammo, shot.damage_type);
             let hit = if shot.swept() { None } else {
                 std::iter::once(&*player).chain(squad.0.iter()).enumerate()
-                    .filter(|&(i, u)| i != k + 1 && !u.dead && !u.absent && !vehicles::passed_over(u) && !spared(u))
-                    .filter_map(|(i, u)| ray_body(shot.origin, shot.dir, u, shot.dist).map(|t| (i, t, u.character, u.position)))
+                    .filter(|&(i, u)| i != k + 1 && !u.dead && !u.absent && !spared(u))
+                    .filter_map(|(i, u)| ray_body(shot.origin, shot.dir, u, shot.dist).map(|t| (i, t, u.character, vehicles::met(u).at)))
                     .min_by(|a, b| a.1.total_cmp(&b.1))
             };
             if let Some((i, t, _, at)) = hit {
@@ -7964,7 +7964,8 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
                 if j == k || struck == Some(j + 1) || m.dead || (m.brain.is_none() && !m.in_squad()) || damage::same_side(m.team, by_team) {
                     continue;
                 }
-                let chest = m.position + Vec3::Y * (GROUND + m.height + 1.0);
+                let met = vehicles::met(m);
+                let chest = met.at + Vec3::Y * (GROUND + met.height + 1.0);
                 let t = (chest - shot.origin).dot(shot.dir).clamp(0.0, shot.dist);
                 if (shot.origin + shot.dir * t).distance(chest) < SHOT_AT_RADIUS {
                     brain::attacked(m, by, false);
@@ -8310,8 +8311,10 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
                     }
                     let (lo, hi, most) = FALL_HURT;
                     // (into a liquid too: the drop to its bed, FUN_0012b740 has no liquid check;
-                    // #152)
-                    if drop > lo {
+                    // #152. Not whoever has the controls of a vehicle: the body parked by his hummer or his
+                    // chopper has dropped and not he, who can be hurt in there since 2027-01-01 but not by what
+                    // the vehicle itself does, `vehicles::met`)
+                    if drop > lo && !vehicles::parks(u) {
                         // (no clamp: FUN_0012b740)
                         let k = (drop - lo) / (hi - lo);
                         let at = u.position + Vec3::Y * 0.2;
@@ -9138,8 +9141,7 @@ fn burn(u: &mut Player, game: &Game, amount: f32, at: Vec3) {
 fn take_hit(u: &mut Player, game: &Game, amount: f32, cause: chatter::Cause, push: Vec3, at: Vec3, ammo: i64, liquid: bool) {
     // (nor while a cutscene has the world: the damage handler 0x125600 leaves at once while the
     // world's +0xc50 bit 4 is set, play_script.rs; nor one not in the world yet)
-    // (nor the driver parked in a hummer, whatever it is: #649, vehicles::safe_inside)
-    if u.dead || amount <= 0.0 || script::in_cutscene() || u.absent || vehicles::safe_inside(u) {
+    if u.dead || amount <= 0.0 || script::in_cutscene() || u.absent {
         return;
     }
     // (#951: a deathmatch bot knows whoever hurts it, one its shield keeps it from too: play_brain.rs `hit_by`)
@@ -9192,7 +9194,7 @@ fn take_hit(u: &mut Player, game: &Game, amount: f32, cause: chatter::Cause, pus
         // byte around the record, 0x1257a7, and FUN_001252b0 takes the body out; #366's take02)
         u.vaporised = vaporising;
         if u.vaporised {
-            u.vaporise = Some((u.position, cause.by, u.max_health, cause.slot));
+            u.vaporise = Some((vehicles::met(u).at, cause.by, u.max_health, cause.slot));
         }
         // the stats' kill, score and death (FUN_00125f40, from the CBT_DEAD handler FUN_00115f90 at
         // 0x116028: a vaporise's too, #214, play_stats.rs), and a deathmatch's slots' (#853,
@@ -9234,14 +9236,17 @@ fn take_hit(u: &mut Player, game: &Game, amount: f32, cause: chatter::Cause, pus
 }
 
 /// Distance along a ray to a standing character (an upright cylinder of BODY_RADIUS from the
-/// ground to BODY_HEIGHT), if hit within `max`. None for one lying limp, thrown out of a hummer
+/// ground to BODY_HEIGHT), if hit within `max`; to one in a vehicle the same about its hips in its
+/// seat, where it is (play_vehicle_riders.rs `body_feet`), or for who drives the player's hummer or
+/// flies his chopper, whose body is parked, where he is met (play_vehicles.rs `met`). None for one
+/// lying limp, thrown out of a hummer
 /// that rolled over (#668, play_vehicle_seated.rs `lying`): it isn't standing there, and the
 /// demo's own rule, a moment before it gets up, is that a shot passes it.
 fn ray_body(origin: Vec3, dir: Vec3, u: &Player, max: f32) -> Option<f32> {
     if vehicle_seated::lying(u) {
         return None;
     }
-    ray_cylinder(origin, dir, u.position + Vec3::Y * (GROUND + u.height), max)
+    ray_cylinder(origin, dir, vehicles::met(u).feet(), max)
 }
 
 /// `ray_body` for the body standing with its feet at `feet` (a character's, or `Seen::feet`): the
@@ -10861,8 +10866,8 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
                     }
                     continue;
                 }
-                // (an AI's shot aimed at a rider in the player's hummer passes the hummer and its cargo, #561: the
-                // riders are not safe from fire, only the driver is; `ai_hips` is the seat's hips the AI aimed at)
+                // (an AI's shot aimed at someone in the player's hummer passes the hummer and its cargo, #561: nobody
+                // in it is safe from fire; `ai_hips` is their hips in the seat, which the AI aimed at)
                 // (and a rider's own shot passes the hummer it rides, a graze off its hull's edge from a line `holds_shot` let go,
                 // #679: play_vehicle_gunners.rs `past`)
                 let past = p.ai_target.and(p.ai_hips).and_then(vehicle_ai::shot_passes).or_else(|| vehicle_gunners::past(p));

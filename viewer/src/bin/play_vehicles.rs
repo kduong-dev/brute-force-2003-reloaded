@@ -35,17 +35,21 @@
 //!    `seat`, play_vehicle_seated.rs), his place stays the parked one, so all that follows of it holds. So since #985 with a chopper's pilot
 //!    in its cockpit (`flies`, play_cockpit.rs `seat_pilot`).
 //!    It is the parked body by who it is (`parks`), not by being the controlled one: a hand-over's new
-//!    character is not it. It is no target for anyone's sight (play.rs `sight_list`) and no pick for a
-//!    hostile turret's AI (play_turret_ai.rs `drive`, `aim_fire`), the ticket's choice: nothing of it is
-//!    seen while it is hidden. That doesn't wipe what an enemy already knew: it keeps the body as a contact
+//!    character is not it. Nobody sees it where it is parked (play.rs `sight_list`; the AI sees a hummer's
+//!    driver in his seat since #558, play_vehicle_ai.rs). That doesn't wipe what an enemy already knew: it keeps the body as a contact
 //!    until its forget time (`brain::FORGET`, 15 s) runs out, so for that long it may still have it as its
 //!    target, unseen. The squad's leader stays the player: the squad follows the body where it is, and the
 //!    Squad Command menu still takes orders (`script::blocks_orders`: the d-pad's keys 1-4 give the
 //!    menu or, on a tap, a hand-over); a hand-over to a squad member on foot ends the ride (`End::Body`), the
 //!    character left behind drawn again (play.rs `squad_control`). **Riders** (#561, play_vehicle_riders.rs): the mates near
 //!    the hummer get in with the player and ride in its other three seats; a hand-over to one of them keeps the ride going
-//!    with the player in that seat and the driver at the wheel (parked and safe still, the hummer held stopped: #665's hook),
+//!    with the player in that seat and the driver at the wheel (parked still, the hummer held stopped: #665's hook),
 //!    and every end of the ride gets them out with the player (`vehicle_riders::all_out`).
+//!  - **He can be hurt in there** (`met`): a shot, a blast, a blade, a cloud, a liquid or a turret finds the hummer's driver and a chopper's
+//!    pilot in their seats, as it finds their passengers in theirs, and takes as much off them. **The product owner's decision** of
+//!    2027-01-01; before that nothing did (his of 2026-12-10, #649). What the vehicle itself does still spares them, as driving into a wall or
+//!    landing hard was never to kill: its wreck's blast (play_vehicle_wreck.rs), a chopper's break (play_chopper.rs `PILOTS`), and a fall of
+//!    the parked body, which is beside the hummer and not in it (play.rs `update_player`).
 //!  - **The view** (play_vehicle_camera.rs, Vehicles 4, #556): a chase camera behind and over the hummer, its
 //!    heading lagging the hummer's, swung by the right stick and the mouse and springing back, kept out of
 //!    walls and out of the hull, blended in from the body's view at the start and back to the body's
@@ -57,7 +61,7 @@
 //!    ride's: the reticle's centre ray and the Squad Command menu's Move To cursor (play_squad_menu.rs
 //!    `find_point`).
 //!  - **The HUD** (play_vehicle_hud.rs, #556): the body's stays (the demo's choice: the turret's goes with its
-//!    footage, and a hummer has none; the body takes no damage aboard, #649, and the squad menu is how orders are given):
+//!    footage, and a hummer has none; its hit points go down in the seat as they do on foot, and the squad menu is how orders are given):
 //!    the bars, the radar, the squad's portraits, the weapon panel, whatever they read of the body (the radar
 //!    turns with the body's own view, not this one), but not the crosshair (the body's gun is off while it is
 //!    parked: play_hud.rs) nor the item box (play_itembox.rs), with the hummer's health bar and the "[X] to get
@@ -99,9 +103,13 @@
 //!    an overturned hummer back onto its wheels, the product owner's decision).
 //!  - **The ends** (`decide`, in the order of the controller's checks as the turret's are): the
 //!    controlled character isn't the body any more; the hummer has left the world; a turret was taken
-//!    over meanwhile (one session at a time, a guard); the body died; the hummer was destroyed (the
+//!    over meanwhile (one session at a time, a guard); a death (`died`); the hummer was destroyed (the
 //!    body is set down as for the get-out, or stays parked where no door has ground); the get-out. Leaving the map ends
 //!    the ride with it (`leave_map`).
+//!  - **A death at the controls**, the player's or the AI's he handed over from, ends the ride for everyone: the hummer rolls out as any hummer left does,
+//!    the dead one is set down at a door as a dead rider is, and the rest get out with him. In a chopper in the air nobody gets out yet: it has nobody
+//!    at its controls and falls (play_chopper.rs `fly`), and the ride is over once it is down. After that it is as with any death: the
+//!    player has the next of his squad 4 s later (play_deathcam.rs), in a chair of the transport too while that still falls.
 //!
 //! Test hooks: BF_TEST_VEHICLE_ENTER=<s>[,<placement>][;<s>[,<placement>]...] has the player get
 //! into the hummer of that placement name (`fv_hummer_0`, hashed, or `h_` and eight hex digits; the
@@ -225,54 +233,79 @@ const MESSAGE_FADE: f32 = 0.5;
 /// pad for that frame. Read where the body's controls are cut (play_script.rs `blocks_input`, as for a turret), by the camera
 /// (play.rs `follow_camera`), the sight list (play.rs `sight_list`: since #558 the AI sees the parked body at the driver's seat,
 /// play_vehicle_ai.rs `seat_of`, and takes it for a target there; the attack goals' list of characters has its head and hips there,
-/// play_follow.rs `Lead::of`), the shots', bolts' and missiles' body tests, which pass it
-/// (`passed_over`, #558: play.rs's AI shots, play_bolts.rs `units_met`, play_missile.rs), the way out of a hummer's path (play_vehicle_ai.rs
-/// `reacts`), the turrets' AI pick (play_turret_ai.rs), the crosshair (play_hud.rs), the item box (play_itembox.rs, #556), the
-/// depth of field (play_dof.rs) and the damage path (`safe_inside`, #649: play.rs `take_hit` and `Player::lose_health`,
-/// play_damage.rs `Hit::on`, play_gas.rs). With the craft it is parked in, whose controls it is drawn at: a hummer's driver's (`drives`,
-/// #984) or a chopper's pilot's (`flies`, #985). Set by `enter`, cleared by `leave` and by `leave_map`.
-static PARKED: Mutex<Option<(Who, Craft)>> = Mutex::new(None);
+/// play_follow.rs `Lead::of`), the way out of a hummer's path (play_vehicle_ai.rs `reacts`), the crosshair (play_hud.rs), the item box
+/// (play_itembox.rs, #556), the depth of field (play_dof.rs), the falls, of which it takes no harm (play.rs `update_player`), and by all that
+/// is after him or hits him, which finds him in his seat (`met`). Set by `enter`, his seat kept by `sat`, cleared by `leave` and by `leave_map`.
+static PARKED: Mutex<Option<Parked>> = Mutex::new(None);
+
+/// The body parked in the player's hummer or chopper (PARKED).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Parked {
+    /// who it is (`Player::who`)
+    who: Who,
+    /// the craft it is parked in, whose controls it is drawn at: a hummer's driver's (`drives`, #984) or a chopper's pilot's (`flies`, #985)
+    craft: Craft,
+    /// where his hips are in his seat there (the world's) and the way he faces (radians, as `Player::yaw`): where the craft stood as he got in, then where
+    /// each frame's drive or flight has taken him (`sat`)
+    seat: (Vec3, f32),
+}
 
 /// Whether `p` is the body parked in a vehicle (see PARKED), or the pilot of a large ship (play_ship_flight.rs `piloting`): the one who has the controls.
 pub fn parks(p: &Player) -> bool {
-    super::ship_flight::piloting(p) || PARKED.lock().is_ok_and(|w| w.is_some_and(|(who, _)| who == p.who()))
+    super::ship_flight::piloting(p) || PARKED.lock().is_ok_and(|w| w.is_some_and(|w| w.who == p.who()))
 }
 
 /// Whether `p` is the driver of the player's hummer (PARKED), who is drawn sitting at its wheel (#984: play_vehicle_seated.rs).
 pub(super) fn drives(p: &Player) -> bool {
-    PARKED.lock().is_ok_and(|w| *w == Some((p.who(), Craft::Hummer)))
+    PARKED.lock().is_ok_and(|w| w.is_some_and(|w| w.who == p.who() && w.craft == Craft::Hummer))
 }
 
 /// Whether `p` is the pilot of the player's chopper (PARKED), who is drawn sitting at its sticks (#985: play_cockpit.rs `seat_pilot`). His
 /// place stays where he got in (#562).
 pub(super) fn flies(p: &Player) -> bool {
-    PARKED.lock().is_ok_and(|w| *w == Some((p.who(), Craft::Chopper)))
+    PARKED.lock().is_ok_and(|w| w.is_some_and(|w| w.who == p.who() && w.craft == Craft::Chopper))
 }
 
 /// Who the parked body is (PARKED): the driver of the player's hummer, whoever the player controls now (#561: a hand-over to a rider
 /// leaves him at the wheel, play_vehicle_riders.rs). None while no ride runs. What the AI sees in the driver's seat (play_vehicle_ai.rs
 /// `watch`) and whom a run-over is put down to (play_vehicle_impacts.rs).
 pub fn driver() -> Option<Who> {
-    PARKED.lock().ok().and_then(|w| w.map(|(who, _)| who))
+    PARKED.lock().ok().and_then(|w| w.map(|w| w.who))
 }
 
-/// Whether whatever flies or spreads passes over `p`, as he has the controls of a vehicle and is safe there: a hummer's driver and a chopper's pilot, whose
-/// bodies are parked where nobody sits, and whoever is at a Shrike's console. Not the pilot of a ship with seats, the Atlas or the Phoenix, who is in his as
-/// her passengers are in theirs and can be hit there as they can: **the product owner's decision** of 2027-01-01 (play_ship_seats.rs).
-pub(super) fn passed_over(p: &Player) -> bool {
-    parks(p) && super::ship_seats::flies(p).is_none()
+/// Where whatever is after a character or hits him finds his body (`met`), as `Player::position`, `Player::yaw` and `Player::height` have it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Met {
+    pub at: Vec3,
+    pub yaw: f32,
+    pub height: f32,
 }
 
-/// Whether `p` takes no damage of any kind: it is the driver's parked body (`passed_over`), inside the hummer. **The product owner's
-/// decision (#649, 2026-12-10); the game has no drivable hummer**, so nothing here is from the game's data. Held where damage
-/// is taken, not at each source: `Hit::on` (every hit's amount is 0, so each source that skips a hit of nothing skips this one),
-/// `take_hit` (play.rs: the one handler every hit, blast, fall, liquid and trigger kill goes through) and `Player::lose_health`
-/// (the three places that take a part of a tick off), and the gas cloud's own victim test (play_gas.rs). The hummer takes its
-/// damage as before. The ride ends, the body is a normal one again and the next hit on it counts: a wrecked hummer's rider is put
-/// out by `exit_wrecked` and spared the wreck's own blast (`EffectSpawn::spares`, play_vehicle_wreck.rs). Not while a deliberate
-/// kill is dealt (the test hooks' BF_TEST_DIE and BF_TEST_SUICIDE, `invincible::killing`).
-pub fn safe_inside(p: &Player) -> bool {
-    passed_over(p) && !super::invincible::killing()
+impl Met {
+    /// Where his feet are then.
+    pub(super) fn feet(&self) -> Vec3 {
+        self.at + Vec3::Y * (GROUND + self.height)
+    }
+}
+
+/// Where whatever is after `p` or hits him finds his body: for whoever drives the player's hummer or flies his chopper it is his seat (`Parked::seat`), the
+/// pelvis at its hips as a rider's is at his (play_vehicle_riders.rs `body_feet`), and not where he is parked, which is where the squad follows him, the radar
+/// has him and the triggers and the floors find him. For anyone else it is where he is; a rider and whoever sits in a large ship, her pilot among them, are in their
+/// seats already. Asked by every source of a hit, and by what reaches for somebody to hit: **the product owner's decision** of 2027-01-01 that those at the
+/// controls can be hurt as their passengers can (the module notes).
+pub(super) fn met(p: &Player) -> Met {
+    let seat = PARKED.lock().ok().and_then(|w| w.filter(|w| w.who == p.who()).map(|w| w.seat));
+    seat.map_or(Met { at: p.position, yaw: p.yaw, height: p.height }, |(at, yaw)| Met { at, yaw, height: 0.0 })
+}
+
+/// The seat of whoever is at the controls is where the craft has taken it (`Parked::seat`): his hips at `at`, facing `yaw`. Told each frame after the drive or
+/// the flight, by play_vehicle_riders.rs `at_controls`.
+pub(super) fn sat(at: Vec3, yaw: f32) {
+    if let Ok(mut w) = PARKED.lock() {
+        if let Some(parked) = w.as_mut() {
+            parked.seat = (at, yaw);
+        }
+    }
 }
 
 /// Whether `p`, aboard, is kept out of the picture. Whoever sits in a hummer's seat, a rider (#561, play_vehicle_riders.rs `rides`) or
@@ -285,11 +318,22 @@ pub fn hidden(p: &Player, cutscene_camera: bool) -> bool {
     !super::vehicle_seated::shown(p) && ((parks(p) && !cutscene_camera) || super::vehicle_riders::rides(p))
 }
 
-/// The parked body set, with the craft it is in (`enter`), or cleared (a ride's end, `leave_map`).
-fn set_parked(who: Option<(Who, Craft)>) {
+/// The parked body set (`enter`), or cleared (a ride's end, `leave_map`).
+fn set_parked(body: Option<Parked>) {
     if let Ok(mut w) = PARKED.lock() {
-        *w = who;
+        *w = body;
     }
+}
+
+/// For the unit tests: `f` with `who` at the controls of a `craft`, his hips at `at` and facing `yaw` there, no other test's ride meanwhile (PARKED is the
+/// process's, and they run side by side).
+#[cfg(test)]
+pub(super) fn with_parked(who: Who, craft: Craft, (at, yaw): (Vec3, f32), f: impl FnOnce()) {
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    set_parked(Some(Parked { who, craft, seat: (at, yaw) }));
+    f();
+    set_parked(None);
 }
 
 /// The sound system's listener while the player is in a vehicle: the view's eye as play_vehicle_camera.rs `place_view` last placed
@@ -1455,7 +1499,7 @@ pub(super) enum End {
     Gone,
     /// a turret was taken over meanwhile
     Taken,
-    /// the body died
+    /// whoever was at the controls died, or the player in his passenger's seat (`died`)
     Dead,
     /// the hummer was destroyed
     Wrecked,
@@ -1472,6 +1516,13 @@ struct Frame {
     body_dead: bool,
     wrecked: bool,
     leave: bool,
+}
+
+/// Whether a death ends the ride this frame: the one at the controls is dead (`driver`), unless the craft is in the air without him (`falls`), which everyone in
+/// it goes down with first; or the player is, in a passenger's seat (`rider`). **Reloaded's own**: #554 ended it at the player's death alone, and the AI
+/// he had handed over from was safe at the wheel.
+fn died(driver: bool, falls: bool, rider: bool) -> bool {
+    driver && !falls || rider
 }
 
 /// What ends the ride this frame, if anything: the body gone from the slot, the hummer gone from the world, a turret taken, the body dead, the
@@ -1650,13 +1701,23 @@ pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::
         // (#561: the controlled character in a passenger's seat, after a hand-over to a rider: aboard all the same, so the ride goes on; not
         // one who sits in a ship)
         let rider = super::vehicle_riders::in_ride(&player);
+        // (whoever is at the controls is dead there: the player, or the AI he handed over from)
+        let lost = std::iter::once(&*player).chain(squad.0.iter()).any(|m| m.who() == s.driver && m.dead);
+        let falls = s.craft == Craft::Chopper && super::chopper::aloft(s.vehicle.object as u32);
+        // (he comes out of it seconds from now, when it is down: what killed him has long thrown him about by then, and throws no body out of it)
+        if lost && falls {
+            if let Some((d, _)) = unit_mut(&mut player, &mut squad, s.driver) {
+                d.shoves.clear();
+            }
+        }
         let frame = Frame {
             body_gone: body != s.body && !rider,
             gone: s.vehicle.gone(),
             taken: super::turret_control::connected(),
-            body_dead: player.dead,
+            body_dead: died(lost, falls, rider && player.dead),
             wrecked: s.vehicle.wrecked(),
-            leave: pressed || leave_due,
+            // (the dead press nothing, while a chopper falls with its pilot dead in it)
+            leave: (pressed || leave_due) && !player.dead,
         };
         if let Some(why) = decide(frame) {
             // (#561: what takes up the ground round the hummer: the others, the dead where they lie; and with another at the wheel the spot
@@ -1680,6 +1741,9 @@ pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::
                 // `thrown_out`, Reloaded's own)
                 End::Wrecked if s.craft == Craft::Chopper => s.vehicle.exit_wrecked(&near).or_else(|| super::chopper::thrown_out(&s.vehicle, now)),
                 End::Wrecked => s.vehicle.exit_wrecked(&near),
+                // (dead at the controls: the body comes out at a door as a dead rider's does, or where no door has ground stays parked beside the
+                // hummer; a chopper's pilot is parked where he got in, so he is put out under it then, as one shot down is)
+                End::Dead if at_wheel => s.vehicle.exit_among(&near).or_else(|| dead_pilots_exit(s, now)),
                 // (#561: a rider the player controls sits inside the hull, so it comes out at a door whatever ends the ride; the driver's body
                 // is beside the hummer already)
                 _ if rider => s.vehicle.exit_among(&near),
@@ -1766,7 +1830,17 @@ pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::
                 // (#561: a driver the player handed over from, hidden at the wheel every frame below or drawn in his seat, #984, is drawn
                 // again where his body stands)
                 if !at_wheel {
+                    // (a chopper's pilot who is dead in it comes out of it as the rest do, and isn't left where he got in)
+                    let out = (lost && s.craft == Craft::Chopper).then(|| {
+                        let near = super::vehicle_riders::others(&player, &squad, s.driver, None);
+                        let door = if why == End::Wrecked { s.vehicle.exit_wrecked(&near) } else { s.vehicle.exit_among(&near) };
+                        door.or_else(|| dead_pilots_exit(s, now))
+                    }).flatten();
                     if let Some((d, _)) = unit_mut(&mut player, &mut squad, s.driver) {
+                        if let Some(e) = out {
+                            super::testtools::teleport(d, e.feet, e.yaw);
+                            liquids::put_down(d);
+                        }
                         if let Some(Ok(mut v)) = d.loaded.as_ref().filter(|_| !d.vaporised).map(|l| vis.get_mut(l.root)) {
                             *v = Visibility::Inherited;
                         }
@@ -1875,6 +1949,12 @@ pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::
     }
 }
 
+/// Where the pilot of a chopper, dead at its controls, is put out where no door of it has ground: under it, as one shot down is (play_chopper.rs `thrown_out`).
+/// None for a hummer's driver, who is parked beside that.
+fn dead_pilots_exit(s: &Session, now: f32) -> Option<Exit> {
+    if s.craft == Craft::Chopper { super::chopper::thrown_out(&s.vehicle, now) } else { None }
+}
+
 /// The player gets into hummer `v`: refused (logged) when a ride runs already, the body is dead, not in the world, or its controls are
 /// off (a cutscene, a script's hold, a turret), or the hummer is flooded (#650), destroyed, gone, still rolling (#555) or being righted
 /// (#635), or has no ground at either door or round it (#635) to come out on, on the water if not dry. A chopper hanging clear of the
@@ -1909,14 +1989,15 @@ pub(super) fn enter(ctl: &mut VehicleControl, v: Vehicle, craft: Craft, player: 
     }
     let place = v.place();
     let parked = Vec3::new(player.position.x, player.position.y + GROUND, player.position.z);
-    set_parked(Some((player.who(), craft)));
+    let heading = heading_yaw(place.transform_vector3(Vec3::NEG_Z));
+    let seat = if craft == Craft::Hummer { super::vehicle_riders::Seat::Driver } else { super::vehicle_riders::Seat::Pilot };
+    let hips = super::vehicle_ai::seat_points(seat, place, v.hull.lo, v.hull.hi, v.door_z).hips;
+    set_parked(Some(Parked { who: player.who(), craft, seat: (hips, heading) }));
     super::vehicle_seated::boarded(player);
     player.leave_scope();
     player.use_held = false;
     player.rig.cut = true;
-    let heading = heading_yaw(place.transform_vector3(Vec3::NEG_Z));
     if log {
-        let seat = if craft == Craft::Hummer { super::vehicle_riders::Seat::Driver } else { super::vehicle_riders::Seat::Pilot };
         let how_drawn = super::vehicle_seated::drawn_as(player, seat);
         println!("t {now:.2}: the player gets into {} (h_{:08x}) at {:.2} by {how}: the body ({}) parked at {parked:.2}, {:.2} m from the hull, {how_drawn}; health {:.1} of {:.1}, weapon {}; \
                   the {}'s front is yaw {:.1}", name_of(v.name), v.name, place.w_axis.truncate(), unit_name(player), v.approach(place, player.position).1, player.health,
@@ -1938,7 +2019,7 @@ pub(super) fn enter(ctl: &mut VehicleControl, v: Vehicle, craft: Craft, player: 
 /// where it stood beside it when it got in (`Session::beside`, in the hummer's frame), on the floor there and facing as it did to the
 /// hummer, if a body can stand there (`ground_at`, the line from the hull's nearest point at the door's height); else on the spot it
 /// would come out on (`Vehicle::exit`); else, while the hummer wades in a liquid (#1003, play_vehicle_liquid.rs `wet`), beside it on the
-/// water, or on the water at a door (the liquids don't reach a parked body, play_liquids.rs `run_liquids`), so that the squad follows it
+/// water, or on the water at a door (the liquids have the driver in his seat, play_liquids.rs `run_liquids`), so that the squad follows it
 /// and the radar has it where it is, not left on the shore; but on no spot where a liquid burns (sludge, toxic waste, lava: play_liquids.rs
 /// `burns_standing`): there it stays on the last one that doesn't, since a ride that ends without setting it down (`End::Body`) leaves
 /// it standing where it is; where neither has ground, with the hummer gone over the edge of a map that ends at its ground
@@ -1979,7 +2060,7 @@ fn ride_along(s: &mut Session, player: &mut Player) {
     }
 }
 
-/// A ride ends (`End`): for the get-out and a wrecked hummer the body is set down at `exit` (None: it stays where it is parked), for
+/// A ride ends (`End`): for the get-out, a wrecked hummer and a death at its controls the body is set down at `exit` (None: it stays where it is parked), for
 /// the others where it is. The session is kept one more frame (`Session::ending`) so the view is the hummer's until the camera is the
 /// body's (the frame's camera is the one the last frame left: the ride's `place_view` doesn't write it again, and `follow_camera` has left
 /// it, the body being parked when it ran); the parked body is cleared at once (`set_parked`), so that frame's input, drawing and sight are
@@ -1993,7 +2074,7 @@ fn leave(s: &mut Session, exit: Option<Exit>, player: &mut Player, why: End, put
         liquids::put_down(player);
         // (the camera looks at the door, the body's yaw faces out: `Exit::look`)
         player.cam_yaw = e.look;
-        // (#561: dead in a passenger's seat, the body is set down at the door as a living one is, and its death camera, whose block
+        // (#561: dead in a seat, the body is set down at the door as a living one is, and its death camera, whose block
         // `follow_camera` has made at the seat if the kill landed before it this frame, is made again where the body is now,
         // play_camera.rs `dead_moved`: left at the seat's hips, inside the hull, the boom's wall test met the hull from within and the
         // view stayed in the cab for the death's 4 s)
@@ -2022,7 +2103,8 @@ fn leave(s: &mut Session, exit: Option<Exit>, player: &mut Player, why: End, put
             End::Body => "the controlled character is another".to_string(),
             End::Gone => format!("the {} has left the world", s.craft.word()),
             End::Taken => "a turret was taken over".to_string(),
-            End::Dead => "the body is dead".to_string(),
+            End::Dead if player.dead => "the body is dead".to_string(),
+            End::Dead => format!("whoever was at the {}'s controls is dead", s.craft.word()),
             End::Wrecked => format!("the {} was destroyed", s.craft.word()),
             End::Button => "E / X (the get-out)".to_string(),
         };
@@ -2048,24 +2130,84 @@ fn leave(s: &mut Session, exit: Option<Exit>, player: &mut Player, why: End, put
 mod tests {
     use super::*;
 
-    /// The driver's parked body loses no hit points (#649: `safe_inside`, held in `lose_health`); a body that isn't parked, and the same body once the ride is over, take theirs. Uses a character number
-    /// (11) no other test does, as the parked body is a process-wide static.
+    /// Whoever is at the controls of the player's hummer or chopper is met in his seat and loses his hit points there as anyone does where he stands (`met`; it took
+    /// nothing until 2027-01-01, #649): a shot at the seat meets him and one at his parked body nobody, and the seat goes with the craft (`sat`). Somebody else
+    /// is met where he is, a rider in his seat and one in the air among them, and so is he once the ride is over. Characters 11 and 12 are no other test's.
     #[test]
-    fn the_parked_driver_takes_no_damage() {
-        let mut driver = Player::new(11);
-        let mut other = Player::new(12);
-        driver.health = 50.0;
-        other.health = 50.0;
-        set_parked(Some((driver.who(), Craft::Hummer)));
-        assert!(safe_inside(&driver) && !safe_inside(&other));
-        assert!(drives(&driver) && !drives(&other));
-        driver.lose_health(20.0);
-        other.lose_health(20.0);
-        assert_eq!((driver.health, other.health), (50.0, 30.0));
-        set_parked(None);
-        assert!(!safe_inside(&driver));
-        driver.lose_health(20.0);
-        assert_eq!(driver.health, 30.0, "out of the vehicle the hit counts");
+    fn whoever_is_at_the_controls_is_met_in_his_seat() {
+        let (parked, seat) = (Vec3::new(3.0, 18.0, 5.0), Vec3::new(0.0, 19.2, 4.0));
+        let meets = |u: &Player, at: Vec3| super::super::ray_body(at + Vec3::Z * 9.0, Vec3::NEG_Z, u, 12.0).is_some();
+        let crafts: [(Craft, fn(&Player) -> bool); 2] = [(Craft::Hummer, drives), (Craft::Chopper, flies)];
+        for (craft, seated) in crafts {
+            let mut driver = Player { position: parked, yaw: 0.3, health: 50.0, ..Player::new(11) };
+            let mut other = Player { position: Vec3::new(8.0, 18.0, 5.0), yaw: 1.0, height: 2.5, health: 50.0, ..Player::new(12) };
+            let stands = Met { at: other.position, yaw: 1.0, height: 2.5 };
+            with_parked(driver.who(), craft, (seat, 1.5), || {
+                assert!(parks(&driver) && seated(&driver) && !parks(&other) && !seated(&other), "{craft:?}");
+                assert_eq!(super::driver(), Some(driver.who()));
+                assert_eq!(met(&driver), Met { at: seat, yaw: 1.5, height: 0.0 }, "{craft:?}");
+                assert!(meets(&driver, seat) && !meets(&driver, parked), "{craft:?}: in his seat, not where he is parked");
+                sat(seat + Vec3::X * 20.0, -1.0);
+                assert_eq!(met(&driver).at, seat + Vec3::X * 20.0, "{craft:?}: he goes with it");
+                assert!(meets(&driver, seat + Vec3::X * 20.0) && !meets(&driver, seat));
+                assert_eq!(met(&other), stands);
+                assert_eq!(stands.feet(), other.position + Vec3::Y * (GROUND + 2.5));
+                driver.lose_health(20.0);
+                other.lose_health(20.0);
+                assert_eq!((driver.health, other.health), (30.0, 30.0), "{craft:?}");
+            });
+            assert_eq!(met(&driver), Met { at: parked, yaw: 0.3, height: 0.0 }, "{craft:?}: on his feet again");
+            assert!(!parks(&driver) && meets(&driver, parked));
+        }
+    }
+
+    /// One rule for everyone in a vehicle (the module notes), for each seat of each: whoever drives, flies or rides is met at his seat's hips, by a shot from
+    /// either side and from behind and by what measures to his root, and one hit takes as much off each. Characters 46 and 47 are no other test's.
+    #[test]
+    fn everyone_in_a_vehicle_is_hit_alike() {
+        use super::super::vehicle_riders::{with_rider, Seat};
+        let (game, even) = (Game::empty(default()), damage::Difficulty { n: 0, name: "none" });
+        let place = Mat4::from_rotation_translation(Quat::from_rotation_y(0.4), Vec3::new(20.0, 46.9, -23.0));
+        let yaw = heading_yaw(place.transform_vector3(Vec3::NEG_Z));
+        let hips = |seat: Seat| super::super::vehicle_ai::seat_points(seat, place, LO, HI, -0.42).hips;
+        let hit = |u: &mut Player, seat: Seat| {
+            let at = hips(seat);
+            for side in [Vec3::X, Vec3::NEG_X, Vec3::Z] {
+                let t = super::super::ray_body(at + side * 5.0, -side, u, 10.0);
+                assert!(t.is_some_and(|t| (t - (5.0 - BODY_RADIUS)).abs() < 1e-3), "{seat:?}: a shot from {side} at the hips meets him, {t:?}");
+            }
+            assert!(missile::met_root(u).abs_diff_eq(at, 1e-3), "{seat:?}");
+            let before = u.health;
+            let amount = damage::Hit::new(20.0, "a hit", 1).on(u, &game, &even);
+            u.lose_health(amount);
+            before - u.health
+        };
+        let chairs = [0, 1, 2, 3].map(Seat::Chair);
+        let vehicles: [(&str, Craft, Seat, &[Seat]); 3] = [("the hummer", Craft::Hummer, Seat::Driver, &Seat::PASSENGERS),
+                                                           ("the attack chopper", Craft::Chopper, Seat::Pilot, &[]),
+                                                           ("the transport", Craft::Chopper, Seat::Pilot, &chairs)];
+        for (name, craft, controls, seats) in vehicles {
+            // (parked beside the hummer, or where he got into the chopper: nothing finds him there)
+            let mut driver = Player { position: Vec3::new(-60.0, 18.0, 5.0), ..Player::new(46) };
+            with_parked(driver.who(), craft, (hips(controls), yaw), || assert_eq!(hit(&mut driver, controls), 20.0, "{name}: who has the controls"));
+            for &seat in seats {
+                let mut rider = Player { position: hips(seat), yaw, ..Player::new(47) };
+                with_rider(rider.who(), seat, || assert_eq!(hit(&mut rider, seat), 20.0, "{name}: {seat:?}"));
+            }
+        }
+    }
+
+    /// What a death in a vehicle does (`died`, `decide`): at the controls of a hummer or of a chopper on the ground it ends the ride, whoever it is, and in the
+    /// air only once the chopper is down, or is destroyed on the way; a passenger's ends it if he is the player, in the air too.
+    #[test]
+    fn a_death_at_the_controls_ends_the_ride_once_it_is_down() {
+        assert!(died(true, false, false) && !died(true, true, false) && !died(false, false, false));
+        assert!(died(false, false, true) && died(false, true, true) && died(true, true, true));
+        let falling = Frame { body_dead: died(true, true, false), ..Frame::default() };
+        assert_eq!(decide(falling), None, "it falls with him in it");
+        assert_eq!(decide(Frame { wrecked: true, ..falling }), Some(End::Wrecked));
+        assert_eq!(decide(Frame { body_gone: true, ..falling }), Some(End::Body), "the player has somebody on foot by then");
+        assert_eq!(decide(Frame { body_dead: died(true, false, false), ..falling }), Some(End::Dead), "it is down");
     }
 
     /// The hull of the real hummer's collision, as BF_VEHICLE_LOG measures it on sdm_e10's `fv_hummer_0` (the first hummer of the

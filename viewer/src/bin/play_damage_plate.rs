@@ -36,6 +36,9 @@
 //! m02_a's ten, m04_a's four, m04_c's, m07_b's and m07_c's three each, e05's two, m01_b's, m02_c's
 //! and m05_y's one each.
 //!
+//! Whoever is at the controls of a hummer or a chopper is in the volume where he sits, as those who ride
+//! with him are, not where he is parked (Reloaded's own: `Actor::met`, play_vehicles.rs `met`).
+//!
 //! Who is hurt is the trigger's filter (FUN_001fb980, `Filter`): squad types (the player and the
 //! AI squad mates alike, whatever their team; an enemy or an NPC of another type takes nothing:
 //! the blade doors', the fire pits') or any character (m09_b's B1, e40's h_fae4392a: the enemies
@@ -200,7 +203,8 @@ fn deal(mut tr: ResMut<Triggers>, mut player: ResMut<Player>, mut squad: ResMut<
         }
         let key = (h.victim, h.by.clone());
         let first = !victims.0.contains_key(&key);
-        let middle = u.position + Vec3::Y * (GROUND + BODY_HEIGHT * 0.5);
+        let met = super::super::vehicles::met(u).at;
+        let middle = met + Vec3::Y * (GROUND + BODY_HEIGHT * 0.5);
         if first || amount >= u.health {
             if first {
                 hit.report(u, &game.0, now);
@@ -216,7 +220,7 @@ fn deal(mut tr: ResMut<Triggers>, mut player: ResMut<Player>, mut squad: ResMut<
             // frame's share + 1) x 37, at most 75 -- a hop of ~5 m/s for a 20 HP/s plate, the full
             // 12 m/s from ~70 HP/s: not filmed, take03 of #307's trainer kill is the same shape)
             if u.dead {
-                let root = super::super::missile::root_point(u);
+                let root = super::super::missile::met_root(u);
                 super::super::ragdoll::death_shoves(u, super::super::ragdoll::Target::None, root, Vec3::ZERO, amount, h.damage_type, 1.0);
             }
         } else {
@@ -229,7 +233,7 @@ fn deal(mut tr: ResMut<Triggers>, mut player: ResMut<Player>, mut squad: ResMut<
         entry.1 = now;
         if log {
             // (its distance to the trigger's middle, feet to place: the falloff's d)
-            let d = (u.position + Vec3::Y * GROUND).distance(h.from);
+            let d = (met + Vec3::Y * GROUND).distance(h.from);
             println!("t {now:.2}: {} ({} a second, type {}) hurts {} by {:.2} this frame ({:.2} so far, {d:.2} m from {:.1}): {:.1} / {:.0}", h.by, h.rate, h.damage_type,
                      unit_name(u), amount, entry.0, h.from, u.health, u.max_health);
         }
@@ -255,7 +259,7 @@ mod tests {
 
     /// A character standing at `feet`, as `actors` makes one (the demo's cylinder).
     fn actor_at(feet: Vec3) -> Actor {
-        Actor { name: 1, kind: 0, squad_type: true, human: true, team: 0, feet, height: BODY_HEIGHT, radius: BODY_RADIUS }
+        Actor { name: 1, kind: 0, squad_type: true, human: true, team: 0, feet, met: feet, height: BODY_HEIGHT, radius: BODY_RADIUS }
     }
 
     /// The tutorial's plate (4 2 4 at (27.88, 17.43, 67.59): data): 4.7 m along x is outside its

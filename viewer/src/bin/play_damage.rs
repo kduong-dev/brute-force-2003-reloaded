@@ -396,12 +396,14 @@ impl Part {
 
 /// Where `u`'s model is drawn: its root's frame (play.rs: the position, raised by the height and
 /// the soles' lift, turned by the yaw). The Power Blade's sweeps and look place the hand by it
-/// (play_power_blade.rs). A rider drawn in a hummer's seat (#668) is drawn where its seat put its
-/// root, turned with the hummer (play_vehicle_seated.rs `root`), so a shot finds its part on the
-/// seated body.
+/// (play_power_blade.rs). One drawn in a seat (#668) is drawn where its seat put its root, turned
+/// with the vehicle (play_vehicle_seated.rs `root`), so a shot finds its part on the seated body;
+/// one riding hidden stands at its seat, at the controls too (play_vehicles.rs `met`).
 pub(super) fn model_root(u: &Player) -> Mat4 {
-    super::vehicle_seated::root(u)
-        .unwrap_or_else(|| Mat4::from_rotation_translation(Quat::from_rotation_y(u.yaw), u.position + Vec3::Y * (u.height + u.lift_now)))
+    super::vehicle_seated::root(u).unwrap_or_else(|| {
+        let met = super::vehicles::met(u);
+        Mat4::from_rotation_translation(Quat::from_rotation_y(met.yaw), met.at + Vec3::Y * (met.height + u.lift_now))
+    })
 }
 
 /// Where bone `i` of `u` is drawn (its frame in the world), its model's root drawn at `root` (`model_root`): the root's x the bone's
@@ -856,15 +858,13 @@ impl Hit {
 
     /// The hit reaching `u`: their step (0x125600, by their team), their skill's factor
     /// (0x125747), their modifiers' (0x12573f) and their factor for the damage type
-    /// (FUN_002232d0). The amount: 0 for the driver parked in a hummer (#649, the demo's own: `vehicles::safe_inside`; the type's
-    /// factor is taken as 0 for it), which the sources that skip a hit of nothing then skip whole.
+    /// (FUN_002232d0). The amount.
     pub fn on(&mut self, u: &Player, game: &Game, difficulty: &Difficulty) -> f32 {
         self.step = difficulty.step(u.team);
         self.difficulty = Some(*difficulty);
         self.victim_skill = skills::damage_factor(u);
         self.victim_power = powerups::damage_factor(u, self.damage_type);
-        // (the driver parked in a hummer takes none, #649: the factor is 0 whatever the type's)
-        self.vulnerability = if super::vehicles::safe_inside(u) { 0.0 } else { vulnerability(game, u, self.damage_type) };
+        self.vulnerability = vulnerability(game, u, self.damage_type);
         self.amount()
     }
 

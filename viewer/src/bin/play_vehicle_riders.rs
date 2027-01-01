@@ -50,15 +50,15 @@
 //!    its body (drawn sat there since #668: the use clip's arms over the seated legs; hidden before, and for the hunter lord, the hounds
 //!    and the Shadoon), its sound and its "healed" line heard. Only the used medkit isn't dropped (play_pickups.rs `let_go`): it would
 //!    fall into the hull, or beside it from the driver's parked body, and lie on where the hummer drives off.
-//!  - **Not safe from fire** (the product owner's call: only the driver is, #649): the AI sees each one at its seat as it sees the driver
-//!    (play_vehicle_ai.rs `seat_of`, play.rs `sight_list`) and its rays to it pass the hummer; unlike the driver's, the AI's shots aimed
-//!    at a rider pass the hummer and its cargo too (an instant ray, play.rs `step_player`, and a bolt's sweeps, play_bolts.rs), so they
+//!  - **Not safe from fire** (the product owner's call; nor is the driver since 2027-01-01, play_vehicles.rs `met`): the AI sees each one at
+//!    its seat as it sees the driver (play_vehicle_ai.rs `seat_of`, play.rs `sight_list`), and its rays to it pass the hummer and its cargo, and
+//!    so do its shots aimed at it (an instant ray, play.rs `step_player`, and a bolt's sweeps, play_bolts.rs), so they
 //!    meet the rider's body there (play.rs `ray_body`). Blasts, gas and liquids reach it where it sits, as anyone where it stands. It
 //!    leaves no blood decal and no death splash there (play_fx.rs `spawn_fx`): they would hang where the hummer had been.
 //!  - **The hand-over to a rider** (play.rs `squad_control`): the ride goes on, the player in that seat; the view stays the chase camera
 //!    (play_vehicle_camera.rs) and the controls off but for A and the d-pad (play_script.rs `blocks_input`) for one riding hidden; since
 //!    #679 one drawn in its seat aims and fires under its own follow camera (play_vehicle_gunners.rs `gunner`, `read`); the character
-//!    left behind stays where it was: the driver at the wheel (parked beside the hummer, safe), a rider in its seat. Only the driver's seat
+//!    left behind stays where it was: the driver at the wheel (parked beside the hummer), a rider in its seat. Only the driver's seat
 //!    drives: with the driver no player's, his AI holds the hummer stopped (`ai_driver_controls`, the handbrake), **#665's hook** for an
 //!    AI that drives; nor does the horn sound (play_vehicle_horn.rs). A hand-over to a character on foot ends the ride for everyone
 //!    (play_vehicles.rs `End::Body`).
@@ -72,7 +72,7 @@
 //!  - **Orders** (`seat`): a rider whose mode becomes MOVE_OUT (the menu's Move To, BF_TEST_ORDER) gets out at once and goes. Any other
 //!    order is kept and acts once it is out. A Move To to the AI driver is kept too (**#665**: an AI driver would drive there).
 //!  - **The hummer's death** (play_vehicle_wreck.rs): the riders are put out beyond the wreck's reach as the player is, and are not spared
-//!    its blast (25 EXPLOSION a second for 1 s within 8 m): only the driver is (#649).
+//!    its blast (25 EXPLOSION a second for 1 s within 8 m): only the driver is, the one thing he still is spared (play_vehicle_wreck.rs).
 //!  - **A rider dead in its seat** gets out as a body: set down at a door spot, where its ragdoll falls (play.rs builds none in a seat,
 //!    and puts the body's root where it builds one). The controlled character dead in a passenger's seat the same (play_vehicles.rs
 //!    `leave`), its death camera made again at the door (play_camera.rs `dead_moved`), and the ride ends for everyone.
@@ -450,7 +450,7 @@ pub(super) fn taken(parked: Vec3) -> Vec3 {
 /// What takes up the ground round the hummer for `but` getting out (`Vehicle::exit_among`'s `others`): every character in the world but
 /// the seated riders and `but` (`takes_up`: the living's hips, the dead where they lie), the controlled one among them, as
 /// play_vehicles.rs `crowd` takes them; and `parked`, the driver's parked spot (`taken`), where one is given.
-fn others(player: &Player, squad: &Squad, but: Who, parked: Option<Vec3>) -> Vec<Vec3> {
+pub(super) fn others(player: &Player, squad: &Squad, but: Who, parked: Option<Vec3>) -> Vec<Vec3> {
     std::iter::once(player).chain(squad.0.iter()).filter(|m| m.who() != but && !rides(m)).flat_map(takes_up).chain(parked).collect()
 }
 
@@ -753,12 +753,19 @@ pub(super) fn out_of_turn(v: &Vehicle, seat: Seat, who: Who, why: &str, over: Op
 }
 
 /// Draws the body parked in the player's ride `v` (play_vehicles.rs `driver`) in `seat`, the one at its controls: its model alone, where
-/// `v` is now (play_vehicle_seated.rs `place`), and shown. The hummer's driver (`seat`), and a chopper's pilot (#985, play_cockpit.rs
-/// `seat_pilot`). Nothing for one out of the world or vaporised, or whose model isn't drawn seated.
+/// `v` is now (play_vehicle_seated.rs `place`), and shown; and has what hits him find him there (play_vehicles.rs `sat`), one whose model isn't
+/// drawn seated too, at the seat's hips, where a rider riding hidden is. The hummer's driver (`seat`), and a chopper's pilot (#985,
+/// play_cockpit.rs `seat_pilot`). Nothing for one out of the world or vaporised.
 pub(super) fn at_controls(v: &Vehicle, seat: Seat, player: &mut Player, squad: &mut Squad, bodies: &mut Query<&mut Visibility>,
                           transforms: &mut Query<&mut Transform>) {
     let Some((m, _)) = super::vehicles::driver().and_then(|d| unit_mut(player, squad, d)).filter(|(m, _)| !m.absent && !m.vaporised) else { return };
-    let Some(spot) = super::vehicle_seated::place(m, v, seat, v.place()) else { return };
+    let place = v.place();
+    let Some(spot) = super::vehicle_seated::place(m, v, seat, place) else {
+        let hips = super::vehicle_ai::seat_points(seat, place, v.hull.lo, v.hull.hi, v.door_z).hips;
+        super::vehicles::sat(hips, super::vehicles::heading_yaw(place.transform_vector3(Vec3::NEG_Z)));
+        return;
+    };
+    super::vehicles::sat(spot.feet - Vec3::Y * GROUND, spot.yaw);
     root_at(m, spot.root, transforms);
     if let Some(Ok(mut vis)) = m.loaded.as_ref().map(|l| bodies.get_mut(l.root)) {
         if *vis != Visibility::Inherited {

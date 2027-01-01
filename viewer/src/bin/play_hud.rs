@@ -482,6 +482,13 @@ fn frame_stretch(max_health: f32) -> f32 {
     BAR_X + bar_length(max_health) - (TB_AT.0 + (TB_BAR_COLS.1 - TB_ICONS.0) as f32)
 }
 
+/// For the unit tests: where the bars are on the 640 x 480 screen for a character of `max_health` hit points, their icons and their frame.
+#[cfg(test)]
+pub(super) fn bars_box(max_health: f32) -> Rect {
+    let size = Vec2::new((TB_RIGHT.1 - TB_ICONS.0) as f32 + frame_stretch(max_health), (TB_ROWS.1 - TB_ROWS.0) as f32);
+    Rect::from_corners(Vec2::from(TB_AT), Vec2::from(TB_AT) + size)
+}
+
 /// The low-stamina blink's red: a red copy of the frame's lower half, each texel's luminance in
 /// red and this share of it in green, no blue, its own alpha. The takes: a red-phase pixel is
 /// ~ (L, 0.15 L + 14, ~24) of the normal pixel's luminance L (rms 6-11 levels, take02; the

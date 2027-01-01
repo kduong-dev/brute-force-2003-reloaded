@@ -130,10 +130,12 @@ panel draws goes with it and nothing else does.
   (`hud_fade::drawn_level`, the one place the power is taken), so the three widgets the game fades by one
   rule read alike (the box drawn at the plain level, as the first round had it, read 0.63 to the bars
   panel's 0.50 a second after the death in the tester's check).
-* **Aboard a chopper** (#1036, Reloaded's own) the bars panel and the weapon panel are out of the picture, by the same nodes and the same
-  multiply: they fade out as the pilot's HUD fades in (`HudFade::aside`) and are back in the frame the ride ends in; from the
-  cockpit the radar's panel (`hud::RadarPanel`) is too ([vehicles.md](vehicles.md#vehicles-the-pilots-hud-1036)). So are the weapon panel and the
-  radar's for the pilot of the Atlas or the Phoenix while he sees from his own eyes; his bars stay, as he can be hit.
+* **At a chopper's sticks** (#1036, Reloaded's own) the weapon panel is out of the picture, by the same nodes and the same
+  multiply: it fades out as the pilot's HUD fades in (`HudFade::aside`) and is back in the frame the ride ends in; from the
+  cockpit the radar's panel (`hud::RadarPanel`) is too ([vehicles.md](vehicles.md#vehicles-the-pilots-hud-1036)). So are both
+  for the pilot of the Atlas or the Phoenix while he sees from his own eyes. The bars stay, as a pilot can be hit in his seat
+  ([since 2027-01-01](vehicles.md#vehicles-whoever-is-at-the-controls-can-be-hurt)): a chopper's has them 36 units lower (play_flight_hud.rs
+  `BARS_DOWN`: a margin on the panel's nodes), under the craft's hull and heading, which have that corner.
 * **Checked against the recording** (`Friendly Fire 2 + Death Cam.mp4`, Brutus dying at frame 1700): the
   stamina fill's strength over the picture behind it is 0.93 / 0.83 / 0.69 / 0.55 / 0.41 / 0.25 / 0.11 /
   0.03 / 0 at 0.117 / 0.267 / 0.517 / 0.767 / 1.017 / 1.267 / 1.517 / 1.667 / 1.717 s, a straight line

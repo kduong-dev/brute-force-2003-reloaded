@@ -502,13 +502,16 @@ struct ShakeRun {
 }
 
 /// The point of `u` an effect's damage area or shake measures to (FUN_0021ade0's target vtable
-/// +0x40, see `Rules`): its root node by the game's rules (`missile::root_point`, the hips: 1.19 m
+/// +0x40, see `Rules`): its root node by the game's rules (`missile::met_root`, the hips: 1.19 m
 /// above an idle Tex's feet, the lock point of #200's takes), CENTRE_UP above its feet by the
-/// checked ones.
+/// checked ones. Of whoever is at a hummer's or a chopper's controls, in his seat (play_vehicles.rs `met`).
 fn reach_point(u: &Player, rules: Rules) -> Vec3 {
     match rules {
-        Rules::Checked => u.position + Vec3::Y * (GROUND + u.height + CENTRE_UP),
-        Rules::Game => super::missile::root_point(u),
+        Rules::Checked => {
+            let met = super::vehicles::met(u);
+            met.at + Vec3::Y * (GROUND + met.height + CENTRE_UP)
+        }
+        Rules::Game => super::missile::met_root(u),
     }
 }
 
@@ -903,11 +906,11 @@ fn log_body() -> bool {
     std::env::var("BF_TOOLS_LOG").is_ok()
 }
 
-/// Where a character's body effects ride: its hips (`missile::root_point`, the effect object's
-/// parent transform for a character, vtable +0x40) turned the way it faces (its yaw: the demo's
-/// stand-in for the game's whole transform).
+/// Where a character's body effects ride: its hips (`missile::met_root`, the effect object's
+/// parent transform for a character, vtable +0x40; in his seat, for who drives a hummer or flies a
+/// chopper) turned the way it faces (its yaw: the demo's stand-in for the game's whole transform).
 fn body_pose(u: &Player) -> Transform {
-    Transform::from_translation(super::missile::root_point(u)).with_rotation(Quat::from_rotation_y(u.yaw))
+    Transform::from_translation(super::missile::met_root(u)).with_rotation(Quat::from_rotation_y(super::vehicles::met(u).yaw))
 }
 
 /// A body effect's name for a message: "Vengar aura" for the unused type `vengar` (h_fb1e5895), "Shield hit effect
@@ -1107,10 +1110,8 @@ fn area_damage(time: Res<Time>, mut work: ResMut<EffectsAtWork>, mut scenery: Re
             // (the Mutant Horde's Molotov Mutant class's cloud is an instant kill, demo-own, the product
             // owner's request of 2026-12-17: the victim's hit points and any stamina shield's share,
             // `enemies::lethal`, at least the tick's amount, whatever its FLAME factor - as the test
-            // map's instant kill raises a blast's `hurt_by_blast`; an area not lethal keeps its amount.
-            // A driver parked in a hummer is safe from it as from any other hit, `vehicles::safe_inside`,
-            // #649: `hit.on` gave 0 and the lethal boost leaves that be)
-            let amount = if a.lethal && !super::vehicles::safe_inside(u) { super::enemies::lethal(u).max(amount) } else { amount };
+            // map's instant kill raises a blast's `hurt_by_blast`; an area not lethal keeps its amount)
+            let amount = if a.lethal { super::enemies::lethal(u).max(amount) } else { amount };
             if amount <= 0.0 {
                 continue;
             }
@@ -1125,17 +1126,18 @@ fn area_damage(time: Res<Time>, mut work: ResMut<EffectsAtWork>, mut scenery: Re
             let first = !a.victims.iter().any(|v| v.0 == u.who());
             if first || amount >= u.health {
                 // hurt as by a blast (blood, its hurt line); dies from it as from any hurt
-                let away = Vec3::new(u.position.x - a.at.x, 0.0, u.position.z - a.at.z).normalize_or(Vec3::X);
+                let met = super::vehicles::met(u).at;
+                let away = Vec3::new(met.x - a.at.x, 0.0, met.z - a.at.z).normalize_or(Vec3::X);
                 hurt(u, &game.0, amount, cause, away * 3.0 + Vec3::Y * 2.0, middle, -1);
                 // (a kill's own shoves, #366: FUN_0021ade0's record names no body (+0x20 = 0), its
                 // way is from the effect's place (the object's origin) to the victim's point (the
-                // root body, the hips: `missile::root_point`) and its push the area's, so the
+                // root body, the hips: `missile::met_root`) and its push the area's, so the
                 // CBT_DEAD handler's hit request is body-less and the up-kick merges into it: one
                 // request of magnitude 2 x the share + 1 and factor push + 36, thrown at the
                 // all-body cap (take01: the rack's 12.7 m/s, 20 degrees up). A type-3 kill is
                 // vaporised and asks for none)
                 if u.dead {
-                    let root = super::missile::root_point(u);
+                    let root = super::missile::met_root(u);
                     ragdoll::death_shoves(u, ragdoll::Target::None, root, (root - a.origin).normalize_or_zero(), amount, a.damage.damage_type,
                                           ragdoll::area_push(a.damage.push));
                 }

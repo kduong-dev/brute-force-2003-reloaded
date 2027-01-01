@@ -111,7 +111,7 @@ impl<F: Copy + Eq + Hash> Told<F> {
     /// `p` in its `seat`, as it is drawn there, held against what the interior's parts take up (`spaces`, each part by its `name`) in its
     /// vehicle's frame, which `into` leads to; and its line, when it's due.
     fn hold(&mut self, p: &Player, seat: Seat, into: Mat4, spaces: &[(F, Space)], name: fn(F) -> &'static str) {
-        let (Some(root), Some(l)) = (vehicle_seated::drawn(p), p.loaded.as_ref()) else { return };
+        let (Some(root), Some(l)) = (vehicle_seated::root(p), p.loaded.as_ref()) else { return };
         let who = (p.who(), l.kind);
         for (part, at) in skin(&l.model, &p.last_world) {
             let at = into.transform_point3(root.transform_point3(at));

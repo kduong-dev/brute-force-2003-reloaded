@@ -386,7 +386,7 @@ fn world_ray(from: Vec3, dir: Vec3, max: f32) -> Option<RayHit> {
 /// isn't among `others` (the filter's +0x118 leaves it out).
 fn aim_ray(from: Vec3, dir: Vec3, max: f32, others: &[&Player]) -> Option<RayHit> {
     let world = world_ray(from, dir, max);
-    let body = others.iter().filter(|u| !u.dead).filter_map(|u| ray_body(from, dir, u, max).map(|t| (t, u.position)))
+    let body = others.iter().filter(|u| !u.dead).filter_map(|u| ray_body(from, dir, u, max).map(|t| (t, super::vehicles::met(u).at)))
         .min_by(|a, b| a.0.total_cmp(&b.0));
     match (body, world) {
         (Some((t, at)), w) if w.is_none_or(|w| t <= w.t) => {
@@ -477,7 +477,7 @@ fn fire_effects(mut player: ResMut<Player>, mut squad: ResMut<Squad>, reticle: R
     if std::mem::take(&mut player.skill.fire) {
         if let Some(data) = player.skill.kind.as_ref().and_then(|k| k.effect_data()).copied() {
             let own = player.skill.kind.as_ref().is_some_and(|k| k.own_point());
-            let lock = reticle.lock.and_then(|who| squad.0.iter().find(|u| u.who() == who && !u.dead)).map(missile::root_point);
+            let lock = reticle.lock.and_then(|who| squad.0.iter().find(|u| u.who() == who && !u.dead)).map(missile::met_root);
             let others: Vec<&Player> = squad.0.iter().collect();
             let (point, found) = if own {
                 (missile::root_point(&player), Found::Own)

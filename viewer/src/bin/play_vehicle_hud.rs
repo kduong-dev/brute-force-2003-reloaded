@@ -4,8 +4,8 @@
 //! **What the real game does: nothing like it** (no vehicle HUD: todo/vehicles-research/leads.md §2.4). How the game tells a
 //! player he is running something else is the turret's HUD (play_turret_hud.rs: its glyph line "[A] to disconnect" over the safe
 //! area's bottom, fading in over 1.0 s), which this follows. **The demo's own**, every number marked so:
-//!  - **The body's HUD stays** (the bars, the radar and the portraits, the weapon panel: the body takes no damage aboard, #649, but its bars are its own, and
-//!    its loadout is what it gets out with), but not the crosshair (play_hud.rs: the body's gun is off while it is parked) nor the
+//!  - **The body's HUD stays** (the bars, which go down in the seat as they do on foot, the radar and the portraits, the weapon panel: its
+//!    loadout is what it gets out with), but not the crosshair (play_hud.rs: the body's gun is off while it is parked) nor the
 //!    item box (play_itembox.rs: its items can't be used or changed aboard, its controls being off).
 //!  - **The hummer's health** (`bar`): a bar in the health bar's own look, one channel cut from the tutorial's picture of the
 //!    health and stamina frame (`hud::TUTORIAL_BAR`: its top edge and health channel, `TOP_ROWS`, over its bottom edge,
@@ -27,7 +27,7 @@
 //!    was (`Lines`).
 //!  - **The fade**: both fade in together as the turret's controls widget does (0xca980: its alpha -1 made, 0 at its first update,
 //!    dt more at each after, whole at 1.0 s; the alpha's byte drawn, the text on the HUD fade's blend and the shadows on the dark
-//!    layers', play_turret_hud.rs). They go with the ride (`update`).
+//!    layers', play_turret_hud.rs). They go with the ride, and with its pilot's death where a chopper falls with him (`update`).
 //!  - **Hidden** while the Squad Command menu or its Move To cursor is up (its own hint rows stand at the same place, and its buttons
 //!    are its own then), in the map editor's edit mode, under a turret's HUD and under the OPTIONS screen over the paused game
 //!    (`HudHidden::off_screen`, #514): `update` writes the root's visibility every frame, so the settings screen's own hide of the
@@ -212,15 +212,15 @@ pub fn plugin(app: &mut App) {
 struct PilotKeys(bool, bool, Option<(bool, bool)>, Option<u8>);
 
 /// Draw the live keyboard layout above the helicopter's button row, or below the large ship's view.
-/// Rebuild when the pilot changes layout, gear target or displayed throttle percentage.
-fn pilot_keys(ships: Query<&ships::Ship>, mut commands: Commands, ctl: Res<VehicleControl>, pilot: Res<ship_flight::Pilot>, settings: Res<Settings>,
+/// Rebuild when the pilot changes layout, gear target or displayed throttle percentage. None for a dead one.
+fn pilot_keys(ships: Query<&ships::Ship>, mut commands: Commands, ctl: Res<VehicleControl>, pilot: Res<ship_flight::Pilot>, settings: Res<Settings>, player: Res<Player>,
               mut rows: Query<(Entity, &PilotKeys, &mut Visibility)>, font: Option<Res<FontAtlas>>,
               hidden: Res<HudHidden>, off: Res<hud::HudOff>, menu: Res<squad_menu::SquadMenu>) {
     let ship = pilot.flying();
     let gear = pilot.aircraft().and_then(|root| ships.get(root).ok()).map(|s| (s.stowing(), s.ramp_closed()));
     let classic = settings.classic_flight;
     let throttle = pilot.throttle().filter(|_| !classic);
-    let showing = !off.0 && (ship || ctl.piloted().is_some());
+    let showing = !off.0 && !player.dead && (ship || ctl.piloted().is_some());
     let visibility = if menu.up() || hidden.off_screen() { Visibility::Hidden } else { Visibility::Inherited };
     for (e, row, mut vis) in &mut rows {
         if showing && (row.0, row.1, row.2, row.3) == (ship, classic, gear, throttle) {
@@ -339,7 +339,8 @@ fn bar_piece(w: u32, h: u32, px: &[u8], (x0, x1): (u32, u32), red: bool) -> Imag
 }
 
 /// The ride's HUD each frame (see the module notes): made at the ride's first frame (`make`; the bar not with the HUD off for the
-/// level, `off`), removed when it ends (also on the frame it is left: the body's HUD is the HUD again); the fade stepped, each node
+/// level, `off`), removed when it ends (also on the frame it is left: the body's HUD is the HUD again) and while the player is dead in it,
+/// in a chopper that falls with him (whoever he has next, in a chair of a transport, gets it anew); the fade stepped, each node
 /// tinted by it, the bar's fill set to the hummer's hit points and drawn with its flash, its frame red while the blink is (#663,
 /// `RideHud::step`), the leave line alone or beside the righting's (`Lines`, #635), and the whole hidden while the Squad Command menu,
 /// the map editor's edit mode or a turret's HUD is up. A chopper's has no bar here, and its bottom row goes in the air in the view from its pilot's eyes
@@ -350,9 +351,12 @@ pub(super) fn update(mut commands: Commands, mut ctl: ResMut<VehicleControl>, mu
           time: Res<Time>, player: Res<Player>, scenery: Res<super::scenery::Scenery>, off: Res<hud::HudOff>,
           mut roots: Query<(Entity, &mut Visibility), With<VehicleHudRoot>>, mut parts: Query<(Entity, &Part, &mut ImageNode, &mut Node)>,
           righting: Res<super::vehicle_righting::Righting>, mut lines: Query<(&Lines, &mut Visibility), Without<VehicleHudRoot>>) {
-    let Some(s) = ctl.session.as_mut().filter(|s| !s.ending) else {
+    let Some(s) = ctl.session.as_mut().filter(|s| !s.ending && !player.dead) else {
         for (e, _) in &roots {
             commands.entity(e).despawn();
+        }
+        if let Some(s) = ctl.session.as_mut() {
+            s.hud = default();
         }
         return;
     };

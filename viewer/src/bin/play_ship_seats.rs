@@ -1070,13 +1070,20 @@ mod tests {
         assert!(!gone(&world::Arena::flat(0.0), &mut squad, false) && manned(ship), "with no deck to stand on");
     }
 
-    /// A pilot is met in his seat as the others are in theirs: the AI has him where his body is, what flies and spreads doesn't pass him by, and he isn't
-    /// safe there. Who stands at a Shrike's console is left alone, as before.
+    /// A pilot is met in his seat as the others are in theirs: the AI has him where his body is, and so has whatever hits (play_vehicles.rs `met`, play_missile.rs
+    /// `met_root`), by which he loses what a passenger does. So with who stands at a Shrike's console, where he stands.
     #[test]
     fn a_pilot_can_be_hit_in_his_seat() {
         let _seats = alone();
         let frame = Transform::from_xyz(8.0, 3.0, -5.0).with_rotation(Quat::from_rotation_y(0.7));
-        let (mut pilot, mut copilot, shrike) = (somebody(43), somebody(44), somebody(45));
+        let (mut pilot, mut copilot, mut shrike) = (somebody(43), somebody(44), somebody(45));
+        let (game, even) = (Game::empty(default()), damage::Difficulty { n: 0, name: "none" });
+        let hit = |p: &mut Player| {
+            let (before, amount) = (p.health, damage::Hit::new(20.0, "a hit", 1).on(p, &game, &even));
+            p.lose_health(amount);
+            before - p.health
+        };
+        let stands = |p: &Player| vehicles::met(p).at == p.position && missile::met_root(p) == missile::root_point(p);
         for model in [Model::Phoenix, Model::Atlas] {
             sit(&mut pilot, (Entity::PLACEHOLDER, model), 0, frame, None, true, false);
             sit(&mut copilot, (Entity::PLACEHOLDER, model), 1, frame, None, false, false);
@@ -1085,11 +1092,12 @@ mod tests {
                 assert!(hips.distance(p.position) < 1e-3, "{model:?}: {hips} and {}", p.position);
             }
             ship_flight::with_pilot(pilot.who(), || {
-                assert!(vehicles::parks(&pilot) && !vehicles::passed_over(&pilot) && !vehicles::safe_inside(&pilot), "{model:?}");
-                assert!(!vehicles::passed_over(&copilot) && !vehicles::safe_inside(&copilot));
+                assert!(vehicles::parks(&pilot) && stands(&pilot) && stands(&copilot), "{model:?}");
+                let lost = hit(&mut pilot);
+                assert!(lost > 0.0 && hit(&mut copilot) == lost, "{model:?}: {lost}");
             });
         }
-        ship_flight::with_pilot(shrike.who(), || assert!(vehicles::passed_over(&shrike)));
+        ship_flight::with_pilot(shrike.who(), || assert!(vehicles::parks(&shrike) && stands(&shrike) && hit(&mut shrike) > 0.0));
     }
 
     /// The target ring opens on a seat as it does on a gun, though the guns' turn closes it in each frame for want of a target, goes on so over to the next

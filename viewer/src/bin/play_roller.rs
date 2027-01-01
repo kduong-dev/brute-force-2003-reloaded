@@ -207,18 +207,18 @@ fn in_world<'a>(player: &'a Player, squad: &'a Squad) -> Vec<&'a Player> {
 
 /// The target search (FUN_001483e0) of `r` at `at`: the nearest living character hostile to the
 /// bomb's team by the team table (0x3ffd80, `damage::hostile`), not its owner, whose hips
-/// (`missile::root_point`: the character's node, the frame position FUN_001483e0 measures to) are
+/// (`missile::met_root`: the character's node, the frame position FUN_001483e0 measures to) are
 /// within the radius (3D, squared) and in sight (`clear`); with a living target, only one within
 /// half its distance replaces it. No cone, no early exit: the nearest clear one wins.
 fn search(r: &mut Roller, at: Vec3, units: &[&Player], log: bool, now: f32) {
     let mut best = r.radius * r.radius;
     let current = r.target.and_then(|w| units.iter().find(|u| u.who() == w)).filter(|u| !u.dead);
     if let Some(t) = current {
-        best = best.min((super::missile::root_point(t).distance(at) * 0.5).powi(2));
+        best = best.min((super::missile::met_root(t).distance(at) * 0.5).powi(2));
     }
     let mut found = None;
     for u in units.iter().filter(|u| !u.dead && Some(u.who()) != r.owner && super::damage::hostile(r.team, u.team)) {
-        let hips = super::missile::root_point(u);
+        let hips = super::missile::met_root(u);
         let d2 = hips.distance_squared(at);
         if d2 >= best {
             if log && d2 < r.radius * r.radius {
@@ -285,7 +285,7 @@ fn tick(r: &mut Roller, at: Vec3, units: &[&Player], dt: f32, now: f32, log: boo
         r.research = r.researches;
     }
     if let Some(t) = r.target.and_then(|w| units.iter().find(|u| u.who() == w)) {
-        let hips = super::missile::root_point(t);
+        let hips = super::missile::met_root(t);
         if clear(at, hips) {
             r.out_of_sight = false;
             r.grace = GRACE;

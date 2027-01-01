@@ -103,11 +103,12 @@ const MOVED: f32 = 0.02;
 /// Where a dead character's body is now: its ragdoll's root once the death has built one (0x1271a0
 /// writes it into the character's node each step, the point the death camera, the blood pool and the
 /// memory chip go by: `Ragdoll::root`), else where it died (a body with no ragdoll yet, or one whose
-/// death never made one: `missile::root_point`, the node the game's own attachments and blasts
-/// read). Not the character's `position`, which stops at the death. The Phase's pick reads it too, for
+/// death never made one: `missile::met_root`, the node the game's own attachments and blasts
+/// read, which one dead at a chopper's controls has in his seat while it falls). Not the character's
+/// `position`, which stops at the death. The Phase's pick reads it too, for
 /// every character in the world, the living's root node and the dead's (#206, play_phase.rs).
 pub(super) fn body_point(u: &Player) -> Vec3 {
-    u.ragdoll.as_ref().map_or_else(|| missile::root_point(u), |r| r.root())
+    u.ragdoll.as_ref().map_or_else(|| missile::met_root(u), |r| r.root())
 }
 
 /// The nearest of `bodies` (their own points) to a character standing at `at` (his feet): the one

@@ -34,6 +34,9 @@ h_f7cee13f, a `<size>` and a phantom surface, no `radius`; all 41 `<h_0adb4e81>`
   feet at 50.182, 1 cm above, where the sampled test missed it (the strip hurt nothing; on main
   the 5 m sphere killed in 0.6 s). Nothing else moved: `touches` differs from `inside` only
   within those 5 cm.
+* **Whoever drives the player's hummer or flies his chopper** is in the box where he sits, as those who ride
+  with him are (`Actor::met`, Reloaded's own, [since 2027-01-01](../play/vehicles.md#vehicles-whoever-is-at-the-controls-can-be-hurt)).
+  Every other detector has him where his body is parked.
 * **Its falloff radius** (vtable +0x64, 0x1f8830) is the larger of `size`'s x and z
   (`Volume::falloff_radius`): e16's h_eb804541 (2 2 2, FLAME 20, falloff 1) has a radius of 2 m,
   so it deals half its amount 1 m from its middle. (The distance is 3D to the occupant's feet, and

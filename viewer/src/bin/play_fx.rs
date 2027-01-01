@@ -1341,7 +1341,8 @@ fn spawn_fx(
             // the demo's stand-in for the struck part's collision)
             let row = surface.and_then(|s| s.hit_effect.get(&ammo)).copied();
             if let (None, Some(kind)) = (effect, row.filter(|&k| k != 0)) {
-                let normal = Vec3::new(b.at.x - u.position.x, 0.0, b.at.z - u.position.z).normalize_or(back);
+                let middle = super::vehicles::met(u).at;
+                let normal = Vec3::new(b.at.x - middle.x, 0.0, b.at.z - middle.z).normalize_or(back);
                 from_data.push((kind, at, -back, normal, flesh_sp(&b), state.rng));
             }
             if let Some(sounds) = surface.and_then(|s| s.hit_sounds.get(&ammo)) {

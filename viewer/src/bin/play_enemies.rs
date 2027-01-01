@@ -1180,10 +1180,11 @@ pub fn lethal(u: &Player) -> f32 {
 /// type whose ALE effect is `pshield`, pshield_face.app with small-flare.tga), played once round
 /// the body (its middle, SHIELD_LOOK_HEIGHT m over the feet) through `Player::splashes`. B2: a hit
 /// the shield took showed a blue-white shimmer round the victim for ~0.5-1 s (takes 38, 39). Where
-/// the game places it (the body, a bone) isn't traced: the demo's.
+/// the game places it (the body, a bone) isn't traced: the demo's. Of whoever is at a vehicle's controls,
+/// round him in his seat (play_vehicles.rs `met`).
 fn shield_look(u: &mut Player, game: &Game) {
     let Some(effect) = game.character_type(u.kind).and_then(|t| t.shield.as_ref()).map(|s| s.hit_effect).filter(|&e| e != 0) else { return };
-    let at = u.position + Vec3::Y * (GROUND + SHIELD_LOOK_HEIGHT);
+    let at = super::vehicles::met(u).at + Vec3::Y * (GROUND + SHIELD_LOOK_HEIGHT);
     let effects = game.effect_types.get(&effect).map(|v| v.as_slice()).unwrap_or(&[]);
     if std::env::var("BF_ENEMY_LOG").is_ok() {
         println!("  shield hit-effect h_{effect:08x}: ALE effects {:x?} at {at:.2}", effects);

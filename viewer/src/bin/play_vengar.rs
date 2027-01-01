@@ -244,9 +244,10 @@ fn dashing(u: &Player) -> bool {
 }
 
 /// Where a character's body is (its physics body's place, char vtable +0x40): its position, raised
-/// by a jump.
+/// by a jump; at the controls of a hummer or a chopper, in his seat (play_vehicles.rs `met`).
 fn body(u: &Player) -> Vec3 {
-    u.position + Vec3::Y * u.height
+    let met = super::vehicles::met(u);
+    met.at + Vec3::Y * met.height
 }
 
 /// His facing on the ground (the model faces -z at yaw 0).
@@ -303,7 +304,8 @@ fn charge(mut commands: Commands, mut player: ResMut<Player>, mut squad: ResMut<
             // the effect type on it (FUN_000def50 at its body): its sound, and the ALE effects due at
             // once. Its one effect, vengar_hit, has a creation-time of 6.9e28 s (`EffectType::starts`):
             // it never shows, as in takes 08 and 22
-            let at = Transform::from_translation(body(v)).with_rotation(Quat::from_rotation_y(v.yaw));
+            let met = super::vehicles::met(v);
+            let at = Transform::from_translation(body(v)).with_rotation(Quat::from_rotation_y(met.yaw));
             if let Some(fx) = game.0.effect_type_defs.get(&cfg.hit_effect).cloned() {
                 let now_due = fx.effects.iter().zip(fx.starts.iter().chain(std::iter::repeat(&0.0))).filter(|&(_, &s)| s <= 0.0).map(|(&e, _)| e);
                 let due: Vec<u32> = now_due.chain([fx.light]).filter(|&e| e != 0).collect();
@@ -317,7 +319,7 @@ fn charge(mut commands: Commands, mut player: ResMut<Player>, mut squad: ResMut<
             // the damage (FUN_00223160: a bare record, no hit part, no shooter's factors)
             let mut hit = damage::Hit::new(cfg.damage, "the charge", DAMAGE_TYPE).source(who).from_slot(slot);
             let amount = hit.land(v, &game.0, &difficulty, now);
-            let shove = knock_back(velocity, &cfg, v.position);
+            let shove = knock_back(velocity, &cfg, met.at);
             let before = v.health;
             hurt(v, &game.0, amount, chatter::Cause::hit(&hit), shove.dir, at.translation, -1);
             // a kill: the knock-back on its ragdoll, once it's built

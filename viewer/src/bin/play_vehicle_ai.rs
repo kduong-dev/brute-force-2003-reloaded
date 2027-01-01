@@ -1,6 +1,5 @@
-//! Vehicles 6: the AI and a driven hummer (#558). Enemies see the driver in his seat and shoot at him through the hummer, whose hit
-//! points take the shots; they hear its engine; whoever is in its path when it comes on fast dives out of it, and a friend in its way
-//! steps aside first.
+//! Vehicles 6: the AI and a driven hummer (#558). Enemies see the driver in his seat and shoot at him there, as at whoever rides with
+//! him; they hear its engine; whoever is in its path when it comes on fast dives out of it, and a friend in its way steps aside first.
 //!
 //! **The game has no drivable hummer and no AI rule about one** (todo/vehicles-research/leads.md §2.7: no contact kind, and no goal
 //! drives, follows or avoids a vehicle), so every rule here is **the demo's own**, and each constant says so. What it is built from is
@@ -8,7 +7,7 @@
 //!
 //! * **The driver is the contact**, not a contact kind of its own (the ticket's two choices; #540's turrets are a kind of their own,
 //!   5, which for a hummer would mean a second copy of the scan, the pick and the attack goals). The body parked in the player's ride
-//!   (play_vehicles.rs `parks`: hidden beside the hummer since #554, and no target) is seen at the driver's seat inside the hummer
+//!   (play_vehicles.rs `parks`: beside the hummer since #554, where nobody sees it) is seen at the driver's seat inside the hummer
 //!   (`SEAT_SIDE`, `SEAT_HIPS`, `SEAT_HEAD`, `SEAT_FLOOR`: `seat_of`) and is a target again (play.rs `sight_list`); the attack goals'
 //!   list of characters has his head and hips there too (play_follow.rs `Lead::of`). Every rule about a character contact (kind 1: the
 //!   scan, the identification, the pair ray, the muzzle corridor, the attack check, the target pick, a squad's broadcast, the
@@ -23,20 +22,20 @@
 //!   and ATTACK_VARY's line end (play_brain.rs `line_of_sight`, `corridor` and `Sensor::sees_at`, play_vary.rs `clear_from`). Any other
 //!   ray meets the hummer as it always has, a muzzle's over its bonnet or a body's against its flank at someone across it too. The
 //!   hummer is open (its windows): the AI sees him through it.
-//! * **The shots meet the hummer** (the ticket's simple rule: its body shields him): an AI aims at the contact's hips, the seat, and the
-//!   shot's own ray (`shots::hit_normal`, which passes no object) meets the hull first. The hit is then a breakable object's, as a shot
-//!   at a barrel's (play_scenery.rs `hit_scenery`: the roll x the shooter's factors x the falloff, then the hummer's own factor for the
-//!   damage type, FUN_002232d0), and the driver takes nothing (#649, `vehicles::safe_inside`). The body parked beside the hummer is met
-//!   by no shot, bolt or missile on the way (play.rs's AI shots, play_bolts.rs `units_met`, play_missile.rs `tick` and its launch's
-//!   target): it is in the hummer. **The riders** (#561, play_vehicle_riders.rs: the mates who board with the player, in the front
-//!   passenger's seat and the two in the back) are seats of their own, seen as his is (`seat_points`, `seat_of`, `passes`), and are not
-//!   safe (the product owner's call: only the driver is, #649): unlike his, the AI's shots aimed at a rider pass the hummer and its cargo
-//!   (`shot_passes`: an instant ray, play.rs `step_player`; a bolt's sweeps, play_bolts.rs `Shot::past_ride`), so they meet the rider's
-//!   body in its seat (play.rs's AI shots, `ray_body`). Since #668 a rider is drawn sitting (play_vehicle_seated.rs): the bed's seats
+//! * **The shots at him pass the hummer too** (`shot_passes`: an instant ray, play.rs `step_player`; a bolt's sweeps, play_bolts.rs
+//!   `Shot::past_ride`), with its cargo: an AI aims at the contact's hips, and the shot meets his body in its seat (play.rs's AI shots,
+//!   `ray_body`; play_vehicles.rs `met`), not the hull in front of it. **The product owner's decision** of 2027-01-01, one rule for everyone
+//!   in a vehicle; before it the hull shielded him, the ticket's simple rule, and its hit points took his shots (#649). Any other shot
+//!   still meets the hull, as it meets a barrel (play_scenery.rs `hit_scenery`: the roll x the shooter's factors x the falloff, then the
+//!   hummer's own factor for the damage type, FUN_002232d0), one at somebody beyond it and one that goes wide of him outside it alike.
+//!   The body parked beside the hummer is met by nothing on the way: it is in the hummer.
+//! * **The riders** (#561, play_vehicle_riders.rs: the mates who board with the player, in the front passenger's seat and the two in the
+//!   back) are seats of their own, seen as his is (`seat_points`, `seat_of`, `passes`), and shot at so from the start (the product owner's
+//!   call). Since #668 a rider is drawn sitting (play_vehicle_seated.rs): the bed's seats
 //!   are on its side boxes (`seat_local`, the `BED_*` constants), a kneeler kneels on the floor (`kneel_local`), and the AI sees and aims
-//!   at a seated rider's posed pelvis and head (play_vehicle_seated.rs `points`, read in `watch`) rather than the seat's own points. Since
+//!   at a seated body's posed pelvis and head (play_vehicle_seated.rs `points`, read in `watch`) rather than the seat's own points. Since
 //!   #984 the cab has seats to sit on (play_vehicle_cab.rs), and the driver's and the front passenger's are over them (`SEAT_SIDE`,
-//!   `SEAT_BACK`); the driver is drawn on his too, and seen at the seat's own points as before.
+//!   `SEAT_BACK`); the driver is drawn on his too, and is seen where he is drawn since his shots pass the hull.
 //! * **The engine is heard** (`watch`): while the ride's hummer moves, the driver posts EVT_SOUND_QUIET_UNIDENTIFIED (52), the
 //!   movement noise (FUN_0001aeb0's event, every 0.5 s as its timer), from his seat, at a radius that grows with the speed
 //!   (`ENGINE_BASE`, `ENGINE_PER_SPEED`: play_hearing.rs `engine`); the hearing rule (FUN_0004d230) takes it to the hostile brains,
@@ -121,7 +120,7 @@ pub(super) const FEET_AHEAD: f32 = 0.45;
 /// #561's place on the floor, inside the panel (x -0.67..0.66), where the leads' Shrike kneel (0.49 m to its right, 0.38 to its left)
 /// stays clear of a rider sitting on the other side's box (its feet at x ∓0.53). In the cab a kneeler is on the seat's own floor.
 const BED_KNEEL_SIDE: f32 = 0.4;
-/// How near (m) the seat's head or hips a ray's end must be for the ray to be taken for one to the driver (`SeatPoints::ends`): the
+/// How near (m) the head or the hips of someone in the hummer a ray's end must be for the ray to be taken for one to him (`SeatPoints::ends`): the
 /// rays to him end on those two points (the sight ray at `Seen::head`, play_brain.rs `line_of_sight`; the muzzle's corridors at
 /// `Seen::head` and `Seen::hips`, `corridor`; the cover's flank test at the head, `Sensor::sees_at`), or play_vary.rs `LINE_MORE` past
 /// the hips (ATTACK_VARY's line, `clear_from`), and this is that and as much again to spare. **Invented**. A ray with an end anywhere
@@ -220,13 +219,13 @@ pub(super) fn ride_frame() -> Option<RideFrame> {
     SEATS.lock().ok()?.as_ref().map(|s| s.frame)
 }
 
-/// Who sits in the player's hummer and where the AI sees each one (`Seats::list`: the driver first, his seat's points; each rider's
-/// posed points), while a ride runs; empty on foot. What play_vehicle_gunners.rs keeps a rider's fire clear of (#679).
+/// Who sits in the player's hummer and where the AI sees each one (`Seats::list`: the driver first, each one's posed points), while a
+/// ride runs; empty on foot. What play_vehicle_gunners.rs keeps a rider's fire clear of (#679).
 pub(super) fn seated() -> Vec<(Who, Seat, SeatPoints)> {
     SEATS.lock().ok().and_then(|s| s.as_ref().map(|s| s.list.clone())).unwrap_or_default()
 }
 
-/// Where the AI sees the driver (`seat_of`, play.rs `sight_list`, play_follow.rs `Lead::of`): his hips (the contact's point: the aim,
+/// Where the AI sees one in a seat (`seat_of`, play.rs `sight_list`, play_follow.rs `Lead::of`): his hips (the contact's point: the aim,
 /// the reach, the field of view, the last place seen, `Seen::hips`, and the end of ATTACK_VARY's line), his head (the end of the sight
 /// ray, of the muzzle's first corridor and of the cover's flank test, `Seen::head`) and his feet (`Seen::feet`), in the world.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -237,7 +236,7 @@ pub(super) struct SeatPoints {
 }
 
 impl SeatPoints {
-    /// Whether the ray from `a` to `b` is one to the driver seen here: an end within `SEAT_END` of his head or his hips, the points the
+    /// Whether the ray from `a` to `b` is one to whoever is seen here: an end within `SEAT_END` of his head or his hips, the points the
     /// rays to him end on. Not a ray that only starts or ends inside the hummer's hull (`SEAT_END`'s notes).
     fn ends(&self, a: Vec3, b: Vec3) -> bool {
         [a, b].iter().any(|e| e.distance(self.head) <= SEAT_END || e.distance(self.hips) <= SEAT_END)
@@ -248,7 +247,7 @@ impl SeatPoints {
 /// centre at `door_z` along it: the driver's and the front passenger's `SEAT_SIDE` from the middle line on their sides, `SEAT_BACK` behind
 /// the doors' centre (`SEAT_HIPS`, `SEAT_HEAD`, `SEAT_FLOOR`, the feet on the floor under the hips), the back's on the bed's side boxes
 /// (`BED_SIDE`, `BED_Z`, `BED_FLOOR`, `BED_HIPS`, `BED_HEAD`; the feet on the bed's floor at `BED_FEET`, the box being
-/// under the hips). Where the AI sees each one sitting (a rider drawn seated, #668, by its posed pelvis and head instead:
+/// under the hips). Where the AI sees each one sitting (one drawn seated, #668, by its posed pelvis and head instead:
 /// play_vehicle_seated.rs `points`), where play_vehicle_riders.rs puts a rider's pelvis (#561) and where play_vehicle_seated.rs seats it.
 /// A chopper's pilot's (#985) is its cockpit's own (play_cockpit_design.rs `HIPS`), whatever the hull and the doors; no AI sees him there.
 /// A transport's cabin chair's (#973) is its chair's (play_chopper_board.rs `CHAIRS`, `CHAIR_HIPS`), on the cabin floor, and one of a ship's
@@ -321,26 +320,24 @@ pub(super) fn seat_of(u: &Player) -> Option<SeatPoints> {
 pub(super) fn passes(a: Vec3, b: Vec3) -> Option<Vec<u32>> {
     let seats = SEATS.lock().ok()?;
     let s = seats.as_ref()?;
-    s.list.iter().any(|(_, _, p)| p.ends(a, b)).then(|| s.own.clone())
+    to_anyone(&s.list, a, b).then(|| s.own.clone())
+}
+
+/// Whether the line from `a` to `b` is one to someone in the seats `list` (`passes`; `SeatPoints::ends`).
+fn to_anyone(list: &[(Who, Seat, SeatPoints)], a: Vec3, b: Vec3) -> bool {
+    list.iter().any(|(_, _, p)| p.ends(a, b))
 }
 
 /// The placed objects an AI's shot aimed at `aim` (the target's hips before the accuracy's miss, `Player::ai_hips`) passes (#561): the
-/// ride's hummer and its cargo when `aim` is a rider's hips or head (`SeatPoints::ends`), so the shot meets the rider's body in its seat
-/// (the product owner's call: the riders are not safe from fire); None for any other aim, the driver's among them, whose shots meet the
-/// hull (#558: only the driver is safe, #649). **The demo's own**: the hummer is open.
+/// ride's hummer and its cargo when `aim` is at the hips or the head of someone in it, its driver since 2027-01-01 as the riders before, so the
+/// shot meets the body in its seat (the product owner's calls: nobody in it is safe from fire); None for any other aim, whose shots meet
+/// the hull. **The demo's own**: the hummer is open.
 pub(super) fn shot_passes(aim: Vec3) -> Option<Vec<u32>> {
-    let seats = SEATS.lock().ok()?;
-    let s = seats.as_ref()?;
-    at_a_rider(&s.list, aim).then(|| s.own.clone())
+    passes(aim, aim)
 }
 
-/// Whether `aim` is a rider's hips or head among the seats `list` (`shot_passes`; `SeatPoints::ends`): not the driver's.
-fn at_a_rider(list: &[(Who, Seat, SeatPoints)], aim: Vec3) -> bool {
-    list.iter().any(|(_, seat, p)| *seat != Seat::Driver && p.ends(aim, aim))
-}
-
-/// The placed objects a shot aimed at a rider passes (`shot_passes`) while a ride runs, none on foot, and so does a rider's own shot from
-/// its seat (#679, play_vehicle_gunners.rs `past`, `ride_past`): what the sweeps of a bolt fired at a rider, or by one, leave out
+/// The placed objects a shot aimed at someone in the hummer passes (`shot_passes`) while a ride runs, none on foot, and so does a rider's own
+/// shot from its seat (#679, play_vehicle_gunners.rs `past`, `ride_past`): what the sweeps of a bolt fired at one in it, or by one, leave out
 /// (play_bolts.rs, `Shot::past_ride`), the ride's hummer and its cargo as they are when it sweeps.
 pub(super) fn ride_objects() -> Vec<u32> {
     SEATS.lock().ok().and_then(|s| s.as_ref().map(|s| s.own.clone())).unwrap_or_default()
@@ -594,7 +591,7 @@ pub fn plugin(app: &mut App) {
 
 /// The frame's look at the hummers, after this frame's drive and impacts (see the module notes):
 /// * the seats: while a ride runs (the ride's hummer, its driver's body parked), the driver's seat and each rider's (#561) where the
-///   hummer is now (`seat_points`; a rider drawn seated, #668, where its posed pelvis and head are, play_vehicle_seated.rs `points`) and
+///   hummer is now (`seat_points`; one drawn seated, #668, where its posed pelvis and head are, play_vehicle_seated.rs `points`) and
 ///   what a ray to them passes, for the next frame's sight list; cleared on foot;
 /// * the engine: while the ride's hummer moves at `ENGINE_MOVING` or more and hasn't flooded (`engine_runs`), its timer counted down,
 ///   and each time it runs out the driver posts the noise at `engine_radius` of the speed, from the seat (play_hearing.rs `engine`,
@@ -627,17 +624,15 @@ pub(super) fn watch(mut ai: ResMut<VehicleAi>, driving: Res<Driving>, ctl: Res<V
             let own = ai.ride.as_ref().map_or_else(Vec::new, |r| r.1.clone());
             let place = v.place();
             let at = |s: Seat| seat_points(s, place, v.hull.lo, v.hull.hi, v.door_z);
-            let points = at(Seat::Driver);
-            // (a rider drawn seated is seen where its posed body is, #668: its pelvis and head bones where its seat placed its root)
+            // (one drawn seated is seen where its posed body is, #668: its pelvis and head bones where its seat placed its root)
             let posed = |w: Who, s: Seat| std::iter::once(&*player).chain(squad.0.iter()).find(|m| m.who() == w)
                 .map_or(at(s), |m| super::vehicle_seated::points(m, at(s)));
-            let list: Vec<(Who, Seat, SeatPoints)> = std::iter::once((*driver, Seat::Driver, points))
-                .chain(vehicle_riders::riders().into_iter().map(|(w, s)| (w, s, posed(w, s)))).collect();
+            let list: Vec<(Who, Seat, SeatPoints)> = std::iter::once((*driver, Seat::Driver)).chain(vehicle_riders::riders())
+                .map(|(w, s)| (w, s, posed(w, s))).collect();
             if log {
                 for (w, s, p) in list.iter().filter(|x| !was.contains(&(x.0, x.1))) {
-                    println!("t {now:.2}: the AI sees {} in {}'s {} seat: hips at {:.2}, head at {:.2}; its rays to them pass objects {own:?} (#558{})",
-                             who_name(*w, &game.0), vehicles::name_of(v.name), s.name(), p.hips, p.head,
-                             if *s == Seat::Driver { "" } else { "; a rider, and the shots aimed at it pass them too: #561" });
+                    println!("t {now:.2}: the AI sees {} in {}'s {} seat: hips at {:.2}, head at {:.2}; its rays and its shots to them pass objects {own:?} (#558, #561)",
+                             who_name(*w, &game.0), vehicles::name_of(v.name), s.name(), p.hips, p.head);
                 }
             }
             for (w, _) in was.iter().filter(|x| !list.iter().any(|y| (y.0, y.1) == **x)) {
@@ -645,7 +640,7 @@ pub(super) fn watch(mut ai: ResMut<VehicleAi>, driving: Res<Driving>, ctl: Res<V
                     println!("t {now:.2}: {} is out of the hummer's seat: the AI sees them where they stand (#558, #561)", who_name(*w, &game.0));
                 }
             }
-            seat = Some(points);
+            seat = Some(at(Seat::Driver));
             set_seats(Some(Seats { list, own, frame: RideFrame { place, lo: v.hull.lo, hi: v.hull.hi, door_z: v.door_z } }));
         }
         None => {
@@ -933,18 +928,20 @@ mod tests {
         assert!(kneel_local(Seat::Front, LO, HI, door_z).abs_diff_eq(local(front.feet), 1e-4));
     }
 
-    /// #561: a shot aimed at a rider's hips or head is one that passes the hummer (the riders are not safe); one aimed at the driver's,
-    /// or a little off a rider's, isn't.
+    /// #561: a shot aimed at the hips or the head of someone in the hummer is one that passes it (none of them is safe, its driver neither
+    /// since 2027-01-01); one aimed a little off them, or at an empty seat, isn't.
     #[test]
-    fn a_shot_at_a_rider_passes_the_hummer() {
+    fn a_shot_at_someone_in_it_passes_the_hummer() {
         let (place, door_z) = e10_place();
         let at = |s: Seat| seat_points(s, place, LO, HI, door_z);
         let list = vec![(Who::Squad(3), Seat::Driver, at(Seat::Driver)), (Who::Squad(0), Seat::Front, at(Seat::Front)),
                         (Who::Squad(1), Seat::BackRight, at(Seat::BackRight))];
-        assert!(at_a_rider(&list, at(Seat::Front).hips) && at_a_rider(&list, at(Seat::BackRight).head));
-        assert!(!at_a_rider(&list, at(Seat::Driver).hips), "the driver's: the hull shields him");
-        assert!(!at_a_rider(&list, at(Seat::Front).hips + Vec3::Y * (SEAT_END + 0.05)));
-        assert!(!at_a_rider(&list, at(Seat::BackLeft).hips), "an empty seat");
+        let aimed = |aim: Vec3| to_anyone(&list, aim, aim);
+        for seat in [Seat::Driver, Seat::Front, Seat::BackRight] {
+            assert!(aimed(at(seat).hips) && aimed(at(seat).head), "{seat:?}");
+            assert!(!aimed(at(seat).hips + Vec3::Y * (SEAT_END + 0.05)), "{seat:?}: over his hips");
+        }
+        assert!(!aimed(at(Seat::BackLeft).hips), "an empty seat");
     }
 
     /// #558: a ray is one to the driver when an end is at his head or his hips, either way round: the sight ray, the muzzle's corridors

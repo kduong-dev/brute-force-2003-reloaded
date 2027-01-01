@@ -78,13 +78,14 @@
 //!    wreck reaches, its doors hanging out past the hummer's hull (`Vehicle::exit_wrecked`: x -2.41 to 2.27 against the hull's
 //!    -1.72 to 1.73; on the water where a hummer wrecked in a liquid has no dry ground to put the body on, #650), the camera back on it on foot
 //!    (`leave`); it is put out
-//!    **alive and unhurt** (#649, the product owner's decision: the driver takes no damage while inside the hummer, `vehicles::safe_inside`;
+//!    **alive, and not hurt by it** (#649, the product owner's decision, and kept since a driver can be hit in his seat, 2027-01-01,
+//!    play_vehicles.rs `met`: that is about what hits him there, not about the hummer's own end;
 //!    #559's first build hurt it 15 and let the blast do the rest, 40 of Tex's 115). The blast's area, which starts the next frame
-//!    and would reach it at its door, leaves it alone (`EffectSpawn::spares`); every other hit on it counts once it is out.
+//!    and would reach it at its door, leaves it alone (`EffectSpawn::spares`); every other hit on it counts.
 //!    **There is no knock-back**: the "throw" is the set-down at the door, and the wreck's body, thrown on past it, pushes the driver
 //!    aside without hurting him (#807, play_vehicle_impacts.rs `run_over`). **Riders** (#561, play_vehicle_riders.rs `all_out`) are put
 //!    out beyond the wreck's reach the same way, after the player, and are not spared the blast (the product owner's call: only the
-//!    driver is safe); with the player riding in another seat the one spared is the AI at the wheel, whose body stays parked beside it.
+//!    driver is); with the player riding in another seat the one spared is the AI at the wheel, whose body stays parked beside it.
 //!    Anyone else the wreck's collision overlaps when it is put in is set down beyond its doors too: the body itself when it
 //!    isn't in the ride and every character in `Squad`, which holds the squad's members **and the map's own characters, the enemies
 //!    and the NPCs among them**, each moved the same way (`clear_the_doors`). A character is overlapped where its body's axis, feet to
@@ -1096,7 +1097,7 @@ pub(super) fn wreck(mut commands: Commands, mut states: Query<&mut Wrecks>, mut 
             // `control`, so it is not one), which blasts with the ride not yet ended, and `control` would put the body out next frame; the
             // body is the parked one either way. The one spared is the driver (`VehicleControl::driver`), whoever the player controls: with the
             // player riding in another seat after a hand-over (#561) the AI at the wheel; the riders, put out by `control` with the player
-            // (play_vehicle_riders.rs `all_out`), are not spared (the product owner's call: only the driver is safe, #649)
+            // (play_vehicle_riders.rs `all_out`), are not spared (the product owner's call: only the driver is, #649)
             let rider = rides(&ctl, hum.object);
             let spared = if rider { ctl.driver() } else { None };
             hum.spared = spared;
@@ -1108,10 +1109,9 @@ pub(super) fn wreck(mut commands: Commands, mut states: Query<&mut Wrecks>, mut 
                          hum.object, killer.map_or(String::new(), |k| format!(" by {}", who_name(k, &game.0))), explosion_type(),
                          if rider { ", with the player in it" } else { "" });
             }
-            // (the rider is put out alive, #649: the driver takes no damage inside the hummer, and the blast above leaves the body `control`
-            // has just set down alone, so it takes no hurt of its own either: #559 hurt it 15 here). For a ride still running (the guard
-            // above: a kill after `control`, which none is now) the line prints a frame before `control` puts the body out; the body is
-            // parked, and safe, until then)
+            // (the driver is put out alive, #649: the blast above leaves the body `control` has just set down alone, so it takes no hurt of its
+            // own either: #559 hurt it 15 here. For a ride still running, the guard above, a kill after `control`, which none is now, the line
+            // prints a frame before `control` puts the body out)
             if let (Some(d), true) = (spared, log) {
                 if d == player.who() {
                     println!("t {now:.2}: the player is put out of {name}: health {:.1} of {:.1}, spared its blast", player.health, player.max_health);

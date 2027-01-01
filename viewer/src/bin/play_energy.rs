@@ -132,9 +132,10 @@ pub fn releases_bolts(kit: &super::grenade::GrenadeKit) -> bool {
 }
 
 /// Where a character's body is (world): where the ragdoll lies, for the dead; else where they
-/// stand.
+/// stand, or sit at the controls (play_vehicles.rs `met`).
 fn body_place(u: &Player) -> Vec3 {
-    if u.dead { u.body_at.unwrap_or(u.position) } else { u.position }
+    let at = super::vehicles::met(u).at;
+    if u.dead { u.body_at.unwrap_or(at) } else { at }
 }
 
 /// New blasts draw a bolt to every body in their radius; bolts crawl out, and strike: the
@@ -244,12 +245,11 @@ pub(super) fn strike(mut commands: Commands, time: Res<Time>, mut player: ResMut
         // m/s, as a Frag's): the Frag's stand-in, the root body struck at the root's place
         // (`grenade::hurt_by_blast`: the game's is the bone body the blast's ball met)
         if u.dead {
-            let root = super::missile::root_point(u);
+            let root = super::missile::met_root(u);
             let push = if kit.blast.push > 0.0 { kit.blast.push } else { BLAST_DEFAULT_PUSH };
             ragdoll::death_shoves(u, ragdoll::Target::Root, root, (root - b.from).normalize_or(Vec3::Y), damage, kit.blast.damage_type, push);
         }
-        // (the red tint is for a hit that took something: not the driver parked in a hummer, #649)
-        if leader && !super::vehicles::safe_inside(u) {
+        if leader {
             tint.0 = 0.0;
         }
         if std::env::var("BF_COMBAT_LOG").is_ok() {
