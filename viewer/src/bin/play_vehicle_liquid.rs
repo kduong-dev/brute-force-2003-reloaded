@@ -1013,7 +1013,7 @@ mod tests {
     /// map loaded it is where its level put it (`Vehicle::place`).
     fn hummer(object: u32, place: Mat4) -> Vehicle {
         let rig = super::super::driving::Rig { axle: hubs(0.0), tyre: [(Vec3::ZERO, Vec3::ZERO); 4], radius: 0.575, rolling: 0.645, axles: None };
-        Vehicle { name: bf_viewer::bf::hash::h("fv_hummer_0"), object: object as usize, rest: place, hull: hull(), solid: solid().into(), drawn: hull(), door_z: -0.42,
+        Vehicle { name: bf_viewer::bf::hash::h("fv_hummer_0"), object: object as usize, arch: 0, rest: place, hull: hull(), solid: solid().into(), drawn: hull(), door_z: -0.42,
                   rig: Some(rig), wreck: None }
     }
 
