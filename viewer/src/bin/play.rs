@@ -4766,6 +4766,13 @@ impl Player {
         }
     }
 
+    /// The weapon list opens for `HUD_LIST_TIME`: at a switch, a second gun drawn or stowed, and a special use's stow
+    /// and grab. In the game each of these changes a row of the panel, and a change to a gun sets both the panel's
+    /// timers anew (FUN_000cbec0), so a character's start's list and name end here too (#938, `panel_left`).
+    fn open_list(&mut self) {
+        (self.hud_list, self.panel_left) = (HUD_LIST_TIME, 0.0);
+    }
+
     /// A grenade throw (or set-down) cut short - by a hit reaction, or control handed over - before
     /// the grenade left the hand: it goes back into the inventory (the count dropped at the
     /// button).
@@ -5408,6 +5415,8 @@ fn squad_control(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     player.show_help = help;
     player.weapon_dirty = true;
     player.hud_list = 0.0;
+    // (#938) a start's list and name end here too: Reloaded's own. In the game each squad member's HUD entry has a
+    // panel of its own, its timers running from the round's start; Reloaded keeps the one panel
     (player.panel_left, player.panel_due) = (0.0, None);
     player.fire_state.drop_pull();
     for m in squad.0.iter_mut() {
@@ -9333,9 +9342,7 @@ fn start_switch(p: &mut Player, l: &Loaded) -> bool {
         p.sound_queue.push((SWITCH_SOUNDS[0], 0.9));
         p.switch_sound_in = SWITCH_SOUND_GAP;
     }
-    p.hud_list = HUD_LIST_TIME;
-    // (#938) a switch sets the panel's timers anew, so a start's end here
-    p.panel_left = 0.0;
+    p.open_list();
     if to < 2 && l.switch_clips[to].is_some() {
         p.switching = Some(Switching { to, time: 0.0, dropped: false, grabbed: false });
         p.aim_hold = 0.0;

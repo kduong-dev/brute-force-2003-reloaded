@@ -1,18 +1,28 @@
 //! The HUD's weapon panel as a character starts (#938).
 //!
-//! The game's panel has a row for each of two guns, and each row watches its own slot (its update 0xcb970,
-//! the state setter FUN_000cbec0): no gun, holstered, or in hand. A row that changes to a gun plays the
-//! switch's sound for where the gun now is (in hand e1e97460, holstered ff820fda) and sets the panel's two
-//! timers: the list's (+0x70, the other guns' rows) and the name's (+0x74, the held gun's name, a second
-//! longer). So the new characters of a next round or a replayed match make both sounds at once, list
-//! every gun and name it, with no switch animation. The panel counts the two down (FUN_000cc710) and fades
-//! each over its last half second (0xcc310), the alpha min(1, 2 x seconds left) squared.
+//! The game's panel has two rows, one for each weapon slot, whatever the guns, and each row watches its own
+//! slot (its update 0xcb970, the state setter FUN_000cbec0): no gun, holstered, or in hand. Every change of
+//! a row's state makes the switch's sound for where its gun now is: in hand e1e97460, holstered or no gun
+//! at all ff820fda (0xcbfc2-0xcbfe1). A change to a gun also sets the panel's two timers: the list's (+0x70,
+//! the other guns' rows) and the name's (+0x74, the held gun's name). A new character's rows are new, in
+//! none of the three states, so at their first update each sounds once: at a next round or a replayed match
+//! the two switch sounds play together and the panel lists the guns and names them, with no switch
+//! animation. With one gun the other row finds none, so both sounds still play; with none in hand it is
+//! ff820fda twice. The panel counts the timers down (its update 0xcc710) and fades what each holds up over
+//! its last half second (the list there, the name in FUN_000cc310), the alpha min(1, 2 x seconds left)
+//! squared.
 //!
-//! The times go by the view's size (FUN_000cb580: +0x60 / +0x64 full screen, +0x68 / +0x6c half).
-//! Reloaded draws one full view, so the full screen's are used: 2.0 and 3.0 s, as a switch's list goes
-//! 2.0 s after the draw in todo/71-saryl-99 take02. The squad deathmatch takes are split screen (todo/800
-//! take01: the second gun's row is gone by 1.5 s after the cut, the name by 2.5 s), which fits the half
-//! view's 1.4 and 2.4.
+//! The rows are still new when they first update, though the character's HUD entry is updated once as it is
+//! made (0xbd060, called at 0xba0bd): that update only sets the entry's bit 0 at +0xe8, which the
+//! constructor clears, and runs no child. By the next one the kit has been given and drawn (FUN_0008b300,
+//! FUN_0008b1f0, FUN_00123fa0).
+//!
+//! The times go by the view's size (FUN_000cb580: +0x60 full screen, +0x68 half), and the name's is a second
+//! more than the list's (FUN_000cbec0: a row that comes from any state but "no gun" sets it so). Reloaded
+//! draws one full view, so the full screen's are used: 2.0 and 3.0 s, as a switch's list goes 2.0 s after
+//! the draw in todo/71-saryl-99 take02. The squad deathmatch takes are split screen (todo/800 take01: the
+//! second gun's row is gone by 1.5 s after the cut, the name by 2.5 s), which fits the half view's 1.4 and
+//! 2.4.
 //!
 //! Which starts (`Start`): a match's, replayed ones too, and squad deathmatch's next round make both sounds
 //! (todo/800's takes; todo/dm-bots D1 and D6b for a deathmatch). A deathmatch's respawn lists the guns and
@@ -29,11 +39,10 @@ use super::*;
 /// for a full screen.
 pub const LIST_TIME: f32 = 2.0;
 /// How long (s) the held gun's name stays at a character's start: a second more than the list (FUN_000cbec0
-/// sets +0x74 to the list time + 1.0 for a holstered gun, and to the row's +0x64, 3.0 full screen, for one
-/// taken from nothing).
+/// sets +0x74 to the list time + 1.0 for a row that comes from any state but "no gun", a new row among them).
 pub const NAME_TIME: f32 = 3.0;
-/// The last part (s) of each timer over which what it holds up fades: min(1, 2 x left) (FUN_000cc710 for
-/// the list, 0xcc310 for the name).
+/// The last part (s) of each timer over which what it holds up fades: min(1, 2 x left) (0xcc710 for the
+/// list, FUN_000cc310 for the name).
 const FADE_TIME: f32 = 0.5;
 /// The sounds' volume, as a switch's (play.rs `start_switch`).
 const VOLUME: f32 = 0.9;
@@ -67,26 +76,21 @@ pub fn list_alpha(left: f32) -> f32 {
     alpha(left - (NAME_TIME - LIST_TIME))
 }
 
-/// The panel meets new character `p`'s guns (`l`): its rows change from nothing, so (`Start::Loud`) the
-/// holstered gun's sound and the held gun's start together, and the name's time begins, the list's with
-/// it. A character with one gun plays its draw alone, its row being the only one to change (inferred:
-/// no take has one). One with no gun makes nothing.
+/// The panel meets new character `p`'s guns (`l`). Both of the game's rows are new, whatever the guns, so
+/// (`Start::Loud`) two switch sounds start together: e1e97460 for a gun in hand and ff820fda for each row
+/// without one there, its gun holstered or its slot empty (FUN_000cbec0, 0xcbfc2-0xcbfe1). A character with
+/// a gun gets the name's time, the list's with it; one with no gun at all makes the two sounds and gets no
+/// time.
 pub fn open(p: &mut Player, l: &Loaded, start: Start) {
     let held = l.weapons.get(p.weapon).is_some_and(|w| !w.empty);
-    let stowed = l.weapons.iter().enumerate().any(|(i, w)| i != p.weapon && !w.empty);
-    if !held && !stowed {
-        return;
-    }
     if start == Start::Loud {
-        // (ff820fda for a holstered gun, e1e97460 for the one in hand: SWITCH_SOUNDS' two)
-        if stowed {
-            p.sound_queue.push((SWITCH_SOUNDS[0], VOLUME));
-        }
-        if held {
-            p.sound_queue.push((SWITCH_SOUNDS[1], VOLUME));
-        }
+        // (the other row first, ff820fda whether it holds a gun on the back or none; then the row of the slot in
+        // hand: e1e97460 for a gun there, ff820fda for an empty hand)
+        p.sound_queue.extend([(SWITCH_SOUNDS[0], VOLUME), (SWITCH_SOUNDS[usize::from(held)], VOLUME)]);
     }
-    p.panel_left = NAME_TIME;
+    if l.weapons.iter().any(|w| !w.empty) {
+        p.panel_left = NAME_TIME;
+    }
 }
 
 #[cfg(test)]
@@ -117,8 +121,8 @@ mod tests {
         assert_eq!(opened(two(), 0, Start::Quiet), (vec![], NAME_TIME));
     }
 
-    /// The rows that change are the ones with a gun: a one-gun character's start is its draw alone (inferred, see
-    /// `open`), an empty hand with a gun on the back holsters it alone, and a character with no gun makes and opens
+    /// Both rows sound at a start whatever the guns: a one-gun character's is the draw and the empty slot's
+    /// ff820fda, an empty hand makes ff820fda twice, and so does a character with no gun, whose panel opens on
     /// nothing. An empty slot's stand-in is no gun.
     #[test]
     fn a_start_goes_by_the_guns() {
@@ -127,14 +131,15 @@ mod tests {
             let (heard, left) = opened(guns, hand, Start::Loud);
             (heard.iter().map(|x| x.0).collect::<Vec<_>>(), left)
         };
-        assert_eq!(ids(vec![gun()], 0), (vec![0xE1E9_7460], NAME_TIME));
-        assert_eq!(ids(vec![gun(), none()], 0), (vec![0xE1E9_7460], NAME_TIME));
-        assert_eq!(ids(vec![none(), gun()], 0), (vec![0xFF82_0FDA], NAME_TIME));
-        assert_eq!(ids(vec![], 0), (vec![], 0.0));
-        assert_eq!(ids(vec![none(), none()], 0), (vec![], 0.0));
+        let (drawn, away) = (vec![0xFF82_0FDA, 0xE1E9_7460], vec![0xFF82_0FDA, 0xFF82_0FDA]);
+        assert_eq!(ids(vec![gun()], 0), (drawn.clone(), NAME_TIME));
+        assert_eq!(ids(vec![gun(), none()], 0), (drawn, NAME_TIME));
+        assert_eq!(ids(vec![none(), gun()], 0), (away.clone(), NAME_TIME));
+        assert_eq!(ids(vec![], 0), (away.clone(), 0.0));
+        assert_eq!(ids(vec![none(), none()], 0), (away, 0.0));
     }
 
-    /// Each timer holds up what it does whole until its last half second, then fades it as the square (0xcc310's
+    /// Each timer holds up what it does whole until its last half second, then fades it as the square (the game's
     /// min(1, 2 x left), squared), the list's a second sooner than the name's; 2.0 and 3.0 s on a full screen.
     #[test]
     fn a_starts_list_and_name_fade() {

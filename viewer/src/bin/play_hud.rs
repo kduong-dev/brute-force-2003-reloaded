@@ -2097,8 +2097,8 @@ fn update_hud_widgets(
                                 n.height = height;
                             }
                         }
-                        // (a start's name lies over a whole icon, todo/800 take01: a pickup's over a faint one)
-                        let faint = if r == 0 && name_shown && !list && start_name <= 0.0 { ICON_UNDER_NAME + (1.0 - ICON_UNDER_NAME) * (1.0 - name_alpha) } else { 1.0 };
+                        // (faint under a pickup's name only: a start's name lies over a whole icon, todo/800 take01)
+                        let faint = if r == 0 && name_shown && !list { ICON_UNDER_NAME + (1.0 - ICON_UNDER_NAME) * (1.0 - name_alpha) } else { 1.0 };
                         if let (Some(mut img), Some(h)) = (img, h) {
                             if img.image != h { img.image = h; }
                             let c = Color::srgba(1.0, 1.0, 1.0, faint * fade);
