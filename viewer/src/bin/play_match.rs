@@ -596,10 +596,11 @@ fn match_winner(rounds: [u32; 2], limit: u32) -> Outcome {
 /// The next round (FUN_00088980, `round` its number): every character of both teams removed,
 /// living or dead (FUN_00088b70), and made again, a fresh character of its type each
 /// (`testsquad::fresh`; its body made by `spawn_player`) with the loadout it started the match with
-/// (#795: a Reloaded preset's guns, `enemy.weapons`, play_bots.rs `TeamSquad::guns`) and full
-/// clips; the player keeps the member it controls (#800 take11, take12: the footage's, where the
-/// leads read the type it picked); the squad's shared store emptied (FUN_0014bc50 on the squad's
-/// store: `inventory::stock` gives the start's again as the body is made) and a new follow camera
+/// (#795: a Reloaded preset's guns, `enemy.weapons`, play_bots.rs `TeamSquad::guns`), full
+/// clips and its type's full hit points at once (`fresh_hit_points`, #796); the player keeps the
+/// member it controls (#800 take11, take12: the footage's, where the leads read the type it
+/// picked); the squad's shared store emptied (FUN_0014bc50 on the squad's store:
+/// `inventory::stock` gives the start's again as the body is made) and a new follow camera
 /// (`camera::Rig::default`: made with the character, its cut flag set). Each character let go of
 /// the cover and hide points its brain held (`cover::dead`, `hide::dead`, as a death does) and put
 /// on one clock, the latest of theirs (a dead one's stopped at its death). Started by the match's
@@ -614,6 +615,7 @@ fn next_round(commands: &mut Commands, player: &mut Player, squad: &mut Squad, s
     hide::dead(player, graph.as_deref_mut());
     let mut fresh = testsquad::fresh(player.character, player.kind, player, true);
     fresh.enemy.weapons = player.enemy.weapons.clone();
+    fresh_hit_points(&mut fresh, player);
     (fresh.grenades, fresh.medkits, fresh.medkit_kind, fresh.others, fresh.stocked, fresh.item) = (vec![], 0, 0, vec![], false, None);
     fresh.rig = camera::Rig::default();
     fresh.sim_time = clock;
@@ -632,12 +634,22 @@ fn next_round(commands: &mut Commands, player: &mut Player, squad: &mut Squad, s
         // has one today: only a deathmatch's slot bots do, made again by play_slots.rs)
         fresh.bot_difficulty = m.bot_difficulty;
         fresh.enemy.weapons = m.enemy.weapons.clone();
+        fresh_hit_points(&mut fresh, m);
         fresh.sim_time = clock;
         take_body(m, commands);
         *m = fresh;
         respawned.push(i);
     }
     play_bots::start_round(player, squad, start, &respawned, round);
+}
+
+/// Gives the next round's fresh character `fresh` the most hit points of `old`, whose place it
+/// takes and whose type it is, as its own and full. `spawn_unit` sets them at the load of the body,
+/// a frame on, and until then `Player::new`'s 100 would stand: the HUD's health flash compares each
+/// member's health with the last it saw (play_hud.rs `update_flashes`), so a look in between would
+/// read the fall to the type's 70 or 75 as a hit, a red portrait for a second (#796).
+fn fresh_hit_points(fresh: &mut Player, old: &Player) {
+    (fresh.health, fresh.max_health) = (old.max_health, old.max_health);
 }
 
 /// A character's body out of the world (the next round's FUN_00088b70 removes every character):
@@ -1132,6 +1144,40 @@ mod tests {
         assert_eq!(squad.0[1].team, damage::BOT_TEAMS[0]);
         assert!(squad.0[1].npc.is_some_and(|n| n.id == 9 && n.fight), "the enemy still fights");
         assert!(std::iter::once(&player).chain(squad.0.iter()).all(|u| u.sim_time == 9.0), "one clock, the latest");
+    }
+
+    /// #796: at a new round the portraits' health flash finds no fall. Each fresh character has
+    /// the type's hit points from the round change on (70 and 75 here, sdm_e34's Feral Colonist's
+    /// and the Meancast's), so neither the HUD's look before its body loads nor the one after, when
+    /// `spawn_unit` sets them again, reads a hit (with `Player::new`'s 100 in between, the second
+    /// would).
+    #[test]
+    fn a_new_rounds_characters_never_read_as_hit() {
+        use crate::portrait_parts::{FaceTint, Flash};
+        let mut world = World::new();
+        let mut player = member(3, 0);
+        (player.health, player.max_health) = (70.0, 70.0);
+        let mut mate = member(2, 0);
+        (mate.health, mate.max_health) = (75.0, 75.0);
+        let mut squad = Squad(vec![mate]);
+        let mut flashes = [Flash::default(); 2];
+        // (one look of the HUD at the player's and the squadmate's portraits)
+        let mut look = |player: &Player, squad: &Squad| {
+            for (flash, u) in flashes.iter_mut().zip([player, &squad.0[0]]) {
+                flash.update(u.health, u.max_health, 1.0 / 15.0);
+                assert_eq!(flash.face, FaceTint::White, "{} of {}", u.health, u.max_health);
+            }
+        };
+        look(&player, &squad);
+        let mut commands = world.commands();
+        next_round(&mut commands, &mut player, &mut squad, None, 2, None);
+        world.flush();
+        assert_eq!((player.health, player.max_health, squad.0[0].health, squad.0[0].max_health), (70.0, 70.0, 75.0, 75.0));
+        look(&player, &squad);
+        // (the bodies loaded: `spawn_unit` sets the types' hit points)
+        (player.health, player.max_health) = (70.0, 70.0);
+        (squad.0[0].health, squad.0[0].max_health) = (75.0, 75.0);
+        look(&player, &squad);
     }
 
     /// `BF_MATCH`'s two limits: minutes in seconds, `-` or 0 for none.

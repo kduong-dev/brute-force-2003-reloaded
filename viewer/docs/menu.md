@@ -770,10 +770,12 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     * **The next round** (FUN_00088980, when the countdown runs out): a cut to black and a linear
       1.0 s fade from it (FUN_00069780 from 0x88320, `mission::Fade::start_now`), control back from
       that frame (the cutscene bit cleared, 0x88a11). Every character is taken away and made again
-      at full health with its loadout and nothing more (FUN_00088b70 empties the squad's store: the
-      grenades, medkits and items picked up go, and the ammo reserve is stocked again from the
-      loadout, `ammo::Reserve::restock`), on swapped sides (below); each player keeps the member it
-      controlled. The world is swept as FUN_00088cf0 sweeps it (each module's `round_sweep`, from
+      at full health (its type's hit points at once, before its body is loaded, so the radar's
+      portraits flash nothing, #796: play_match.rs `fresh_hit_points`,
+      [play/radar.md](play/radar.md)) with its loadout and nothing more (FUN_00088b70 empties the
+      squad's store: the grenades, medkits and items picked up go, and the ammo reserve is stocked
+      again from the loadout, `ammo::Reserve::restock`), on swapped sides (below); each player keeps
+      the member it controlled. The world is swept as FUN_00088cf0 sweeps it (each module's `round_sweep`, from
       play_match.rs `restart_world`): the bodies, the dropped guns still counting down (`Vanish`),
       the grenades thrown, every mine placed or live (an inventory grenade with +0x1bc bit 1: a
       disarmed Sentry stays), every bolt and missile, and the blasts and gas clouds still going (the
