@@ -16,6 +16,7 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 - In squad deathmatch, the Shrike Raiders now start with their Hunter Lord's three Sonic grenades, as in the original.
 - Most hand guns, several grenades, some pickups and a number of level objects are now drawn with their detailed models up close: in the hand, on the ground and in the map editor's pictures. Before, they had the rough models the original only uses far away.
 - The main menu's description of CAMPAIGN no longer speaks of a System Link network: it now reads "host/join a session over a network".
+- Shots, and the AI's line of sight, no longer pass now and then through a wall or a rock they only just clip. The last grenades that could fly through a closed door bounce off it too.
 
 ## [0.2.2] - 2027-01-01
 

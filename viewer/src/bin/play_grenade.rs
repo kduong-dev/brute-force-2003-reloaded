@@ -1513,6 +1513,46 @@ mod tests {
         assert!(at.x < 2.0 - 0.05 && (n - Vec3::Y).length() < 1e-4, "{at} {n}");
     }
 
+    /// #1018, #997: a grenade's step stops at a thin closed door. A slab 0.24 m thick (e16's gate h_06676419 is 0.36 m), a
+    /// hard throw's steps at 15, 30 and 60 fps (1.7, 0.85 and 0.43 m), straight and 35 degrees off square, from starts 5 cm
+    /// apart over one step: each that gets the ball to the near face is put there, the rest are left. A step passing 10 cm
+    /// beside its end is left alone. And a door in a cell of the arena's index the step only clips is met too (#997: the ray
+    /// never looked in it, and the grenade flew through).
+    #[test]
+    fn a_grenade_stops_at_a_thin_door() {
+        let (up, across) = (Vec3::Y * 3.0, Vec3::Z * 4.0);
+        let slab: Vec<_> = [quad(Vec3::new(2.0, 0.0, -2.0), up, across), quad(Vec3::new(2.24, 0.0, -2.0), up, across)].concat();
+        let a = world::Arena::flat(0.0).with_piece(&slab, Mat4::IDENTITY).0;
+        let slant = 35f32.to_radians();
+        for len in [1.7f32, 0.85, 0.43] {
+            for way in [Vec3::X, Vec3::new(slant.cos(), 0.0, slant.sin())] {
+                for k in 0..=(len / 0.05) as u32 {
+                    let away = k as f32 * 0.05;
+                    let from = Vec3::new(2.0 - GRENADE_RADIUS - away, 1.0, -0.5);
+                    // (how far along the step the ball touches the face)
+                    let touch = away / way.x;
+                    let met = through(&a, from, from + way * len, GRENADE_RADIUS);
+                    if touch < len - GRENADE_RADIUS * FACE_SLACK {
+                        let (at, n) = met.unwrap_or_else(|| panic!("through it: {len} {way} {k}"));
+                        assert!((at.x - (2.0 - GRENADE_RADIUS)).abs() < 1e-3 && (n + Vec3::X).length() < 1e-4, "{len} {way} {k}: {at} {n}");
+                    } else {
+                        assert!(met.is_none(), "short of it: {len} {way} {k}");
+                    }
+                }
+            }
+            let beside = Vec3::new(2.0 - len * 0.5, 1.0, 2.1);
+            assert!(through(&a, beside, beside + Vec3::X * len, GRENADE_RADIUS).is_none(), "beside it: {len}");
+        }
+        // a thin door all in cell (1, 0), in the plane x + z = 4: a step from (1.2, 1, 1) towards +x +z meets it 1.27 m along,
+        // in a stretch of that cell 0.28 m long
+        let door = [([Vec3::new(2.02, 0.5, 1.98), Vec3::new(2.18, 0.5, 1.82), Vec3::new(2.10, 1.6, 1.90)], 0)];
+        let b = world::Arena::flat(0.0).with_piece(&door, Mat4::IDENTITY).0;
+        let (from, way) = (Vec3::new(1.2, 1.0, 1.0), Vec3::new(1.0, 0.0, 1.0).normalize());
+        let (at, n) = through(&b, from, from + way * 1.7, GRENADE_RADIUS).expect("the door is met");
+        let face = from + way * (1.8 / std::f32::consts::SQRT_2 - GRENADE_RADIUS);
+        assert!((at - face).length() < 1e-3 && (n + way).length() < 1e-4, "{at} {n}");
+    }
+
     /// #917: a wall's turn takes the speed into it out and `rebound` of it back out, along the ground; a face's the
     /// floor's rule along its normal; a steep face's leaves only the speed along it.
     #[test]
