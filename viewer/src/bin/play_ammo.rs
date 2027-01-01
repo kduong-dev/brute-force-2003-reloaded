@@ -203,7 +203,7 @@ pub(super) fn ammo_item(game: &Game, ammo_type: i64) -> Option<u32> {
 /// have it (`AMMO_ITEMS`: category 1, its ammo-type, STACK_LIMITS' stack-limit, listed (h_1852ab6c), use
 /// type 4 (h_1ee2f4ed), its name), for a map whose data doesn't define it; None for any other name. For
 /// Reloaded's own types alone (play_inventory.rs `own_item_info`): the game's multiplayer types know
-/// only what the loaded data defines, as the game does.
+/// only what the loaded data defines.
 pub(super) fn fallback_item(kind: u32) -> Option<super::inventory::ItemInfo> {
     let &(_, ammo_type, label) = AMMO_ITEMS.iter().find(|&&(k, ..)| k == kind)?;
     let &(_, limit) = STACK_LIMITS.iter().find(|&&(t, _)| t == ammo_type)?;

@@ -237,7 +237,7 @@ fn own_characters(types: &[Option<&CharacterType>]) -> bool {
 /// else the ammo item of that name as the data has it elsewhere (play_ammo.rs `fallback_item`). So
 /// their rounds don't go by the map played (#813): mp1's data has no Particle Ammo and mp2's no Sonic,
 /// which the Red Hand, and Private Cogburn and the Filthy Mutant carry. The game's own types keep
-/// `item_info` alone: the game knows only what its data defines.
+/// `item_info` alone, which knows only what the loaded data defines.
 fn own_item_info(game: &Game, kind: u32) -> Option<ItemInfo> {
     item_info(game, kind).or_else(|| super::ammo::fallback_item(kind))
 }
@@ -455,7 +455,7 @@ fn start(mut commands: Commands, game: Res<GameData>, spawns: Option<Res<super::
     let own = own_squad(&types) || own_characters(&types);
     let typed = spawns.0.is_empty() && !restored && test.is_none() && (typed_squad(&types) || own);
     // (the items of Reloaded's own types are read wherever the map's data has them or not,
-    // `own_item_info`; the game's types know only what it defines, as the game does)
+    // `own_item_info`; the game's types know only what it defines)
     let info = |k: u32| if own { own_item_info(&game.0, k) } else { item_info(&game.0, k) };
     let (from_types, topped) = if !typed {
         (vec![], vec![])

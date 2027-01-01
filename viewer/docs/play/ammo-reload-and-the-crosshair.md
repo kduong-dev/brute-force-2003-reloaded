@@ -58,7 +58,7 @@ in the code), checked against the weapon takes in `todo/49-*` … `todo/68-*`.
     that they match the game's (the lead's choice, told to the product owner). Each carries rounds
     for its own gun, so none needs the top-up on any map. A new round and a respawn start with the
     same counts.
-  * **Our types' rounds don't go by the map.** The game knows an item only where the map's data,
+  * **Our types' rounds don't go by the map.** Reloaded's item table has an item only where the map's data,
     or e01's loaded beside it, defines it, and Reloaded's own types carry some that neither does:
     mp1 has no Particle Ammo and mp2 no Sonic, so the Red Hand on mp1, and Private Cogburn and the
     Filthy Mutant on mp2, would read "N / 0". For our own squads and characters the data's record of
