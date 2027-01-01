@@ -1082,6 +1082,8 @@ fn own_keys(rules: &match_rules::Rules) -> Vec<u32> {
 /// Put a loaded map in place to play (its resources; `setup` and the plugins spawn it as
 /// AppState::Playing begins).
 pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::Rules) {
+    // (the run's maps counted, for the memory log and the hook that plays them again: play_memory.rs)
+    memory::map_begins();
     score_board::begin(commands);
     results::begin(commands);
     let LoadedMap { mut game, level, deathmatch, map, test } = map;
@@ -1964,6 +1966,8 @@ fn main() {
         // (the world's pair table for the deathmatch bots' sight, #928: its resource alone, no system; its pass runs in
         // `update_player`, before the brains)
         .add_plugins(pair_table::plugin)
+        // (the memory log and the hook that plays a match again, #1058: systems only with those hooks)
+        .add_plugins(memory::plugin)
         .init_resource::<UsePanel>()
         .init_resource::<AiHits>()
         .init_resource::<GameRandom>()
@@ -2331,6 +2335,8 @@ mod demo_music;
 mod sound_classes;
 #[path = "play_determinism.rs"]
 mod determinism;
+#[path = "play_memory.rs"]
+mod memory;
 #[path = "play_first_person.rs"]
 mod first_person;
 #[path = "play_turrets.rs"]

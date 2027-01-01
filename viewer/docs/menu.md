@@ -2313,7 +2313,9 @@ is ignored, as CDX ignores input while its list moves;
 `BF_MENU_SHOT_FRAME=<n>` takes the shot at frame n (screenshots step a fixed 1/60 s a frame, to
 catch the animations); `BF_MENU_GO=1` plays the picked map (on `multiplayer`, `dm_type`,
 `sdm_type`, `setup` or `bots`: the picked mode's first map), or on EDITOR opens the map editor
-on the test map, the editor's menu's TEST LEVEL (the screenshot hook runs on into it);
+on the test map, the editor's menu's TEST LEVEL (the screenshot hook runs on into it); it does so once a
+run, or with `BF_TEST_AGAIN=<n>` each time the front end is back, for n maps (#1058:
+[testtools/memory.md](testtools/memory.md));
 `BF_MUTE=1` keeps the front end silent (#447: the menu music, the menu sounds and the opening
 and credits movies' sound start nothing; it was read only by the map's sound, so a muted run that
 reached the menus played the music on the PC), and `BF_SOUND_LOG=1` prints each front-end sound as
