@@ -1409,8 +1409,9 @@ fn squad_around(start: usize, origin: Option<(Vec3, f32)>, deathmatch: bool, spa
 /// place (a map's start, the map editor's play from here), its whole spacing round the flat
 /// floor's origin; on the floor (under `origin`'s height + 1 m; on the map editor's ground on its
 /// terrain or over it, `stand_y`, #194) and out of the walls there; a place past the edge of a map
-/// that ends at its ground on the ground inside it (#674, play_editor_edge.rs `onto_ground`: a 16 m
-/// ground's edge is in the formation's back rank); one in the rock of the map editor's volume ground,
+/// that ends at its ground on the ground inside it (#674, play_editor_edge.rs `off_void`: a 16 m
+/// ground's edge is in the formation's back rank), or on what the leader stands on there (#1022); one in
+/// the rock of the map editor's volume ground,
 /// or round a leader in a cave in the hill past the rock's cells, brought toward him into his cave
 /// (#714, `into_cave`). `squad_around`'s, and the test map's squad menu's for a member it adds (#302,
 /// play_testsquad.rs).
@@ -1424,25 +1425,34 @@ fn place_in_formation(m: &mut Player, origin: Option<(Vec3, f32)>, place: usize)
 /// under the feet): `place_in_formation`'s placement, which the squad's see-through copies share
 /// (play_npc_ghost.rs).
 fn formation_place(origin: Option<(Vec3, f32)>, place: usize) -> Vec3 {
+    formation_place_on(world::arena().as_deref(), origin, place)
+}
+
+/// `formation_place` on the arena `a` (the current map's, or a test's own; None: no map).
+fn formation_place_on(a: Option<&world::Arena>, origin: Option<(Vec3, f32)>, place: usize) -> Vec3 {
     let f = FORMATION[place % FORMATION.len()];
     let top = origin.map_or(GROUND, |(at, _)| at.y + 1.0);
     let mut position = match origin {
         Some((at, yaw)) => Vec3::new(at.x, 0.0, at.z) + Quat::from_rotation_y(yaw) * Vec3::new(f.x * 0.5, 0.0, f.y * 0.5),
         None => Vec3::new(f.x, 0.0, f.y),
     };
-    if let Some(on) = editor_edge::onto_ground(position.xz(), world::Body::Character) {
+    // (its feet, for `off_void`, which looks for a floor from STEP_UP over them: round a map's start from `top`, as
+    // `stand_y` does below, or a plate up to a step over the floor was something to stand on here and was missed
+    // there, and the mate put on it fell out of the world, #1045)
+    let feet = Vec3::new(position.x, origin.map_or(top - STEP_UP, |(at, _)| at.y), position.z);
+    if let Some(on) = a.and_then(|a| editor_edge::off_void_on(a, feet, origin.map(|(at, _)| at), world::Body::Character)) {
         position = Vec3::new(on.x, 0.0, on.z);
     }
     // (#714: a place in the rock, or round a leader in a cave in the hill past it, in his cave)
-    if let (Some(a), Some((at, _))) = (world::arena(), origin) {
-        position = into_cave(&a, position, at, top);
+    if let (Some(a), Some((at, _))) = (a, origin) {
+        position = into_cave(a, position, at, top);
     }
-    if let Some(a) = world::arena() {
-        let feet = stand_y(position.x, position.z, top, world::Body::Character);
+    if let Some(a) = a {
+        let feet = stand_y_on(Some(a), position.x, position.z, top, world::Body::Character);
         let q = a.push_out(Vec2::new(position.x, position.z), BODY_RADIUS, feet, feet + BODY_HEIGHT, STEP_UP, world::Body::Character);
         position = Vec3::new(q.x, 0.0, q.y);
     }
-    position.y = stand_y(position.x, position.z, top, world::Body::Character) - GROUND;
+    position.y = stand_y_on(a, position.x, position.z, top, world::Body::Character) - GROUND;
     position
 }
 
@@ -2886,7 +2896,12 @@ fn test_goto() -> Option<Vec<f32>> {
 /// a hole falls (play_editor_edge.rs VOID_FLOOR, `void_below`). A blocker's top is a character's floor
 /// alone: a grenade, a pickup, a casing or a decal comes down on what's under it (`world::Body`, #298).
 fn floor_y(x: f32, z: f32, top: f32, body: world::Body) -> f32 {
-    world::arena().and_then(|a| a.floor_below(x, z, top, body).map(|f| f.0).or_else(|| editor_edge::void_below(&a, x, z, top))).unwrap_or(GROUND)
+    floor_y_on(world::arena().as_deref(), x, z, top, body)
+}
+
+/// `floor_y` on the arena `a` (the current map's, or a test's own; None: no map).
+fn floor_y_on(a: Option<&world::Arena>, x: f32, z: f32, top: f32, body: world::Body) -> f32 {
+    a.and_then(|a| a.floor_below(x, z, top, body).map(|f| f.0).or_else(|| editor_edge::void_below(a, x, z, top))).unwrap_or(GROUND)
 }
 
 /// The height a character put at (x, z) stands at, its floor looked for from `top` (`floor_y`). On
@@ -2909,7 +2924,12 @@ fn floor_y(x: f32, z: f32, top: f32, body: world::Body) -> f32 {
 /// was left out: a mate's place 1.75 m to the side of a leader in a 1.9 m tunnel's middle found no
 /// floor under it and stood on the hill over the tunnel.
 fn stand_y(x: f32, z: f32, top: f32, body: world::Body) -> f32 {
-    let terrain = world::arena().filter(|a| a.ground_grid().is_some_and(|g| g.covers(x, z))).and_then(|a| a.ground(x, z).map(|t| (a, t)));
+    stand_y_on(world::arena().as_deref(), x, z, top, body)
+}
+
+/// `stand_y` on the arena `a` (the current map's, or a test's own; None: no map).
+fn stand_y_on(a: Option<&world::Arena>, x: f32, z: f32, top: f32, body: world::Body) -> f32 {
+    let terrain = a.filter(|a| a.ground_grid().is_some_and(|g| g.covers(x, z))).and_then(|a| a.ground(x, z).map(|t| (a, t)));
     match terrain {
         Some((a, t)) => {
             let air = a.over_volume(x, z).then(|| [top, top + STEP_UP].into_iter().find(|y| !a.in_rock(Vec3::new(x, *y, z)))).flatten();
@@ -2919,7 +2939,7 @@ fn stand_y(x: f32, z: f32, top: f32, body: world::Body) -> f32 {
                 None => a.floor_below(x, z, top.max(t + STEP_UP), body).map_or(t, |f| f.0.max(t)),
             }
         }
-        None => floor_y(x, z, top, body),
+        None => floor_y_on(a, x, z, top, body),
     }
 }
 
