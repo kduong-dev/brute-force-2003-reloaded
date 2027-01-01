@@ -210,14 +210,14 @@ covered here.
   whose commits are only there.
 - **Branches that merge cleanly are brought up to date by script.** `python tools/branches.py` lists
   every working branch, how far it is behind `main` and which files would conflict, and changes
-  nothing. `python tools/branches.py merge --all` merges `main` into those without a conflict (not into
-  a branch with uncommitted changes, and `--skip` Codex's branches and any an agent is building), then
-  `python tools/branches.py test <slot> <branch> ...` builds and tests them. Push a feature branch only
-  once its tests pass. Only the branches it leaves behind need a developer.
+  nothing. `python tools/branches.py merge --all` merges `main` into those without a conflict, and
+  settles the changelog where both sides only added lines. It passes over a branch in use and the
+  release branches (name one to include it); `--skip` Codex's branches and any an agent is building.
+  Then `python tools/branches.py test <slot> <branch> ...` builds and tests them. Push a feature branch
+  only once its tests pass. Only the branches it leaves behind, and those that fail, need a developer.
 - **A branch gets `main` before each round of work.** The lead checks it with the script before starting
-  a developer on it; if it is behind, `main` is merged in first, and the developer's first build and
-  tests are of that merge.
-- **After each release** the lead merges `main` into every working branch (the script, above), then rebuilds
+  a developer on it; if it is behind, `main` is merged in and tested first.
+- **After each release** the lead merges `main` into every working branch (the script first, above), then rebuilds
   `chore/unreleased-preview`: from the new `main`, every branch still in progress merged in anew, not
   more merges on top of the old one. Git remembers how a conflict was settled (`rerere`, on in the
   repository on this PC); check what it filled in before committing.

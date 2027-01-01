@@ -8,17 +8,20 @@ usage:
         up to date      main is in it already
         clean           main merges without a conflict
         conflict        somebody has to settle it; the files are listed
-        changelog       it merges, but one of the branch's own lines would leave `## [Unreleased]`
-                        for another section of CHANGELOG.md, which git does without a conflict
-      "in use" is a branch whose worktree has changes that aren't committed.
+        changelog       only CHANGELOG.md is in the way: both sides added lines, or git would put one
+                        of the branch's own into a released version's section, which it does without a
+                        conflict. `merge` settles it: main's file, with the branch's lines added under
+                        `## [Unreleased]`
+      "in use" is a branch whose worktree has changes that aren't committed, or a merge, rebase or
+      cherry-pick in progress.
   branches.py merge (--all | BRANCH ...) [--skip BRANCH ...]
-      Merges main into the branches that are "clean". The others are left as they are and listed. A
-      branch in use is passed over. Nothing is pushed, built or tested: do that next. Don't name a
-      branch somebody is building from, and --skip another person's (Codex's).
+      Merges main into the branches that are "clean" or "changelog". The others are left as they are
+      and listed, and so is a branch in use. Nothing is pushed, built or tested: do that next. Don't
+      name a branch somebody is building from, and --skip another person's (Codex's).
   branches.py test SLOT BRANCH ...
       Builds each branch with no warnings allowed and runs both test suites, one branch after the
-      other, in the build slot SLOT (bf_slot1 ... bf_slot5, which must be free) and a worktree of its
-      own, `.claude/worktrees/branches-test`. Needs the game data. The logs are in the system's
+      other, in the build slot SLOT (bf_slot1 ... bf_slot5, which must be free) and a worktree of the
+      slot's own, `.claude/worktrees/branches-test-<slot>`. Needs the game data. The logs are in the system's
       temporary folder, in bf-branches/.
 
 Working branches are feature/, bugfix/, hotfix/, ai/, chore/ and release/, without the preview
@@ -29,6 +32,7 @@ Exit status 1 if a branch is behind (check), was left behind (merge) or failed (
 """
 import argparse
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -39,75 +43,160 @@ MAIN = "main"
 KINDS = ("feature", "bugfix", "hotfix", "ai", "chore", "release")
 PREVIEW = "chore/unreleased-preview"
 SLOTS = Path("D:/cargo-target")
+# the order of a version's headings in CHANGELOG.md
+HEADINGS = ("### Added", "### Changed", "### Removed", "### Fixed")
 TRAILER = "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>"
 
 
-def git(*args, cwd=None, ok=(0,)):
-    """Runs git and returns its exit status and output; stops the program on a status not in `ok`."""
-    r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+class GitError(Exception):
+    """A git command that failed."""
+
+
+def git(*args, cwd=None, ok=(0,), env=None, stdin=None):
+    """Runs git and returns its exit status and output; raises GitError on a status not in `ok`."""
+    r = subprocess.run(["git", "--no-optional-locks", *args], cwd=cwd, capture_output=True, input=stdin,
+                       env=os.environ | (env or {}))
+    out = r.stdout.decode("utf-8", "replace")
     if r.returncode not in ok:
-        sys.exit(f"git {' '.join(args)}: {(r.stderr or r.stdout).strip()}")
-    return r.returncode, r.stdout
+        raise GitError(f"git {' '.join(args[:3])}: {(r.stderr.decode('utf-8', 'replace') or out).strip()}")
+    return r.returncode, out
 
 
-def branches(names):
-    """The working branches' names, or `names` once each is known to be a local branch."""
+def working_branches():
+    """The names of the local branches under KINDS, without the preview."""
     refs = git("for-each-ref", "--format=%(refname:short)", *(f"refs/heads/{k}" for k in KINDS))[1].split()
+    return [r for r in refs if r != PREVIEW]
+
+
+def known(names, all_names):
+    """Stops the program unless each name is a working branch, letter for letter (Windows would take
+    another case for the same branch, and git wouldn't find its worktree)."""
     for n in names:
-        if git("rev-parse", "--verify", "--quiet", f"refs/heads/{n}", ok=(0, 1))[0]:
-            sys.exit(f"no local branch {n}")
-        if n in (MAIN, PREVIEW):
-            sys.exit(f"{n} isn't a working branch")
-    return list(names) or [r for r in refs if r != PREVIEW]
+        if n not in all_names:
+            sys.exit(f"no working branch {n}")
+    return names
 
 
 def worktrees():
-    """The worktree of each branch that is checked out somewhere."""
-    found, path = {}, None
-    for line in git("worktree", "list", "--porcelain")[1].splitlines():
-        if line.startswith("worktree "):
-            path = line[9:]
-        elif line.startswith("branch refs/heads/"):
-            found[line[18:]] = path
+    """Each worktree as (path, branch or None)."""
+    found = []
+    for block in git("worktree", "list", "--porcelain")[1].split("\n\n"):
+        lines = block.splitlines()
+        if lines:
+            ref = next((x[18:] for x in lines if x.startswith("branch refs/heads/")), None)
+            found.append((Path(lines[0][9:]), ref))
     return found
 
 
-def changelog(tree):
-    """CHANGELOG.md in `tree` as (section, entry) pairs, the section being its `## [..]` heading."""
-    section, entries = "", []
-    for line in git("show", f"{tree}:CHANGELOG.md", ok=(0, 128))[1].splitlines():
+def busy(path):
+    """What stops a merge in the worktree at `path`, or None."""
+    if not path.is_dir():
+        return "its worktree's folder is gone: git worktree prune"
+    place = Path(git("rev-parse", "--absolute-git-dir", cwd=path)[1].strip())
+    for name in ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "BISECT_LOG"):
+        if (place / name).exists():
+            return f"{name} in its worktree"
+    return "in use" if git("status", "--porcelain", cwd=path)[1].strip() else None
+
+
+def rebasing():
+    """The branches a worktree is rebasing: git lists that worktree as on no branch."""
+    found = set()
+    for path, ref in worktrees():
+        if ref is None and path.is_dir():
+            place = Path(git("rev-parse", "--absolute-git-dir", cwd=path)[1].strip())
+            for kind in ("rebase-merge", "rebase-apply"):
+                name = place / kind / "head-name"
+                if name.is_file():
+                    found.add(name.read_text(encoding="utf-8").strip().removeprefix("refs/heads/"))
+    return found
+
+
+def read_changelog(commit):
+    """CHANGELOG.md's lines at `commit` (none if it has no such file)."""
+    return git("show", f"{commit}:CHANGELOG.md", ok=(0, 128))[1].splitlines()
+
+
+def unreleased(lines):
+    """The lines under `## [Unreleased]` as {heading: [entry, ...]}, and the rest of the file's lines."""
+    inside, heading, entries, rest = False, "", {}, []
+    for line in lines:
         if line.startswith("## "):
-            section = line
-        elif line.startswith("- "):
-            entries.append((section, line.strip()))
-    return entries
+            inside = "[Unreleased]" in line
+            rest.append(line)
+        elif not inside:
+            rest.append(line)
+        elif line.startswith("### "):
+            heading = line.strip()
+            entries.setdefault(heading, [])
+        elif line.strip():
+            entries.setdefault(heading, []).append(line)
+    return entries, rest
 
 
-def moved_lines(branch, tree):
-    """The branch's own unreleased changelog lines that aren't under `## [Unreleased]` in `tree`."""
-    base = git("merge-base", MAIN, branch)[1].strip()
-    old = {e for _, e in changelog(base)}
-    main = {e for _, e in changelog(MAIN)}
-    kept = {e for s, e in changelog(tree) if "[Unreleased]" in s}
-    return [e for s, e in changelog(branch) if "[Unreleased]" in s and e not in old | main | kept]
+def joined_changelog(base, main, branch):
+    """main's CHANGELOG.md with the branch's own new lines under `## [Unreleased]`, or None where the
+    branch did more to the file than add entries there (a person has to look at that)."""
+    (old, old_rest), (new, new_rest), (top, _) = unreleased(base), unreleased(branch), unreleased(main)
+    was = {e for es in old.values() for e in es}
+    now = [e for es in new.values() for e in es]
+    if old_rest != new_rest or was - set(now) or sum("[Unreleased]" in x for x in main if x.startswith("## ")) != 1:
+        return None
+    have = set(main)
+    for heading, es in new.items():
+        mine = [e for e in es if e not in was and e not in have]
+        if any(not e.startswith("- ") for e in mine) or (mine and heading not in HEADINGS):
+            return None
+        if mine:
+            top.setdefault(heading, []).extend(mine)
+    if set(top) - set(HEADINGS):
+        return None
+    block = [""]
+    for heading in HEADINGS:
+        if top.get(heading):
+            block += [heading, "", *top[heading], ""]
+    start = next(i for i, x in enumerate(main) if x.startswith("## ") and "[Unreleased]" in x)
+    end = next((i for i in range(start + 1, len(main)) if main[i].startswith("## ")), len(main))
+    return main[:start + 1] + block + main[end:]
 
 
-def state(branch, trees):
-    """What merging main into `branch` would do."""
-    behind, ahead = (int(n) for n in git("rev-list", "--left-right", "--count", f"{MAIN}...{branch}")[1].split())
-    s = {"branch": branch, "behind": behind, "ahead": ahead, "what": "up to date", "notes": [], "tree": None}
+def with_changelog(tree, lines):
+    """`tree` with CHANGELOG.md made of `lines`, as a new tree. The worktrees' indexes aren't touched."""
+    blob = git("hash-object", "-w", "--stdin", stdin=("\n".join(lines) + "\n").encode("utf-8"))[1].strip()
+    with tempfile.TemporaryDirectory() as folder:
+        env = {"GIT_INDEX_FILE": str(Path(folder) / "index")}
+        git("read-tree", tree, env=env)
+        git("update-index", "--cacheinfo", f"100644,{blob},CHANGELOG.md", env=env)
+        return git("write-tree", env=env)[1].strip()
+
+
+def state(branch, main, trees, rebased):
+    """What merging the commit `main` into `branch` would do. The commits are kept, for `merge` to use."""
+    old = git("rev-parse", f"refs/heads/{branch}")[1].strip()
+    behind, ahead = (int(n) for n in git("rev-list", "--left-right", "--count", f"{main}...{old}")[1].split())
     path = trees.get(branch)
-    s["path"] = path
-    s["in_use"] = bool(path and git("status", "--porcelain", cwd=path)[1].strip())
-    if behind:
-        code, out = git("merge-tree", "--write-tree", "--name-only", "--no-messages", branch, MAIN, ok=(0, 1))
-        tree, *files = out.split("\n")
-        s["tree"] = tree
-        if code:
-            s["what"], s["notes"] = "conflict", sorted({f for f in files if f})
-        else:
-            moved = moved_lines(branch, tree)
-            s["what"], s["notes"] = ("changelog", moved) if moved else ("clean", [])
+    s = {"branch": branch, "old": old, "main": main, "behind": behind, "ahead": ahead, "path": path, "tree": None,
+         "what": "up to date", "notes": [], "busy": "being rebased" if branch in rebased else path and busy(path)}
+    if not behind:
+        return s
+    code, out = git("merge-tree", "--write-tree", "--name-only", "--no-messages", old, main, ok=(0, 1))
+    tree, *files = out.split("\n")
+    files = sorted({f for f in files if f})
+    if code and files != ["CHANGELOG.md"]:
+        s["what"], s["notes"] = "conflict", files
+        return s
+    base = read_changelog(git("merge-base", main, old)[1].strip())
+    theirs, mine = read_changelog(main), read_changelog(old)
+    kept = {e for es in unreleased(read_changelog(tree))[0].values() for e in es}
+    own = {e for es in unreleased(mine)[0].values() for e in es} - set(base) - set(theirs)
+    if not code and own <= kept:
+        s["what"], s["tree"] = "clean", tree
+        return s
+    lines = joined_changelog(base, theirs, mine)
+    if lines is None:
+        s["what"], s["notes"] = "conflict", ["CHANGELOG.md"]
+    else:
+        s["what"], s["tree"] = "changelog", with_changelog(tree, lines)
     return s
 
 
@@ -117,65 +206,83 @@ def show(states):
     width = max((len(s["branch"]) for s in states), default=0)
     for s in sorted(states, key=lambda s: (order[s["what"]], s["branch"])):
         print(f"{s['branch']:<{width}}  behind {s['behind']:>3}  ahead {s['ahead']:>3}  {s['what']}"
-              + ("  (in use)" if s["in_use"] else ""))
+              + (f"  ({s['busy']})" if s["busy"] else ""))
         for n in s["notes"]:
-            print(f"    {n[:110]}")
+            print(f"    {n[:140]}")
     count = {k: sum(s["what"] == k for s in states) for k in order}
     print(", ".join(f"{n} {k}" for k, n in count.items() if n) or "no working branches")
 
 
+def merge_one(s):
+    """Moves the branch to a merge of the two commits `state` looked at, or raises GitError."""
+    name, old = s["branch"], s["old"]
+    new = git("commit-tree", s["tree"], "-p", old, "-p", s["main"], "-m", f"Merge {MAIN} into {name}", "-m",
+              TRAILER)[1].strip()
+    if s["path"]:
+        here = (git("symbolic-ref", "--quiet", "HEAD", cwd=s["path"], ok=(0, 1))[1].strip(),
+                git("rev-parse", "HEAD", cwd=s["path"])[1].strip())
+        if here != (f"refs/heads/{name}", old) or busy(s["path"]):
+            raise GitError("its worktree changed meanwhile")
+        # only a fast-forward: it moves the files with the branch, and leaves no half-done merge behind
+        git("merge", "--ff-only", "--quiet", new, cwd=s["path"])
+    else:
+        # fetch, not update-ref: it refuses a branch that is checked out, being rebased or has moved on
+        git("fetch", "--quiet", "--no-write-fetch-head", ".", f"{new}:refs/heads/{name}")
+
+
 def merge(states):
-    """Merges main into the clean branches and returns (merged, left behind)."""
+    """Merges main into the branches that allow it and returns (merged, left behind)."""
     done, left = [], []
     for s in states:
         if s["what"] == "up to date":
             continue
-        name = s["branch"]
-        if s["what"] != "clean" or s["in_use"]:
+        if s["tree"] is None or s["busy"]:
             left.append(s)
             continue
-        message = ["-m", f"Merge {MAIN} into {name}", "-m", TRAILER]
-        if s["path"]:
-            git("merge", "--no-ff", MAIN, *message, cwd=s["path"])
-        else:
-            # checked out nowhere: the tree merge-tree made is the merge, so no worktree is needed
-            old = git("rev-parse", f"refs/heads/{name}")[1].strip()
-            new = git("commit-tree", s["tree"], "-p", old, "-p", MAIN, *message)[1].strip()
-            git("update-ref", "-m", f"merge {MAIN}", f"refs/heads/{name}", new, old)
-        done.append(name)
+        try:
+            merge_one(s)
+            done.append(s["branch"])
+        except GitError as e:
+            s["notes"] = [*s["notes"], f"not merged: {' '.join(str(e).split())}"]
+            left.append(s)
     return done, left
 
 
 def build_and_test(slot, names):
     """Builds and tests each branch in `slot`; returns the ones that failed."""
     root = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir")[1].strip()).parent
-    tree, logs = root / ".claude/worktrees/branches-test", Path(tempfile.gettempdir()) / "bf-branches"
-    if not (SLOTS / slot).is_dir():
-        sys.exit(f"no build slot {SLOTS / slot}")
+    tree, logs = root / f".claude/worktrees/branches-test-{slot}", Path(tempfile.gettempdir()) / "bf-branches"
+    if not re.fullmatch(r"bf_slot[1-5]", slot) or not (SLOTS / slot).is_dir():
+        sys.exit(f"no build slot {slot}: bf_slot1 ... bf_slot5")
     logs.mkdir(exist_ok=True)
     if not tree.is_dir():
         git("worktree", "add", "--detach", str(tree), MAIN, cwd=root)
-    if git("status", "--porcelain", cwd=tree)[1].strip():
-        sys.exit(f"{tree} has changes that aren't committed")
+    # a folder left behind by a removed worktree would have git act on the repository round it
+    top = Path(git("rev-parse", "--path-format=absolute", "--show-toplevel", cwd=tree)[1].strip())
+    if not top.samefile(tree):
+        sys.exit(f"{tree} isn't a worktree: remove the folder")
+    if busy(tree):
+        sys.exit(f"{tree}: {busy(tree)}")
     env = os.environ | {"CARGO_TARGET_DIR": str(SLOTS / slot), "CARGO_INCREMENTAL": "0", "BF_MUTE": "1",
-                        "BF_DATA_DIR": str(root / "Brute Force/data")}
+                        "CARGO_TERM_COLOR": "never", "BF_DATA_DIR": str(root / "Brute Force/data")}
     failed = []
     for name in names:
-        git("checkout", "--detach", name, cwd=tree)
+        commit = git("rev-parse", f"refs/heads/{name}")[1].strip()
+        git("checkout", "--quiet", "--detach", commit, cwd=tree)
         # a slot another tree used last can hand back that tree's library as fresh (CLAUDE.md, "Building")
         (tree / "viewer/src/lib.rs").touch()
-        log, good = logs / (name.replace("/", "-") + ".log"), True
+        log, good = logs / f"{slot}-{name.replace('/', '-')}.log", True
         with open(log, "w", encoding="utf-8") as f:
-            for args in (["build", "--bins", "--locked"], ["test", "--locked", "--lib", "--bin", "bf_play"]):
-                good = good and subprocess.run(["cargo", *args, "-j", "4"], cwd=tree / "viewer", env=env, stdout=f,
-                                               stderr=subprocess.STDOUT).returncode == 0
+            for args in (["build", "--bins"], ["test", "--no-fail-fast", "--lib", "--bin", "bf_play"]):
+                good = good and subprocess.run(["cargo", *args, "--locked", "-j", "4"], cwd=tree / "viewer", env=env,
+                                               stdout=f, stderr=subprocess.STDOUT).returncode == 0
         text = log.read_text(encoding="utf-8", errors="replace").splitlines()
         warnings = sum(line.startswith("warning") for line in text)
-        good = good and not warnings
-        print(f"{name}: {'pass' if good else 'FAIL'}, {warnings} warnings, {log}", flush=True)
-        for line in text:
-            if line.startswith("test result"):
-                print(f"    {line}", flush=True)
+        results = [line for line in text if line.startswith("test result:")]
+        good = good and not warnings and len(results) == 2
+        print(f"{name} {commit[:8]}: {'pass' if good else 'FAIL'}, {warnings} warnings, {log}", flush=True)
+        for line in results:
+            print(f"    {line}", flush=True)
         if not good:
             failed.append(name)
     return failed
@@ -198,15 +305,21 @@ def main():
     t.add_argument("slot")
     t.add_argument("branch", nargs="+")
     a = p.parse_args(argv)
-    names = branches(a.branch)
+    everything = working_branches()
+    names = known(a.branch, everything) or everything
     if a.command == "test":
         sys.exit(bool(build_and_test(a.slot, names)))
     if a.command == "merge":
         if bool(a.branch) == a.all:
             p.error("merge: name the branches, or give --all")
-        names = [n for n in names if n not in a.skip and not (a.all and n.startswith("release/"))]
-    trees = worktrees()
-    states = [state(n, trees) for n in names]
+        known(a.skip, everything)
+        out = [n for n in names if n in a.skip or (a.all and n.startswith("release/"))]
+        names = [n for n in names if n not in out]
+        if out:
+            print("left out: " + " ".join(out))
+    tip = git("rev-parse", f"refs/heads/{MAIN}")[1].strip()
+    trees, rebased = {ref: path for path, ref in worktrees() if ref}, rebasing()
+    states = [state(n, tip, trees, rebased) for n in names]
     if a.command == "check":
         show(states)
         sys.exit(any(s["behind"] for s in states))
@@ -219,4 +332,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except GitError as e:
+        sys.exit(str(e))
