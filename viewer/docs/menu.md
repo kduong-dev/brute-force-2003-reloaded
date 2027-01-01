@@ -3583,8 +3583,8 @@ todo/dm-bots' D2a-D6 and their notes, measured with the game's watch where it ha
   toward its goal on the cut's frame, which has no wall test (FUN_000702a0's cut, play_camera.rs).
 * **The kit** (the front end's deathmatch as the game's Tex): `inventory: Tex's type carries 1
   Medkit (h_192d5337): its store's at a deathmatch start (#832)` and the same reserve line again at
-  the respawn; the clip set to 20 before the death is 80 at frame 136, the reserve 600 (Reloaded's
-  stopgap of full stacks; D2a's Tex comes back with 80 and 160).
+  the respawn; the clip set to 20 before the death is 80 at frame 136, the reserve 160, his type's
+  High ROF (#813; D2a's Tex comes back with 80 and 160; before #813 it read 600, a full stack).
 * **The credit**: bot 1 killing the player `kills +1 (1), score +1 (1)`, his `deaths +1 (1)`; his
   own hand `score -1 (-1), deaths +1 (1)`, then the fall `score -1 (-2), deaths +1 (2)` (D3: S-1
   then S-2); Blue Flint killing the Blue player `, one of its own side: bot 1 (Flint, Blue) score
@@ -3654,7 +3654,7 @@ and what was checked is that it works and fits its panel:
   4.87 s and `match over: ... in 5.4 s (the score limit): back to the menu`, back on SELECT MISSION,
   as main's build does with the old presses (its 17 captured map frames the same as main's); the
   respawn's kit run the death at 3.07 s, the respawn at 9.13 s on start_point14, the Medkit and the
-  reserve's lines again and 80 / 600 at frame 136.
+  reserve's lines again and 80 / 600 at frame 136 (80 / 160 since #813).
 * **Against main** (a0bed710's build, `capture_diff.py frames`): a deathmatch with BOTS at NONE (the
   rules page's A straight to the join page, its four A's, "Need at least two players to start.", B
   back through the pages to the rules page; 260 menu frames): 0 differ, and the same `join:` lines.

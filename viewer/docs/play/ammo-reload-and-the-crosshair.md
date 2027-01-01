@@ -25,12 +25,34 @@ in the code), checked against the weapon takes in `todo/49-*` … `todo/68-*`.
     squad merges it into the squad's one store with the same clamp. So m09_a's Brutus 200,
     Flint 120 and Tex 160 of Sonic Ammo (h_ef0c4c1e, stack-limit 200) make 200, not 480
     (`BF_AMMO_LOG`: "type 3 200").
-  * A map without squad placements (the test map's floor, the deathmatch maps, whose sdm
-    loadout is #144's) starts with a full stack of every type: the stack-limit of the level's
-    ammo item (objecttypes `<inventory>` with function-type 14, IFSET_AMMO_BOX; its h_e5f51266 is
-    the ammo-type): 11mm 50, High ROF 600, Sonic 200, Particle 200, Rail 400, Shotgun 80, Cutter
-    120, Bio 200, Rocket 40, Energy 200 (the same in every level that defines them, so a level
-    without the item uses those). The full stack is the demo's choice.
+  * **The game's multiplayer squads start with what their types carry (#813)**: a squad
+    deathmatch's four (the game's `sdm_*` types) and a deathmatch's player (its `dm` type), on the
+    maps without squad placements. Each character's type's `<inventory>` is its member record's
+    (FUN_000884b0; a deathmatch's 0x89230), given to it as it is made (FUN_0008af20,
+    FUN_0008b1f0, FUN_0014ce90, FUN_0014bfe0) and pooled into the squad's one store as it joins
+    (FUN_0005b9a0, FUN_0014cb60, FUN_0014c060), each stack held to its limit: nothing of any other
+    type, and a gun of a type nobody carries reads "N / 0" until an ammo box is taken. A new round
+    empties the store and makes the characters again (FUN_00088b70), and a respawn does the same
+    (FUN_0008ada0), so each starts with the same counts.
+
+    | Squad | The store | The panel (clip / reserve) |
+    |---|---|---|
+    | Brute Force (`sdm_bf`) | 11mm 12, High ROF 120, Particle 194, Shotgun 24 | Saryl-99 38/194, Bower 12/24, Foley 24/12, MK-ASLT 48/120 |
+    | Feral Hunting Pack (`sdm_feral`) | High ROF 400, Particle 152, Cutter 120 | Minigun 80/400, Feral Cutter 30/120 |
+    | Shrike Raiders (`sdm_shrike`) | High ROF 520 (and the Hunter Lord's 3 Sonic, #844) | Minigun 80/520, MK-ASLT 48/520 |
+    | Ferguson Platoon (`sdm_ferg`) | High ROF 240, Particle 120 | Saryl-45 30/120, MK-ASLT 48/240 |
+    | Seer Coven (`sdm_seers`) | none | no reserve |
+
+    A deathmatch's player has his own type's alone: Tex High ROF 160 (his Minigun 80 / 160),
+    Flint High ROF 96 and 11mm 48, Brutus Shotgun 24, Hawk 11mm 48 and Shotgun 24, the Seers and
+    hounds nothing (every type's, and the panels the takes show: todo/v0.2.3-leads/813.md).
+  * Every other squad on a map without squad placements (the test map's floor, Reloaded's own
+    squads and deathmatch characters, a campaign squad on a multiplayer map such as `BF_MAP=sdm_e34`
+    with no match) starts with a full stack of every type: the stack-limit of the level's ammo item
+    (objecttypes `<inventory>` with function-type 14, IFSET_AMMO_BOX; its h_e5f51266 is the
+    ammo-type): 11mm 50, High ROF 600, Sonic 200, Particle 200, Rail 400, Shotgun 80, Cutter 120,
+    Bio 200, Rocket 40, Energy 200 (the same in every level that defines them, so a level without
+    the item uses those). The full stack is Reloaded's own.
   * A zone whose placements carry no ammo at all (m03_b, m03_c, m08_b: the game's squad comes to
     them from the zone before, with the save game's pool) keeps the full stacks too: the demo's
     stopgap until zones carry the reserve over (#231), as with none no gun could reload there.
@@ -219,6 +241,17 @@ away and no gap on the switch back (`BF_TEST_SWITCH=1.5,4.0`: rounds every 1.27 
 a knocked-down Brutus's Bower reload held until he gets up (`BF_TEST_KNOCK`; gone with the demo's
 knock-down, #471); R reloading the
 Minigun at 27.40 s of `BF_MAP=sdm_e34 BF_AUTOPILOT=1 BF_START_WEAPON=1` (26 rounds).
+
+The multiplayer squads' stores (#813), on `BF_MAP=sdm_e34` with `BF_AMMO_LOG=1`: the panels of
+`BF_MATCH=1,5,0,<squad>,0` (squad 0 Brute Force to 4 Ferguson Platoon; `BF_CHARACTER` the member)
+read 38/194 (Tex), 30/120 and then 80/400 (the Feral Shaman, `BF_TEST_SWITCH=1.2`), 80/520 (the
+Hunter Lord), 30/120 (the Confed Marine) and none for the Seer Coven; the Shrike Raiders' second round
+(`BF_MATCH_ROUND=2`) starts at 520 again after the first had taken 80. The front end's Team 2 walk
+gives the Feral Hunting Pack's store (its points team 1's). A deathmatch on mp1 through the front
+end reads 79/80 for Tex after a reload and 80/160 again at his respawn, and Flint 48/96 and 24/48.
+The Hunter Lodge, e34, sdm_e34 with no match, the test map and a deathmatch started with
+`BF_DEATHMATCH=1` (the campaign's Tex) draw the same frames as the build before (`capture_diff.py
+frames`: 0 differ).
 
 * **A gun in the second hand** (Tex's berserk, [skills.md](../skills/texs-berserker.md)): the character's reload,
   FUN_00120d40, returns at once while the inventory holds one (+0x198), before it touches the

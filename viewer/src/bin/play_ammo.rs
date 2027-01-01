@@ -5,11 +5,13 @@
 //!    ammo-type, not the gun's: default.xbe's FUN_0022da80 looks the weapon's ammo-type up in the
 //!    holder's inventory (FUN_0014cc30(1, type)). So the Foley and the L-Shot share 11mm Ammo
 //!    (type 1), the MK-ASLT and the Minigun High ROF Ammo (type 2). The counts start at what the
-//!    squad's placements carry (the store's category-1 stacks, play_inventory.rs: e34's 11mm 40,
-//!    Sonic, Particle and Rail 200), none of any other type; on a map without squad placements,
-//!    or whose placements carry no ammo (the stopgap until #231, see `stock`), at the stack limit
-//!    of the level's ammo item of each type (objecttypes `<inventory>` entries with function-type
-//!    14 = IFSET_AMMO_BOX, whose h_e5f51266 is the ammo-type; see `stack_limits`).
+//!    squad's store holds (its category-1 stacks, play_inventory.rs `StartStore`): what a mission's
+//!    placements carry (e34's 11mm 40, Sonic, Particle and Rail 200), or what the types of one of
+//!    the game's multiplayer squads carry (#813: a squad deathmatch's, a deathmatch's), and none of
+//!    any other type. On any other map without squad placements, or whose placements carry no ammo
+//!    (the stopgap until #231, see `stock`), they start at the stack limit of the level's ammo item
+//!    of each type (objecttypes `<inventory>` entries with function-type 14 = IFSET_AMMO_BOX, whose
+//!    h_e5f51266 is the ammo-type; see `stack_limits`).
 //!  - **Automatic reload.** When the fire loop (FUN_0022f2a0)
 //!    finds the clip empty as the cooldown runs out with the trigger held, FUN_002327f0 calls the
 //!    character's FUN_00120d40 (0x232883), which moves the rounds out of the reserve (FUN_0022daf0) and
@@ -193,8 +195,11 @@ fn stack_limits(game: &Game) -> HashMap<i64, i64> {
 /// Rail Ammo 200 (xemu's read of the store at a fresh start, todo/196 notes: types 1, 3, 4 and 5,
 /// "others 0"). A type nobody carries has no stack in the game's store, so a gun of that type
 /// picked up reads "6 / 0" (#73's notes: the Therm Sweeper on e34 and e40 until a Rocket Ammo).
-/// On a map without squad placements (the test map's floor, the deathmatch maps, whose sdm
-/// loadout is #144's) a full stack of every ammo-type: Reloaded's choice. A later zone of a
+/// On a map without squad placements one of the game's multiplayer squads (a squad deathmatch's
+/// four, a deathmatch's player of a game type: `StartStore::typed`, #813) starts with its types'
+/// rounds and none of any other type, as the game's store does. Every other squad there (the test
+/// map's floor, Reloaded's own squads and deathmatch characters, a campaign squad on a multiplayer
+/// map) starts with a full stack of every ammo-type: Reloaded's choice. A later zone of a
 /// mission (play_inventory.rs `StartStore::restored`, #231) uses the squad store restored from
 /// the save game (FUN_00089ea0), even when it has no ammo: its rounds are carried only. So does
 /// a zone whose placements carry any ammo; a fresh zone whose placements carry no ammo at all
@@ -212,9 +217,9 @@ fn stock(mut reserve: ResMut<Reserve>, game: Res<GameData>, player: Res<Player>,
     }
     let test = std::env::var("BF_TEST_RESERVE").ok().and_then(|v| v.parse::<i64>().ok());
     let limits = stack_limits(&game.0);
-    // (the carried ammo alone on a restored store and where the placements carry some; else the
-    // stopgap's full stacks)
-    let carried_only = store.restored || (store.placed && store.ammo().next().is_some());
+    // (the carried ammo alone on a restored store, for a multiplayer squad's types and where the
+    // placements carry some; else the stopgap's full stacks)
+    let carried_only = store.restored || store.typed || (store.placed && store.ammo().next().is_some());
     reserve.rounds = limits.iter().map(|(&t, &n)| (t, test.unwrap_or(if carried_only { 0 } else { n }))).collect();
     if test.is_none() {
         reserve.rounds.extend(store.ammo());
