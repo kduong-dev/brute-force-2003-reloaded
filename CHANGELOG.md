@@ -6,8 +6,18 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ## [Unreleased]
 
+### Changed
+
+- In multiplayer, squads and players now start with the ammunition their characters carry, as in the original, instead of a full stack of every type: the Feral Shaman's Minigun has 400 rounds in reserve, not 600, and a gun of a type nobody carries reads 0 until you find ammo. Reloaded's own squads also get some rounds for any such gun, so none starts empty.
+
 ### Fixed
 
+- In squad deathmatch, joining Team 2 now starts your squad on Team 2's side of the map, as in the original. Before, you started on Team 1's.
+- In squad deathmatch, the Shrike Raiders now start with their Hunter Lord's three Sonic grenades, as in the original.
+- Most hand guns, several grenades, some pickups and a number of level objects are now drawn with their detailed models up close: in the hand, on the ground and in the map editor's pictures. Before, they had the rough models the original only uses far away.
+- The main menu's description of CAMPAIGN no longer speaks of a System Link network: it now reads "host/join a session over a network".
+- Shots, and the AI's line of sight, no longer pass now and then through a wall or a rock they only just clip. The last grenades that could fly through a closed door bounce off it too.
+- At the start of a match, a replayed one and squad deathmatch's next round, the gun-switch sounds play and the weapon panel lists your guns with their names, as in the original. Coming back after a death in a deathmatch lists them too, without the sounds.
 - If Reloaded met an error it didn't expect while reading the game's files as it started, the loading screen stayed up for good. It now says what went wrong and offers Quit, and the error is in the log.
 - With a folder on a network drive that can't be reached, the window could stop answering for some 20 seconds: choosing that folder in the setup, or opening the credits or the Game Files tab in Options with another copy of the files on the PC. The window keeps answering now.
 

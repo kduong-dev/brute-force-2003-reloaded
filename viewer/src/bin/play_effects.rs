@@ -243,7 +243,8 @@ pub struct EffectSpawn {
     /// +0xe4, #492: play_scenery.rs `break_scenery`): FUN_0021ade0 puts the two into every damage
     /// record its areas deal (+0x14, the attacker, and +0x1c), so their hits are that character's
     /// (play_chatter.rs `Cause::by`: its kill line; the kill's award, play_flags.rs; the objects it
-    /// breaks, `Scenery::area_at_work`). None: a grenade's, a hook's, an object's killed by nobody
+    /// breaks, `Scenery::area_at_work`). None: a grenade's (the game gives its thrower to the blast
+    /// alone, FUN_000d9a20, #916), a hook's, an object's killed by nobody
     pub owner: Option<Who>,
     /// the player's slot with the owner (#214): the second of the two FUN_0013e600 and FUN_00156300 set
     /// (+0xd4, FUN_0021ade0's record +0x1c, `damage::Hit::slot`): a skill the player's character cast, an
