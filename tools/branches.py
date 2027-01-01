@@ -43,7 +43,8 @@ MAIN = "main"
 KINDS = ("feature", "bugfix", "hotfix", "ai", "chore", "release")
 PREVIEW = "chore/unreleased-preview"
 SLOTS = Path("D:/cargo-target")
-# the order of a version's headings in CHANGELOG.md
+# the order of a version's headings in CHANGELOG.md. Not `### Known issues`: what becomes of those at a
+# release is for a person to say
 HEADINGS = ("### Added", "### Changed", "### Removed", "### Fixed")
 TRAILER = "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>"
 
@@ -88,11 +89,22 @@ def worktrees():
     return found
 
 
+def git_dir(path):
+    """The git folder of the worktree at `path`, or None where that is no longer a worktree: git would
+    find none there, or the repository round it."""
+    if not path.is_dir():
+        return None
+    code, out = git("rev-parse", "--path-format=absolute", "--show-toplevel", "--absolute-git-dir", cwd=path,
+                    ok=(0, 128))
+    lines = out.splitlines()
+    return Path(lines[1]) if not code and len(lines) == 2 and Path(lines[0]).samefile(path) else None
+
+
 def busy(path):
     """What stops a merge in the worktree at `path`, or None."""
-    if not path.is_dir():
-        return "its worktree's folder is gone: git worktree prune"
-    place = Path(git("rev-parse", "--absolute-git-dir", cwd=path)[1].strip())
+    place = git_dir(path)
+    if place is None:
+        return "its worktree's folder is gone or broken: git worktree prune"
     for name in ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "BISECT_LOG"):
         if (place / name).exists():
             return f"{name} in its worktree"
@@ -103,8 +115,8 @@ def rebasing():
     """The branches a worktree is rebasing: git lists that worktree as on no branch."""
     found = set()
     for path, ref in worktrees():
-        if ref is None and path.is_dir():
-            place = Path(git("rev-parse", "--absolute-git-dir", cwd=path)[1].strip())
+        place = git_dir(path) if ref is None else None
+        if place:
             for kind in ("rebase-merge", "rebase-apply"):
                 name = place / kind / "head-name"
                 if name.is_file():
@@ -126,7 +138,7 @@ def unreleased(lines):
             rest.append(line)
         elif not inside:
             rest.append(line)
-        elif line.startswith("### "):
+        elif line.startswith("###"):
             heading = line.strip()
             entries.setdefault(heading, [])
         elif line.strip():
@@ -179,9 +191,14 @@ def state(branch, main, trees, rebased):
          "what": "up to date", "notes": [], "busy": "being rebased" if branch in rebased else path and busy(path)}
     if not behind:
         return s
-    code, out = git("merge-tree", "--write-tree", "--name-only", "--no-messages", old, main, ok=(0, 1))
-    tree, *files = out.split("\n")
-    files = sorted({f for f in files if f})
+    code, out = git("merge-tree", "--write-tree", "--name-only", old, main, ok=(0, 1))
+    # the tree and the files in conflict, an empty line, then git's messages
+    listed, _, messages = out.partition("\n\n")
+    tree, *files = listed.splitlines()
+    # some conflicts, of folders, name no file above
+    files = [f for f in files if f]
+    files += [m for m in messages.splitlines()
+              if code and m.startswith("CONFLICT") and not any(m.endswith(f" in {f}") for f in files)]
     if code and files != ["CHANGELOG.md"]:
         s["what"], s["notes"] = "conflict", files
         return s
@@ -197,6 +214,7 @@ def state(branch, main, trees, rebased):
         s["what"], s["notes"] = "conflict", ["CHANGELOG.md"]
     else:
         s["what"], s["tree"] = "changelog", with_changelog(tree, lines)
+        s["notes"] = [f"Unreleased: {x}" for x in lines if x.startswith("- ") and x not in theirs]
     return s
 
 
@@ -219,15 +237,23 @@ def merge_one(s):
     new = git("commit-tree", s["tree"], "-p", old, "-p", s["main"], "-m", f"Merge {MAIN} into {name}", "-m",
               TRAILER)[1].strip()
     if s["path"]:
+        if busy(s["path"]):
+            raise GitError(f"its worktree changed meanwhile: {busy(s['path'])}")
         here = (git("symbolic-ref", "--quiet", "HEAD", cwd=s["path"], ok=(0, 1))[1].strip(),
                 git("rev-parse", "HEAD", cwd=s["path"])[1].strip())
-        if here != (f"refs/heads/{name}", old) or busy(s["path"]):
+        if here != (f"refs/heads/{name}", old):
             raise GitError("its worktree changed meanwhile")
-        # only a fast-forward: it moves the files with the branch, and leaves no half-done merge behind
-        git("merge", "--ff-only", "--quiet", new, cwd=s["path"])
+        # only a fast-forward: it moves the files with the branch and never leaves a merge in progress. It can
+        # stop half-way where another program holds a file open: the branch stays, some new files are there
+        try:
+            git("merge", "--ff-only", "--quiet", new, cwd=s["path"])
+        except GitError as e:
+            rest = git("status", "--porcelain", cwd=s["path"])[1].split("\n")
+            rest = ", ".join(x for x in rest if x)
+            raise GitError(f"{e}; left in its worktree: {rest or 'nothing'}") from e
     else:
         # fetch, not update-ref: it refuses a branch that is checked out, being rebased or has moved on
-        git("fetch", "--quiet", "--no-write-fetch-head", ".", f"{new}:refs/heads/{name}")
+        git("fetch", "--no-write-fetch-head", ".", f"{new}:refs/heads/{name}")
 
 
 def merge(states):
@@ -305,6 +331,8 @@ def main():
     t.add_argument("slot")
     t.add_argument("branch", nargs="+")
     a = p.parse_args(argv)
+    # git names files from the folder it runs in
+    os.chdir(git("rev-parse", "--path-format=absolute", "--show-toplevel")[1].strip())
     everything = working_branches()
     names = known(a.branch, everything) or everything
     if a.command == "test":
@@ -325,6 +353,11 @@ def main():
         sys.exit(any(s["behind"] for s in states))
     done, left = merge(states)
     print("merged, now build and test: " + (" ".join(done) or "none"))
+    for s in states:
+        if s["branch"] in done and s["notes"]:
+            print(f"{s['branch']}: under Unreleased now; drop what {MAIN} released in other words")
+            for n in s["notes"]:
+                print(f"    {n[:140]}")
     if left:
         print("left behind:")
         show(left)
