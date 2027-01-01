@@ -85,8 +85,13 @@
   details). mp7's three raised floors, each reached by a teleporter pad, stayed off the big component
   till #858 (start_point1, 2, 5 and 15, each joined only to its own floor's points), whose pads join
   them ([graph.md](graph.md#the-teleporter-pads-858-reloadeds-own), with its own "Not done": when a
-  bot takes a pad is #810's, the gap between mp7's west-floor rock spikes, unplanned warps, a bot's
-  slow way back onto a plate it stepped off, the wait's limits, the warp's reset of the own point,
+  bot takes a pad is #810's, a fall onto a plate, what is left for a bot behind a pad since #944 (mp6's at
+  (11.4, 5.0) has a narrow way out on foot that it doesn't take, and a nook it is held in for 2 to 3 s; the first turn of
+  GOAL_INVESTIGATE can walk at a plate for up to 5 s; one that went by the pad can run off the back of the plate as it
+  comes back and go round a second time, and nothing bounds that; one held at a plate's corner in front of it can be sent
+  through the pad and back; a route or a dodge that replaces one just as the bot steps on leaves it warped off its route,
+  4 of 466 warps), the wait's limits,
+  the warp's reset of the own point,
   the warp's fade-in, the squad deathmatch maps' graphs). mp2's ramp down from its plateau and
   mp7's west floor have walk points of Reloaded's own (`OWN_POINTS`), placed by hand from the floor
   grid: another arena whose data leaves out a way on foot would need its own. BF_TEST_ROUTE's
@@ -96,14 +101,14 @@
   #854, so a bot isn't held at a seam of the collision on a link the walk test passed. A character's
   middle drops into a crack at mp2's ramp foot, 0.5-1.0 m deep, and the step-up hold keeps it there
   (the route test's walk up from start_point5): the movement's, not the graph's (no bot met it in
-  #854's seven-bot runs). A route planned again every frame never got past a corner point, whose rule
+  #854's seven-bot runs; one is lifted out since #915, brain/bots.md). A route planned again every frame never got past a corner point, whose rule
   takes two steps (mp2's Molotov Mutant stood at h_fa005356): fixed in #854, the route kept from frame
   to frame. #850's patch
   tests a corridor's sides at 0.4 m where the walk's corner rule tests 0.8 m, so a patched link can
   end at a corner where the rule fires; with the route kept, such a hold lasts at most 1.6 s
   ([brain/bots.md](../brain/bots.md)).
   Routes go over the pads since #858 as warps: a way onto a pad goes to its entry, which the walk
-  leaves by the warp; mp2's ramp chain hangs off the plateau pad (h_19b2adb7), so a walk up the ramp
-  ends on it and is warped to h_fdd63814, and a route to the plateau goes by h_fdd63814's pad
-  instead ([graph.md](graph.md), "Not done").
+  leaves by the warp. mp2's ramp chain hangs off the plateau pad (h_19b2adb7), so till #944, which joins the
+  plateau's two ends round the pad's plate, a walk up the ramp ended on it and was warped to h_fdd63814, and a route to
+  the plateau went by h_fdd63814's pad ([graph.md](graph.md), "Not done" and "Round a plate").
   bf_level's `BF_ROUTE` reads the graph unpatched.

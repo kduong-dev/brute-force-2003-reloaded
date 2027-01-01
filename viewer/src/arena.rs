@@ -1798,9 +1798,9 @@ impl Arena {
         Some(a)
     }
 
-    /// This arena with `pools` added (`set_pools`): each one's liquid type at the end of `liquids`,
-    /// its faces (`PoolVolume::faces`) a body of their own, liquid, not terrain.
-    fn with_pools(mut self, pools: &[PoolVolume]) -> Arena {
+    /// This arena with `pools` added (`set_pools`; play.rs's test of a slide into one, #942): each one's liquid type at the end of
+    /// `liquids`, its faces (`PoolVolume::faces`) a body of their own, liquid, not terrain.
+    pub fn with_pools(mut self, pools: &[PoolVolume]) -> Arena {
         if pools.is_empty() {
             return self;
         }

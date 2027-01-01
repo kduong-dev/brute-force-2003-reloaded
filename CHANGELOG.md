@@ -49,6 +49,12 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 - A deathmatch bot that is just getting itself free is no longer moved along its route at that moment, and one moved after sticking three times at one spot now tries another way there before it is moved again.
 - On mp4 (The Bush), bots' routes no longer go up a bank under an overhang that caught them as they climbed.
+- A deathmatch bot stopped at an edge no longer stands there turning left and right, as they did on mp2, or pressed against the side of the deck it slipped off, as on mp6: it steps back up at once, or after half a second there turns to its next point or picks another way, which can take most of another second.
+- On mp6, deathmatch bots no longer dodge or run off the deck down the slope into the pit under it, where one could stand for up to 25 seconds. A bot that does land somewhere with no way out, such as that pit or the ledge under mp1's west platform, is back on its route after about 3 seconds.
+- When frames are slow, a deathmatch bot dodging down a hill keeps its feet on the ground. Before, it could fly off the slope, on mp6 into the lava below.
+- Deathmatch bots now walk round a teleporter pad they aren't using, in a fight too. Before, one could step on it by accident and end up across the map, and on mp2 bots went down by the pad on the plateau and came straight back up. A bot with no other way out, as behind mp6's pads, still goes by the pad.
+- A deathmatch bot that a teleporter pad doesn't carry steps off and back on sooner, and after 8 seconds goes another way.
+- On mp7, a deathmatch bot no longer gets stuck in the gap between two rock spikes on the west floor.
 
 ## [0.2.1] - 2026-12-25
 
