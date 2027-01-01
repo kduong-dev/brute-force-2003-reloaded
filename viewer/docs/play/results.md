@@ -51,15 +51,21 @@ the world's cutscene bit set: nobody is hurt, no menu opens, the dead are made a
 
 | Press | Keys | What follows |
 |---|---|---|
-| A Replay | Enter, Space, pad A | the menus' select sound, black 0.15 s later, the same map, rules and players (LOADING) |
+| A Replay | Enter, Space, pad A | black, the menus' select sound, then the same map, rules and players (LOADING) |
 | X Change Map/Rules | R, pad X | black, then SELECT MISSION on the match's map |
 | Y Change Characters | Q, pad Y | black, then the join page on Select Character, the pressing pad's |
-| B Quit | Esc, Backspace, pad B | the box "Are you sure you want to quit?"; A goes to the main menu on CAMPAIGN (the box stays up until the cut, then black for 0.25 s), B back |
+| B Quit | Esc, Backspace, pad B | the box "Are you sure you want to quit?"; A goes to the main menu on CAMPAIGN (the box stays up until the cut, then black for 0.2 s), B back |
 
-The black comes 0.15 s after a press (`CUT_AFTER`, D6b's reading), and the quit box's stands 0.25 s
-(`QUIT_AFTER`). The takes show the same lag on every press of the recording pad, so the game likely cuts
-on the frame it takes the press, and take07's black after the box stands 0.20 s: both are left as they
-are for #925.
+**The cut is on the press's frame** for A, X, Y and the box's A (`cut`, #925), as B's box opens on it. The
+takes' black came 0.15 to 0.2 s after a press, which is the recording pad's lag and not a wait of the
+game's: in D6b the black of A, X and Y comes 0.146, 0.165 and 0.173 s after the pad sent the press, and B's
+box, which nothing delays, 0.145 s; in take07 every press reads 0.12 to 0.2 s, START and the box's opening
+among them; and the buttons' handlers wait for nothing (0xfb060, 0xfb3d0, 0xfb500, the box's 0xfb1d0).
+The quit box's black stands 0.2 s (`QUIT_AFTER`; take07: black from 31.200 to 31.400 s, the main menu there
+on the next frame). The other waits are counted from the black, so the lag doesn't touch them: X's and
+Y's page about 0.65 s after it (`PAGE_AFTER`). A's select sound, which the game sends after the replay has
+stopped every voice, goes on over the black and LOADING: it is kept past the map's end (play.rs
+`OutlivesMap`).
 
 A Replay, like the pause menu's RESTART, plays the same bots, those left to chance too: it draws them
 with the last match's seed (`menu::restart_match`, `play_bots::replay_draw`; the product owner's
@@ -111,6 +117,8 @@ takes a squad deathmatch's round banner down, for a QUIT accepted in the frame a
 * The split screen's and System Link's second player (#606, #609).
 * The refusal box the buttons show where FUN_00106600 or FUN_000f93c0 says no (not read; a one-human
   match never meets them).
+* How long A's black stands before LOADING: the game's stands 0.43 s (D6b: 3.167 to 3.600 s), Reloaded's
+  LOADING comes with the front end, about two frames of the capture after the cut.
 * Not filmed: the deathmatch's time-limit end, a No Allegiance winner's title, a deathmatch's pause
   QUIT, squad deathmatch's X and Y, the box's B.
 
@@ -130,10 +138,12 @@ All with `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, a scratch `BF_SAVES_DIR` 
 | squad deathmatch | `BF_MAP=sdm_e34 BF_MATCH=5,1,0,0,1 BF_MATCH_ROUND=2` | the banner's 4 s, the fade, FERAL HUNTING PACK WINS |
 | the same squads | `BF_MATCH=5,1,0,0,0 BF_MATCH_ROUND=2@0` / `2@tie` | BRUTE FORCE [1] WINS, the lines "(1)" and "(2)", `sdm-matches-won +1` / TIE GAME, rounds won 1, no match |
 | pause QUIT | `BF_MATCH=5,5,0,0,1 BF_MATCH_ROUND=2@0 BF_TEST_PAUSE="esc@8;row:quit@9;a@10;a@11"` (sdm_e34); mp1 the same with `esc@3;row:quit@4;a@5;a@6` | the box's A, the 0.5 s fade, the screen: BRUTE FORCE WINS with its round counted / TIE GAME; no matches-won |
-| A | `BF_RESULTS_PRESS=a@1.5` | black 0.15 s later, LOADING, the same bots, scores from zero |
+| A | `BF_RESULTS_PRESS=a@1.5` | black on the press's frame, LOADING after two black frames, the same bots, scores from zero |
 | X | `BF_RESULTS_PRESS=x@1.5 BF_MENU_PRESS= BF_MENU_FRAMES=30` to film the front end | SELECT MISSION on Arena, about 0.65 s after the cut (D6b 0.71) |
 | Y | `y@1.5` | JOIN DEATHMATCH on Select Character, about 0.55 s after (D6b 0.57) |
-| B | `b@1.5;b@3` / `b@1.5;a@3` | the box over the level, back to the table / the box up to the cut, 4 black frames (0.27 s; take07's stands 0.20 s, 31.200 to 31.383, #925), the main menu on CAMPAIGN |
+| B | `b@1.5;b@3` / `b@1.5;a@3` | the box over the level, back to the table / the box up to the press's frame, black from it for 3 frames (0.2 s, take07's), the main menu on CAMPAIGN |
+| the cut on the press's frame (#925) | `results::tests::a_press_cuts_to_black_on_its_own_frame` (A, X, Y, the box's A at 15 and 60 a second); the captures above: A, X and Y at frame 77, the box's A at frame 100, each the press's | black on the press's frame; the front end after 2, 8, 8 and 3 frames of black at 15 a second |
+| A's select sound | `a@1.5` with `BF_SOUND_LOG=1` and `BF_SETTINGS` naming a file of `[audio]` `master = 0` (nothing is heard) | the select's voice goes on playing into LOADING |
 | RESTART keeps the bots | `BF_MAP=mp1 BF_DEATHMATCH=1 BF_MATCH=5,-,7 BF_BOTS_SEED=fresh BF_TEST_PAUSE="esc@3;row:restart@4;a@5;a@6"` | both matches draw with one seed, the same seven bots (the second's line says it is the restarted match's) |
 | a match set up in the front end, then Y | `BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;right@6.5;a@7.5;a@8.5;right@9;a@9.5;a@10.5;a@11.5" BF_MATCH_KILLS=50 BF_RESULTS_PRESS=y@1 BF_MENU_FRAMES=360` | a deathmatch with three bots: RED WINS, `dm-matches-won +1`; Y keeps the chosen Red team (the default is Blue) on the join page |
 | the same, then X | the same walk plus `;a@19`, `BF_RESULTS_PRESS=x@1 BF_MENU_FRAMES=360` | SELECT MISSION on Arena, and A there shows the rules page as set: SCORE LIMIT 5 (the default is NO LIMIT), TIME 5:00, BOTS 3 |
