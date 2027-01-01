@@ -147,13 +147,35 @@ in the code), checked against the weapon takes in `todo/49-*` … `todo/68-*`.
   `16bbf95c` for the energy ones (from the data; the takes never ran an LZR dry with the trigger
   held). An empty LZR clicks too, as the code has it.
 * **"Q switch to <other weapon>."** (the game's Y-button icon + "switch to %s.", `h_ff017df6`;
-  the key stands for the icon, as E does in the panel prompt): once the held gun's clip and its
-  reserve are both empty, from the dry click or the release, under the health bar at x 53, its
-  letters at y 90-104 like the take's (`todo/49` take02 19 s). It goes with a switch away and is
-  back after the switch back. Not for a recharging gun (it posts message 0x53, which shows
-  nothing). It names what the key would draw (`switch_target`), so none where the key does nothing:
-  with one gun, or with the other slot empty (#946: an empty slot's stand-in carries the next gun's
-  name, and a member with a dry gun was told to switch to the gun in his hand).
+  the key stands for the icon, as E does in the panel prompt): while the held gun's clip and its
+  reserve are both empty and nothing is in reach, under the health bar at x 53, its letters at
+  y 90-104 like the take's (`todo/49` take02 19 s). Reloaded puts it up from the dry click or the
+  release (in the takes it came 0.1-0.2 s after the last round; the game's test has neither, see
+  below). It goes with a switch away and is back after the switch back. Not for a recharging gun.
+  It names what the key would draw (`switch_target`), so none where the key does nothing: with one
+  gun, or with the other slot empty (#946: an empty slot's stand-in carries the next gun's name, and
+  a member with a dry gun was told to switch to the gun in his hand).
+  * **It is the use prompt's own line (#969).** The game has one HUD widget with one text (its
+    update 0xaa130, its text FUN_000aa600). While something to use or pick up is in reach, the
+    widget says the target's line; only with no target does it say "switch to %s.", from its dry-gun
+    test FUN_000aad50 (the gun in hand's clip, its reserve or ammo-regen, and a gun stowed, every
+    frame: no click, release or timer). So the two lines never show together; a target nobody can
+    use hides both. Nothing posts the line: FUN_00120d40's CBT_OUT_OF_AMMO (0x52) goes to the
+    character's message handlers (the chatter line, the squad AI's gun switch), not to the HUD.
+    Takes 02 of `todo/70-saryl-45` and `todo/47-a10-bioreactive` have a dry gun with a gun at the
+    character's feet: the swap line alone, throughout.
+  * **Its place is the prompt's** (play_hints.rs `prompt_drop`): 20 lower while the skill's name
+    shows, 40 lower while the first hint line is up, and the name doesn't move down for it
+    (skills/hud.md). So the hint stands where the prompt would.
+  * **Checked (#969)** with `BF_CAPTURE` on the test map and the tutorial, this build beside 0.2.1
+    on the same hooks, compared pixel for pixel at 1280 x 720; the walk on and off, the swap line
+    alone, the skill's name and the hint line also at 960 x 720 and 1920 x 1080. With a dry gun and
+    something in reach (a gun to swap, one Tex can't take, a panel) only the target's line shows,
+    where 0.2.1 drew "switch to" over it. The hint alone and the swap line alone are identical to
+    0.2.1's, and the hint is back after walking off. The skill's name stays at the top with the hint
+    20 under it, and under the first hint line the hint is 40 lower. To stand beside a lying gun give
+    `BF_TEST_GUN` and look at a point ahead (`BF_TEST_GOTO=0,0,0,-3 BF_TEST_GO_AT=999`): with a goal
+    equal to the start the character has no target.
 * **The weapon's name after a pickup**: the held gun's name over its count for 2.55 s, then
   fading out over 0.3 s; its icon is faint under it meanwhile (20%, judged by eye) and comes back
   as the name fades (the take: "Bower 20" from 7.0 s, fading 9.55-9.85 s). The names (also in
@@ -202,7 +224,8 @@ Minigun at 27.40 s of `BF_MAP=sdm_e34 BF_AUTOPILOT=1 BF_START_WEAPON=1` (26 roun
   FUN_00120d40, returns at once while the inventory holds one (+0x198), before it touches the
   reserve. So in berserk the gun in hand doesn't reload (#35 take05: 0 / 200 for 8.7 s), an empty
   one clicks dry under the trigger, each gun with its own empty sound, no "switch to" hint shows
-  (FUN_00120d40 posts it), and a reload asked for (R) waits for berserk's end. Both guns' rows
+  (both guns are in the hands and none is stowed: an inference from the dry test FUN_000aad50,
+  which asks for a gun in slot 1 or 2), and a reload asked for (R) waits for berserk's end. Both guns' rows
   show in the weapon box, both orange.
 * **Flint's targeting on** ([skills.md](../skills/flints-advanced-targeting.md)): the reload also
   asks whether the character is free (FUN_00117210, 0x120e16), which ends with the skill's
@@ -226,6 +249,6 @@ test tools' input gate, so they work under `BF_TEST_FREECAM` too (the gate drops
 and `BF_TEST_FIRE`'s input, which `read_input` takes; #227 made that order explicit after a
 new system flipped it);
 `BF_AMMO_LOG=1` prints the reserve, each reload, dry shot (and the second hand's), recharged
-round, the attack check's top-up (#569) and the hint, and (#408) each weapon slot's panel going red and going white again, with the
+round, the attack check's top-up (#569) and the hint ("switch hint up" says the gun is dry; the line is drawn only with nothing in reach, #969), and (#408) each weapon slot's panel going red and going white again, with the
 slot's gun and clip: "t=2.07 weapon panel goes red (weapon 0 iKhan-GPL, clip 3 of 16)". Every slot is
 logged, the one not in hand too (`BF_TEST_CLIP` sets every gun's clip).
