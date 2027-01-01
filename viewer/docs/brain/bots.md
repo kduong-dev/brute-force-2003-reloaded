@@ -1789,9 +1789,16 @@ that hurt (28 hit points in all) and 192 holds at an edge. The deathmatch's bots
 arenas, 7 bots, 180 s, 126 minutes alive): 4 stucks, 1 put on, no fall that hurt, 15 walk-offs, 5 of them drops
 of 3 m or more.
 
+The pads, on sdm_e34 with `BF_TRIGGER_LOG=1`: a bot put on either plate sets nothing off, held there for a second
+too, and the player put on the other plate at 12 s is warped at 12.2 s (before this rule that pad was off until
+someone left it). A squad mate is warped from either plate with a bot standing on the other.
+
 ```sh
 BF_MAP=sdm_e34 BF_MATCH=4,-,0,0,1 BF_BRAIN_LOG=1 BF_GOAL_WATCH=1 BF_ROUTE_LOG=1 BF_CAPTURE=cap \
   BF_CAPTURE_EVERY=450 BF_CAPTURE_FRAMES=2700 cargo run --bin bf_play
+# the pads: a bot on one plate, then the player on the other
+BF_MAP=sdm_e34 BF_MATCH=4,-,0,0,1 BF_TEST_HEALTH=100000 BF_TRIGGER_LOG=1 BF_CAPTURE=cap BF_CAPTURE_FRAMES=375 \
+  BF_TEST_WARP="8,npc3,-79.5,-10.2,0,32;12,me,-27.9,91.9,0,43;16,me,-27.9,86,180,43;20,me,-27.9,91.9,0,43" cargo run --bin bf_play
 ```
 
 ## A fight with nothing to do (#914)
