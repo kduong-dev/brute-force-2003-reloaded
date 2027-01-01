@@ -36,8 +36,8 @@
 //! that menu, and Back from it to the main menu on EDITOR.
 //! A map that doesn't load (its files can't be read, #1063, or its loading thread stops on an error,
 //! #1062) leaves LOADING for its mode's menu, with why in the log: SELECT MISSION on it, CAMPAIGN TYPE
-//! for a campaign's zone, the editor's menu (`finish_loading`); a run with no screen and no
-//! BF_MENU_PRESS ends with 1 instead.
+//! for a campaign's zone, the editor's menu (`finish_loading`); a run with nobody at its menus
+//! (`unattended`) ends with 1 instead.
 //!
 //! OPTIONS (#507) opens the settings screen (play_settings_menu.rs): tabs of rows that read and
 //! write `Settings` (play_settings.rs), each change saved at once; Back comes back here on OPTIONS.
@@ -794,7 +794,7 @@ pub fn plugin(app: &mut App) {
         })
         .insert_resource(Presses::read())
         // (whether a map that doesn't load has anyone to go back to the menu for: `finish_loading`, #1062)
-        .insert_resource(Unattended(unattended()))
+        .insert_resource(Unattended(unattended(&super::settings::Env::current())))
         .add_systems(OnEnter(super::AppState::Boot), start_boot)
         .init_resource::<Opening>()
         .add_systems(Update, (fit, finish_boot, pulse_emblem, leave_boot).chain().run_if(in_state(super::AppState::Boot)))
@@ -1738,11 +1738,15 @@ struct FromCampaign;
 #[derive(Resource)]
 struct Unattended(bool);
 
-/// A run with no screen for a player (play_game_files.rs `screen_wanted`: a test run, BF_SETTINGS set or
-/// a BF_EDITOR_ hook, as the start's own failure has it, #1027) and no BF_MENU_PRESS to press anything
-/// in its menus.
-fn unattended() -> bool {
-    !super::game_files::screen_wanted(true) && std::env::var_os("BF_MENU_PRESS").is_none()
+/// Whether nobody is at this run's menus, `env` its environment: no BF_MENU_PRESS to press anything in them,
+/// and a run made to go by itself: a test run (play_settings.rs `test_run`: a capture, a background run, a
+/// test hook) or BF_SETTINGS=none, an agent's sound or input check (the two are `place`'s reasons for the
+/// plain defaults), or a BF_EDITOR_ hook, which drives the map editor. A file BF_SETTINGS names is none of
+/// these: a player's shortcut sets it too (the product owner's do), and there a map that doesn't load comes
+/// back to the menu. (The start's own failure asks more of a run, that it may use the player's folders:
+/// play_game_files.rs `screen_wanted`, #1027.)
+fn unattended(env: &super::settings::Env) -> bool {
+    env.get("BF_MENU_PRESS").is_none() && (super::settings::place(env).1.is_some() || super::settings::editor_hook(env))
 }
 
 /// A zone to load behind the LOADING screen as the menu opens (the mission flow's, #226: after a
@@ -2462,7 +2466,7 @@ fn close_boot(mut commands: Commands, parts: Query<Entity, With<BootPart>>) {
 /// asked for (the game's folder gone, #1063) would ask for the menu before `Loading` was entered: Menu
 /// to Menu, an identity transition, which runs no `OnEnter` (Bevy 0.16), so `open_menu` never drew the
 /// menu again and LOADING stayed up for good. A thread that stopped with no answer is an error too
-/// (#1062). A run with no screen and no keys pressed (`Unattended`) ends with 1 in place of the menu.
+/// (#1062). A run with nobody at its menus (`Unattended`) ends with 1 in place of the menu.
 fn finish_loading(mut commands: Commands, pending: Option<Res<Pending>>, state: Res<State<super::AppState>>,
                   mut next: ResMut<NextState<super::AppState>>, mut mode: ResMut<NextState<super::editor::EditorMode>>,
                   rules: Option<Res<crate::match_rules::Rules>>, unattended: Option<Res<Unattended>>, mut exit: EventWriter<AppExit>) {
@@ -2486,7 +2490,7 @@ fn finish_loading(mut commands: Commands, pending: Option<Res<Pending>>, state: 
             // (a restart or a replay that didn't load: the next match draws its own bots, #217)
             crate::play_bots::forget_replay();
             if unattended.is_some_and(|u| u.0) {
-                eprintln!("menu: a run with no screen and no BF_MENU_PRESS to press anything in the menu: it ends here");
+                eprintln!("menu: nobody is at this run's menus (no BF_MENU_PRESS; a test run, BF_SETTINGS=none or a BF_EDITOR_ hook): it ends here");
                 exit.write(AppExit::error());
                 return;
             }
@@ -3898,6 +3902,41 @@ mod tests {
         // (the next way in is the title as ever)
         world.run_system_once(open_menu).expect("open_menu");
         assert_eq!(world.resource::<Menu>().screen, Screen::Title);
+    }
+
+    /// Nobody is at the menus of a run that goes by itself: a test run, BF_SETTINGS=none or a BF_EDITOR_ hook,
+    /// with no BF_MENU_PRESS. A player's run has someone there, one with a shortcut's BF_SETTINGS=<file> too: a
+    /// map that doesn't load comes back to its menu there (#1062).
+    #[test]
+    fn who_is_at_the_menus() {
+        use super::super::settings::Env;
+        // the product owner's shortcut: settings, saves and maps folders of its own, and no hook
+        let shortcut = [("BF_SETTINGS", "C:/play/settings.toml"), ("BF_SAVES_DIR", "C:/play/saves"), ("BF_MAPS_DIR", "C:/maps"),
+                        ("BF_DATA_DIR", "C:/game/data"), ("BF_SCENERY_BREAKS", "1")];
+        let rows: [(&[(&str, &str)], bool); 16] = [
+            // someone is there
+            (&[], false),
+            (&shortcut, false),
+            (&[("BF_SETTINGS", "C:/play/settings.toml"), ("BF_MAP", "sdm_e40")], false),
+            (&[("BF_SETTINGS", "  ")], false),
+            (&[("BF_MAP", "flat"), ("BF_MUTE", "1")], false),
+            // BF_MENU_PRESS presses the keys, whatever else the run is
+            (&[("BF_MENU_PRESS", "a@0.5")], false),
+            (&[("BF_MENU_PRESS", "a@0.5"), ("BF_CAPTURE", "c:/caps"), ("BF_SETTINGS", "none")], false),
+            // nobody is there
+            (&[("BF_SETTINGS", "none")], true),
+            (&[("BF_SETTINGS", "None"), ("BF_MUTE", "1")], true),
+            (&[("BF_CAPTURE", "c:/caps")], true),
+            (&[("BF_BACKGROUND", "1"), ("BF_SETTINGS", "C:/t/settings.toml")], true),
+            (&[("BF_MENU_GO", "1")], true),
+            (&[("BF_TEST_LEVEL_FAIL", "mp1")], true),
+            (&[("BF_STATE_LOG", "state.log")], true),
+            (&[("BF_EDITOR_TOOL", "0.3,scenery")], true),
+            (&[("BF_EDITOR_TOOL", "0.3,scenery"), ("BF_SETTINGS", "C:/t/settings.toml")], true),
+        ];
+        for (vars, nobody) in rows {
+            assert_eq!(unattended(&Env::of(vars, Some("C:/app/BruteForceReloaded"))), nobody, "{vars:?}");
+        }
     }
 
     /// Walks `steps` from `start` (the screen shown before the first, none at the menu's first),

@@ -1830,21 +1830,25 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   transition is an identity one, which Bevy 0.16 runs no `OnEnter` for, so the menu was never drawn again
   (#1063); and a thread that stopped without an answer (a panic) was taken for one still at work
   (#1062), where it now answers with the error's words (`answering_thread`, as the start's boot thread
-  does, #1027). A run with no screen and no BF_MENU_PRESS has nobody to use a menu, so it ends with 1
-  (`unattended`; `main` passes an `AppExit::error` on as the process's exit code, which `run` alone
-  dropped). Test hook: `BF_TEST_LEVEL_FAIL=<level>[:<times>]` panics that map's loading thread
-  ([testtools/test-hooks.md](testtools/test-hooks.md)).
+  does, #1027). A run with nobody at its menus ends with 1 instead: no BF_MENU_PRESS, and a test run,
+  BF_SETTINGS=none or a BF_EDITOR_ hook (`unattended`). A BF_SETTINGS file is none of these: a player's
+  shortcut sets one too, and comes back to the menu. (`main` passes an `AppExit::error` on as the
+  process's exit code, which `run` alone dropped.) Test hook: `BF_TEST_LEVEL_FAIL=<level>[:<times>]`
+  panics that map's loading thread ([testtools/test-hooks.md](testtools/test-hooks.md)).
   * **How it was checked** (#1062, #1063; `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, a scratch
     `BF_SAVES_DIR`, `BF_MENU_PRESS`): SQUAD DEATHMATCH's and DEATHMATCH's SELECT MISSION, the editor's
     TEST LEVEL, between m01_a and m01_b, a campaign's restart and a match's restart, once with
     `BF_DATA_DIR` on a scratch copy of the files renamed away (as the title, the zone or the pause menu
     showed) and named back after the failure, once with `BF_TEST_LEVEL_FAIL`; QUICK CAMPAIGN with the
     rename. Each came back to its menu with the keys working, and then another map loaded and played.
-    A run with nobody at its menus ended with 1; the sky's and the music's lists said they couldn't be
-    read (the test tools and the map editor) and were listed on the next map; a load that works drew the
-    same frames as the build without the change (`tools/capture_diff.py`, SQUAD DEATHMATCH). Not
-    checked: real keys, pad and mouse; an unplugged drive (the rename stands for it); a new campaign's
-    briefing and RESUME LAST (they load as a zone's end does).
+    A run with nobody at its menus ended with 1. One with BF_SETTINGS naming a scratch file, no test
+    hook and no BF_MENU_PRESS (a visible window, Enter and the arrows sent to it as window messages)
+    came back to CAMPAIGN TYPE after the rename, kept running, and loaded the tutorial. The sky's and
+    the music's lists said they couldn't be read (the test tools and the map editor) and were listed on
+    the next map; a load that works drew the same frames as the build without the change
+    (`tools/capture_diff.py`, SQUAD DEATHMATCH). Not checked: real keys, pad and mouse; an unplugged
+    drive (the rename stands for it); a new campaign's briefing and RESUME LAST (they load as a zone's
+    end does).
 * **The level's start behind LOADING** (#311, `play_warmup.rs`). The front end's LOADING ends as
   the map's data arrives, but Bevy draws a mesh only once the render pipeline for its material has
   compiled (on a worker thread, the first time a mesh of that kind is queued), so the first level

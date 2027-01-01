@@ -5,9 +5,10 @@
 //! as an uncaptured device error; a buffer that won't fit arrives as `Error::Validation`
 //! with "Not enough memory left." in its source chain, and wgpu 24's default handler for one panics
 //! in the render thread ("wgpu error: ... Not enough memory left."), Bevy sees the render thread gone
-//! and asks for an error exit, and `main` ignores the exit: the window closed with code 0 and nothing
-//! was said but the log's lines. Reloaded installs its own handlers on the device at the first update,
-//! before any frame: an out-of-memory error (an `Error::OutOfMemory`, or a validation error whose
+//! and asks for an error exit, which `main` then ignored: the window closed with code 0 and nothing was
+//! said but the log's lines (`main` passes an `AppExit::error` on as the exit code since #1062).
+//! Reloaded installs its own handlers on the device at the first update, before any frame: an
+//! out-of-memory error (an `Error::OutOfMemory`, or a validation error whose
 //! source chain holds wgpu-core's `DeviceError::OutOfMemory`) or a lost device (not
 //! `DeviceLostReason::Destroyed`, which wgpu 24 reports only after an explicit `Device::destroy()`,
 //! which Bevy 0.16 never calls: dropping the device calls no callback) says the failure in the log
