@@ -255,7 +255,7 @@ mod tests {
 
     /// A character standing at `feet`, as `actors` makes one (the demo's cylinder).
     fn actor_at(feet: Vec3) -> Actor {
-        Actor { name: 1, kind: 0, squad_type: true, human: true, team: 0, feet, height: BODY_HEIGHT, radius: BODY_RADIUS }
+        Actor { name: 1, kind: 0, squad_type: true, human: true, team: 0, feet, height: BODY_HEIGHT, radius: BODY_RADIUS, bot: false }
     }
 
     /// The tutorial's plate (4 2 4 at (27.88, 17.43, 67.59): data): 4.7 m along x is outside its

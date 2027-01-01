@@ -1745,10 +1745,10 @@ BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="hunter lord" BF_TEST_GOTO=-47.5,-10.1,-47.5,
 replaces this hunt.
 
 `src/bin/play_bots.rs` (`give_squad_brains`), play.rs (`begin_play`, `spawn_unit`), play_match.rs (`rounds`),
-play_enemies.rs (`driven`), play_nav.rs (`refuse_unwalkable`), play_routes.rs (`search`), play_triggers.rs
-(`warps`). The other team stood at its start points with a test map NPC's fight, and no brain, until it saw
-someone. Every team in the game has a human, whom its AI members follow (#856), so a team that moves on its
-own is Reloaded's own rule.
+play_enemies.rs (`driven`), play_nav.rs (`refuse_unwalkable`, `pad_plate_names`), play_routes.rs (`search`),
+play_triggers.rs (`Triggers::pads`, `detector_update`). The other team stood at its start points with a test map
+NPC's fight, and no brain, until it saw someone. Every team in the game has a human, whom its AI members follow
+(#856), so a team that moves on its own is Reloaded's own rule.
 
 * **Whose**: every character that a match's squads add to a squad deathmatch (`squad_deathmatch_map`): the
   other team's four, and the bot squads a hook adds (`BF_MATCH`'s third number, `BF_BOTS_START`). Each gets a
@@ -1774,6 +1774,7 @@ own is Reloaded's own rule.
   round. A bot on a plate sets nothing off. Held back from the warp alone, it would still have turned the
   pair's other plate off, which comes on again only as an occupant of its own leaves, so a player on the
   platform would have found that pad dead. A player and the squad are counted and warped as ever.
+  `BF_TRIGGER_LOG=1` lists the plates at the start.
 * **Not**: no formation, leader or follow (#856), and no grenades (a brain's are its placement's).
 
 **Verified** (`BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, a scratch `BF_SAVES_DIR`, 1280 x 720 at 15 fps): the

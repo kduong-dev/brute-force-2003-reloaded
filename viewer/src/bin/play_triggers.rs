@@ -888,6 +888,12 @@ fn start(mut commands: Commands, map: Res<MapLevel>, game: Res<GameData>, spawns
         if !tr.mission {
             println!("squad member check: none (a multiplayer map)");
         }
+        // (#936: on a squad deathmatch map, the pads' plates found, in the level's order)
+        if throw::squad_deathmatch_map(&game.0, &current.0) {
+            let plates: Vec<String> = tr.live.iter().filter(|l| tr.pads.contains(&l.t.name)).map(|l| tr.label(l.t.name)).collect();
+            let plates = if plates.is_empty() { "none".to_string() } else { plates.join(", ") };
+            println!("teleporter pads' plates, which don't count a bot (a squad deathmatch, #936): {plates}");
+        }
         for l in &tr.live {
             if let (ClassState::Detector { volume, filter, damage, .. }, Some(m)) = (&l.state, l.t.transform) {
                 let what = match volume { Volume::Plate(s) => format!("plate +-{:.1} x {:.1} x {:.1}", s.x, s.y, s.z), Volume::Sphere(r) => format!("sphere r {r}") };
