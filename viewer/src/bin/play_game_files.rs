@@ -30,6 +30,9 @@
 //! With BF_DATA_DIR set the setup copies nothing (that run reads only the folder the hook names): it says
 //! the trouble, and Quit.
 //!
+//! When the boot's thread stops without an answer (an error Reloaded didn't expect, #1027), the setup puts
+//! up a page that says so with the error's words, and Quit (`stopped`); a run with no screen exits with 1.
+//!
 //! No system of its own: `finish_boot` (Update, in the boot state) puts the setup up and runs it
 //! (`wait`), so every schedule's order is the one Reloaded had without it (BF_SCHEDULE_DUMP,
 //! play_determinism.rs).
@@ -189,6 +192,17 @@ pub fn unreadable(error: String) -> Trouble {
 pub fn show(world: &mut World, screen: Entity, trouble: &Trouble, offered: Option<&Path>) {
     trouble.print(offered);
     setup::open(world, screen, Some(trouble), None);
+}
+
+/// The boot's thread stopped without its answer, `why` being its error's words (#1027, play_menu.rs `hear`):
+/// said on the console (a release build's log), then the setup's page that says so, with Quit (play_setup.rs
+/// `stopped`). A run with no screen for a player (`screen_wanted`) exits with 1.
+pub fn stopped(world: &mut World, screen: Entity, why: &str) {
+    eprintln!("startup: the thread that reads the game's files stopped without an answer: {why}");
+    if !screen_wanted(true) {
+        std::process::exit(1);
+    }
+    setup::stopped(world, screen, why);
 }
 
 /// The setup with the image `source` named first on the command line (play_import.rs `named`), checked

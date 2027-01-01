@@ -80,12 +80,22 @@ looked for in the same order, each file on its own (the first place that has tha
 main checkout's `Brute Force\data`, whose `decompiled\` is two up), then `converted` in the setup's
 folder, then `game\converted` beside the exe, then `..\decompiled` beside the crate, then `decompiled` and `..\decompiled` under the working
 folder. Before #762 the front end looked beside the crate and under the working folder first and beside
-BF_DATA_DIR last; in the developers' layout those are one folder, so the files found are the same.
+BF_DATA_DIR last; in the developers' layout those are one folder, so the files found are the same. Once a
+run has found its copy, they are looked for from that copy's place on, not in the places before it, which
+have no copy (#1026): the copy's own `converted` folder, there or not yet, then those of the later places
+that are there.
 
-Nothing is kept between two lookups but the setup's folder (`choose`): each is a few `exists` calls, and
-the import fills `game\` while
-Reloaded runs. It copies `common.tgz` last (and takes it away first when it has anything to write), so a
-folder is found once its copy is whole, never half way through (import.md, "The copy").
+**What a look found is kept for the run** (#1026, `game_dir::Kept`). A look at a network folder that can't
+be reached holds its thread some 21 s (#872), and Windows keeps that failure only so long: 70 s later a
+look takes as long again. So a run looks before its window is up or on a thread of its own (play_menu.rs
+`boot_thread`), and what the window's thread asks afterwards (`found`, `data_dir`, `converted`) is the
+answer kept. It is kept for the lookup that gave it, and dropped when the setup chooses a folder
+(`choose`), the one chosen before too, so the next call looks again: OPTIONS' Game Folder may have just
+copied the files into the folder the install file names, which had none when the run started, so the run
+took another copy, and the last page says that one may be deleted. A look that finds no files is not kept.
+The import fills `game\` while Reloaded runs. It copies `common.tgz` last (and takes it away first when it
+has anything to write), so a folder is found once its copy is whole, never half way through (import.md,
+"The copy").
 
 ## When they aren't there
 
@@ -164,6 +174,10 @@ folder (the bump maps' palette and the boot screen), `data\sounds\` (the levels'
 voices and the menu's music), and the levels (no `.tgz` but `common.tgz`):
 `game files: the copy in <folder> has no data\sounds\: Reloaded goes on without the levels' sounds and
 music`. Each loader still says what it didn't find, as before. A whole copy prints nothing.
+
+**The boot's thread stopping with an error** (a bug, #1027) is none of these: the setup puts up a page that
+says so with the error's words, and Quit ([setup.md](setup.md), "An error Reloaded didn't expect"), and a run
+with no screen for a player exits with 1.
 
 The schedule is the one Reloaded had without it: the setup is put up and run (its input, the drops and
 the import's progress read) by `finish_boot` (an exclusive system already in `Update`'s boot chain),

@@ -51,6 +51,10 @@
 //!     after #763's import). An error a page reports names where its own words are: the console, or a
 //!     release build's log file (play_release.rs `said_where`, #833).
 //!
+//! **A start that failed** (#1027, `Came::Stopped`, `stopped`): when the boot's thread stops without an answer
+//! (a panic), a page of its own in the boot screen's place, or in the setup's, says so with the error's words,
+//! and has Quit alone.
+//!
 //! **Where the choice is kept**: in the saves' install file (`%APPDATA%\BruteForceReloaded\saves\
 //! install.toml`, its `[game-files]` section: play_saves.rs `GameFiles`), written as the copy starts, when
 //! the folder isn't `game` beside the exe (choosing that one again clears it). bf_play reads it as it
@@ -109,9 +113,9 @@
 //!  * `BF_TEST_IMPORT_WAIT=<frames>` (`WAIT_HOOK`, #764's): a setup going on by itself waits that many
 //!    frames on its last page before Play.
 //!  * `BF_TEST_FREE=<bytes>` (bf_viewer::import `FREE_HOOK`): the free bytes every room check sees.
-//!  * `BF_TEST_SETUP_FAIL=<part>[:<times>]` (`FAIL_HOOK`): `check`, `survey`, `copy`, `convert` or `browse`
-//!    panics on its thread, as a bug would, every time or its first `<times>` times, so a test sees what the
-//!    pages say then, and after (#833, #829, #840).
+//!  * `BF_TEST_SETUP_FAIL=<part>[:<times>]` (`FAIL_HOOK`): `check`, `survey`, `copy`, `convert`, `browse`,
+//!    `boot-look` or `boot-read` (the boot's thread, #1027) panics on its thread, as a bug would, every time
+//!    or its first `<times>` times, so a test sees what the pages say then, and after (#833, #829, #840).
 //!  * `BF_MISSING_SHOT` (play_game_files.rs) saves the first page, and quits unless a disc was given.
 
 use std::collections::VecDeque;
@@ -165,8 +169,10 @@ pub const FAIL_HOOK: &str = "BF_TEST_SETUP_FAIL";
 /// FAIL_HOOK's parts: `check` the disc's check (`choose_disc`), `survey` the folder's (`start_work`), `copy`
 /// the import's thread before it copies, `convert` that thread once the files are in, before the movies
 /// (play_import.rs `Running::start`), `browse` a Browse's (`browse`: with it, a BF_TEST_PICK pick goes
-/// through a thread, as the dialog's does).
-const FAIL_PARTS: [&str; 5] = ["check", "survey", "copy", "convert", "browse"];
+/// through a thread, as the dialog's does), `boot-look` and `boot-read` the boot's thread, before its
+/// look for the files answers and after it, as it reads them (play_menu.rs `boot_thread`, #1027: the page
+/// that says the start failed).
+const FAIL_PARTS: [&str; 7] = ["check", "survey", "copy", "convert", "browse", "boot-look", "boot-read"];
 /// How many times FAIL_HOOK's part has panicked in the run, for its `<times>` (`fail_if_asked`).
 static FAILED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
@@ -219,6 +225,9 @@ const GONE_RECHECK: Duration = Duration::from_secs(1);
 /// may set the files up again without waiting for it (#873; Reloaded's own: a folder on a disk answers in
 /// milliseconds, one on a network share that can't be reached after some 21 s).
 const LOOK_GRACE: Duration = Duration::from_secs(1);
+/// How long the window's thread waits for a look at a folder the setup already knows (`within`, #1026;
+/// Reloaded's own): one on a disk answers in milliseconds, and a page goes on without one that doesn't.
+const LOOK_SOON: Duration = Duration::from_millis(250);
 /// The copy's rate before it has been timed, in bytes a second (a fit: the slowest seen, #763's first
 /// import from the PAL image here, 63 MB/s: import.md).
 const COPY_RATE: f64 = 60e6;
@@ -394,6 +403,25 @@ impl<T: Send + 'static> Job<T> {
     fn take(&self) -> Option<Result<T, String>> {
         self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take()
     }
+
+    /// The answer (`take`'s) when it comes within `wait`, looked for every few milliseconds; None when it
+    /// takes longer, and `take` gives it once it is there (#1026).
+    fn wait(&self, wait: Duration) -> Option<Result<T, String>> {
+        let until = Instant::now() + wait;
+        loop {
+            match self.take() {
+                None if Instant::now() < until => std::thread::sleep(Duration::from_millis(5)),
+                answer => return answer,
+            }
+        }
+    }
+}
+
+/// `work`'s answer, done on a thread of its own (`Job`), or None when it takes longer than `wait` (#873,
+/// #1026: a look at a folder on a network share that can't be reached holds its thread some 21 s, and the
+/// window's thread waits for none that long). A thread that takes long is left to end by itself.
+fn within<T: Send + 'static>(wait: Duration, work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    Job::start(work).wait(wait)?.ok()
 }
 
 /// Why the setup came up.
@@ -411,6 +439,9 @@ enum Came {
     /// OPTIONS' Game Folder (#801, play_settings_menu.rs): the game's files, in `current`, copied from the
     /// disc into another folder while the menu is up (`open_change`)
     Change { current: PathBuf },
+    /// the boot's thread stopped without an answer (#1027, `stopped`), with an error in `why`'s words: the
+    /// page says so, and has Quit alone
+    Stopped { why: String },
 }
 
 /// How the folder on the third page was chosen, which the page says under it.
@@ -714,9 +745,17 @@ fn nest_of(folder: &[String], current: &[String]) -> Option<Nest> {
 /// (`real`), so a path that looks apart but leads into it through a link or a `subst` drive is caught,
 /// and so is one that looks inside it but leads out (refused too: the player sees it in the old folder).
 /// None when both find them apart (a path through a share to this PC's folder too: `real`). Reads the
-/// disk: the survey's thread asks it, and `start_copy` once as the copy starts.
+/// disk: the survey's thread asks it, and `start_copy` once as the copy starts (`nesting_soon`).
 fn nesting(folder: &Path, current: &Path) -> Option<Nest> {
     nest_of(&names(folder), &names(current)).or_else(|| nest_of(&names(&real(folder)), &names(&real(current))))
+}
+
+/// `nesting` for the window's thread (#1026): by the system's view of the folders, or by their names alone
+/// when that look takes longer than `LOOK_SOON` (a network share that can't be reached; the survey's thread
+/// looked at both before Next could be pressed).
+fn nesting_soon(folder: &Path, current: &Path) -> Option<Nest> {
+    let (f, c) = (folder.to_path_buf(), current.to_path_buf());
+    within(LOOK_SOON, move || nesting(&f, &c)).unwrap_or_else(|| nest_of(&names(folder), &names(current)))
 }
 
 /// Whether `path` is `dir` or in it, by their names (`names`: in any case, `/` or `\`, a trailing
@@ -1287,6 +1326,12 @@ pub struct Setup {
     winget: Option<Winget>,
     /// a Browse dialog under way
     picking: Option<(Pick, Job<Option<PathBuf>>)>,
+    /// the game's folder for the folder picked, being looked at (`picked`, #1026): the folder, whether it is
+    /// a new `SUBFOLDER` and whether that is there already (`How::Picked`)
+    looking_at: Option<Job<(PathBuf, bool, bool)>>,
+    /// OPTIONS' Game Folder's disc, named by the import manifest, when it took longer than `LOOK_SOON` to
+    /// answer (`open_change`, #1026): filled in when it does, unless a disc was chosen meanwhile
+    finding_disc: Option<Job<Option<PathBuf>>>,
     /// a Browse whose window couldn't be used, its thread having panicked: what it was for and `Job`'s
     /// line (#840: the panic was taken as a cancelled pick, without a word), said on that page until the
     /// next Browse, choice or page
@@ -1457,7 +1502,9 @@ pub fn open(world: &mut World, screen: Entity, trouble: Option<&Trouble>, named:
 /// beside the exe (game_dir.rs `Source::Chosen`, `Source::Exe`). Else why not, in Reloaded's own words: the
 /// run reads only BF_DATA_DIR's folder, BF_GAME_DIR names the folder (both test hooks), or the files are
 /// the developers' (`Brute Force\data` beside the source or the working folder), which the setup didn't
-/// make.
+/// make. The folder is the one the boot found (game_dir.rs `found`): OPTIONS asks it each time it draws the
+/// tab, on the window's thread, where a look at a network folder that can't be reached would hold the
+/// window some 21 s (#1026).
 pub fn current_copy() -> Result<PathBuf, String> {
     let lookup = game_dir::Lookup::current();
     if lookup.hook.is_some() {
@@ -1466,13 +1513,13 @@ pub fn current_copy() -> Result<PathBuf, String> {
     if lookup.game.is_some() {
         return Err(format!("{GAME_HOOK} names the game's folder (a test hook)."));
     }
-    let place = lookup.places().into_iter().find(|p| p.data.join(KEY).is_file());
-    match place {
-        Some(p) if matches!(p.source, game_dir::Source::Chosen | game_dir::Source::Exe) => {
-            Ok(p.data.parent().map_or_else(|| p.data.clone(), Path::to_path_buf))
+    match game_dir::found() {
+        Ok(found) if matches!(found.source, game_dir::Source::Chosen | game_dir::Source::Exe) => {
+            Ok(found.data.parent().map_or_else(|| found.data.clone(), Path::to_path_buf))
         }
-        Some(p) => Err(format!("Reloaded reads the developers' copy of the game's files ({}), which the setup doesn't move.", game_dir::shown(&p.data))),
-        None => Err("Reloaded can't find the game's files.".into()),
+        Ok(found) => Err(format!("Reloaded reads the developers' copy of the game's files ({}), which the setup doesn't move.",
+                                 game_dir::shown(&found.data))),
+        Err(_) => Err("Reloaded can't find the game's files.".into()),
     }
 }
 
@@ -1491,12 +1538,36 @@ pub fn looked(world: &mut World, found: bool) {
     }
 }
 
+/// Puts up the page of a start that failed (#1027: the boot's thread stopped without an answer, `why` its
+/// error's words, play_game_files.rs `stopped`), on `screen` or in the place of the setup's page when it is up
+/// (the boot after a copy, or Look again). It has Quit alone: nothing goes on without that thread.
+pub fn stopped(world: &mut World, screen: Entity, why: &str) {
+    let came = Came::Stopped { why: why.to_string() };
+    let mut setup = world.remove_resource::<Setup>().unwrap_or_else(|| {
+        world.insert_resource(ClearColor(look::BACKDROP));
+        Setup::new(screen, came.clone(), None, None)
+    });
+    setup.came = came;
+    // (what the page that was up waited on goes with it)
+    setup.booting = false;
+    setup.again = None;
+    setup.asked_at = None;
+    setup.copy = None;
+    setup.status = None;
+    setup.picking = None;
+    setup.looking_at = None;
+    setup.finding_disc = None;
+    setup.go(Page::Welcome);
+    world.insert_resource(setup);
+}
+
 /// Puts the setup up for OPTIONS' Game Folder over the menu (#801; play_menu.rs runs it then, `ChangeFolder`):
 /// the game's files in use (`current_copy`) copied from the disc into another folder. It opens on its
 /// folder page when the disc they were copied from is still there (the folder's import manifest names it,
 /// bf_viewer::import `Manifest::source`: chosen and checked at once), else on its disc page. The folder in
 /// use stays the lookup's until the copy is whole (`remember` at its end), and is left as it is. False,
-/// with nothing put up, when the files in use can't be changed.
+/// with nothing put up, when the files in use can't be changed. The disc is looked for on a thread
+/// (#1026): one that doesn't answer in `LOOK_SOON` leaves the disc page up, which fills it in when it does.
 pub fn open_change(world: &mut World, screen: Entity) -> bool {
     let current = match current_copy() {
         Ok(folder) => folder,
@@ -1505,14 +1576,25 @@ pub fn open_change(world: &mut World, screen: Entity) -> bool {
             return false;
         }
     };
-    let source = disc::read_manifest(&current).and_then(|m| m.source).map(PathBuf::from).filter(|s| s.exists());
-    println!("setup: OPTIONS' Game Folder: the game's files in {}, {}", game_dir::shown(&current),
-             source.as_ref().map_or_else(|| "their disc not known".to_string(), |s| format!("copied from {}", game_dir::shown(s))));
+    // (the disc may have been on a disk that is slow to start, or on a network share that can't be reached)
+    let at = current.clone();
+    let job = Job::start(move || disc::read_manifest(&at).and_then(|m| m.source).map(PathBuf::from).filter(|s| s.exists()));
+    let (source, later) = match job.wait(LOOK_SOON) {
+        Some(answer) => (answer.ok().flatten(), None),
+        None => (None, Some(job)),
+    };
+    println!("setup: OPTIONS' Game Folder: the game's files in {}, {}", game_dir::shown(&current), match (&source, &later) {
+        (Some(s), _) => format!("copied from {}", game_dir::shown(s)),
+        (None, Some(_)) => "their disc still looked for".to_string(),
+        (None, None) => "their disc not known".to_string(),
+    });
     let mut setup = Setup::new(screen, Came::Change { current }, None, None);
     setup.go(if source.is_some() { Page::Folder } else { Page::Disc });
     if let Some(source) = source {
         setup.choose_disc(source);
     }
+    // (after `choose_disc`, which gives one up)
+    setup.finding_disc = later;
     setup.look_for_ffmpeg();
     world.insert_resource(ClearColor(look::BACKDROP));
     world.insert_resource(setup);
@@ -1566,7 +1648,7 @@ impl Setup {
         }
         let setup = Setup {
             frames: 0, screen, page: Page::Welcome, came, source: None, check: None, report: None, folder, surveying: None, survey: None, ffmpeg: None,
-            looking: None, looked: None, winget: None, picking: None, pick_failed: None,
+            looking: None, looked: None, winget: None, picking: None, looking_at: None, finding_disc: None, pick_failed: None,
             picks: std::env::var(PICK_HOOK).ok().map(|v| v.split('|').map(|p| p.trim().to_string()).collect()),
             copy: None, status: None, copied: false, cancelled: false, asking: false, remembered: None, pace: Pace::new(Work::default()), drawn: None,
             drawn_page: None, drawn_at: 0, focus: None, clicked: None, drops: EventCursor::default(), private,
@@ -1586,6 +1668,7 @@ impl Setup {
             Came::Named { present: Some(home) } => format!("an image named, the game's files in {}", game_dir::shown(home)),
             Came::Named { present: None } => "an image named".to_string(),
             Came::Change { current } => format!("their folder changed from {}", game_dir::shown(current)),
+            Came::Stopped { .. } => "the start failed".to_string(),
         }, if setup.auto { ": a test run, which goes on by itself" } else { "" });
         setup
     }
@@ -1630,6 +1713,8 @@ impl Setup {
         self.report = None;
         self.source = Some(source);
         self.pick_failed = None;
+        // (Game Folder's disc that answers late doesn't undo this choice)
+        self.finding_disc = None;
         // (the folder's survey goes with the disc's choice, as with the folder's (`choose_folder`): the same
         // disc chosen again kept the last one, a refusal for a survey that panicked, or one from before a copy
         // into that folder, whose space needed the copy had made stale: #833's review)
@@ -1643,6 +1728,7 @@ impl Setup {
         println!("setup: the folder: {}", game_dir::shown(&folder));
         self.folder = Some((folder, how));
         self.survey = None;
+        self.looking_at = None;
         self.pick_failed = None;
         self.seen.retain(|m| !matches!(*m, "surveyed" | "refused"));
     }
@@ -1662,10 +1748,12 @@ impl Setup {
         }
     }
 
-    /// Whether nothing is under way that a page waits on: a check, a survey, a dialog, the first look for
-    /// ffmpeg, winget. The missing-folder look never holds up input or scripted steps (#830).
+    /// Whether nothing is under way that a page waits on: a check, a survey, a dialog, the look at a folder
+    /// picked, the look for Game Folder's disc, the first look for ffmpeg, winget. The missing-folder look
+    /// never holds up input or scripted steps (#830).
     fn idle(&self) -> bool {
-        self.check.is_none() && self.surveying.is_none() && self.picking.is_none() && (self.ffmpeg.is_some() || self.looking.is_none())
+        self.check.is_none() && self.surveying.is_none() && self.picking.is_none() && self.looking_at.is_none()
+            && self.finding_disc.is_none() && (self.ffmpeg.is_some() || self.looking.is_none())
             && !matches!(self.winget, Some(Winget::Running(_)))
     }
 
@@ -1768,10 +1856,25 @@ impl Setup {
         if self.booting { Screen::Booting } else { Screen::Up }
     }
 
-    /// The answers that have come: the disc's check, the folder's survey, the look for ffmpeg, a dialog,
-    /// winget, the missing-folder look (#830), and the copy's status, with its moments, the last page once it is done.
+    /// The answers that have come: the disc's check, the folder's survey, the look for ffmpeg, a dialog, the
+    /// look at a folder picked, the look for Game Folder's disc, winget, the missing-folder look (#830), and the
+    /// copy's status, with its moments, the last page once it is done.
     fn poll(&mut self) {
         self.gone_check.poll();
+        // (OPTIONS' Game Folder's disc that took long to answer, filled in as if chosen, #1026)
+        if let Some(answer) = self.finding_disc.as_ref().and_then(Job::take) {
+            self.finding_disc = None;
+            if let Ok(Some(source)) = answer {
+                self.choose_disc(source);
+            }
+        }
+        if let Some(answer) = self.looking_at.as_ref().and_then(Job::take) {
+            self.looking_at = None;
+            match answer {
+                Ok((folder, made, there)) => self.choose_folder(folder, How::Picked { made, there }),
+                Err(why) => self.pick_failed = Some((Pick::Folder, why)),
+            }
+        }
         if let Some(answer) = self.check.as_ref().and_then(Job::take) {
             self.check = None;
             let source = self.source.clone().unwrap_or_default();
@@ -1943,6 +2046,10 @@ impl Setup {
             println!("setup: {} dropped while the copy runs or the game starts: not taken", game_dir::shown(&source));
             return;
         }
+        if matches!(self.came, Came::Stopped { .. }) {
+            println!("setup: {} dropped, but the start failed: not taken", game_dir::shown(&source));
+            return;
+        }
         if self.message.is_some() {
             println!("setup: {} dropped, but {} is set: this run reads only the folder it names, so nothing is copied", game_dir::shown(&source),
                      game_dir::DATA_HOOK);
@@ -1958,7 +2065,8 @@ impl Setup {
         self.go(Page::Disc);
     }
 
-    /// What a Browse picked (None: the dialog was cancelled): the disc, or the folder.
+    /// What a Browse picked (None: the dialog was cancelled): the disc, or the folder, looked at on a thread
+    /// before it is chosen (`poll`).
     fn picked(&mut self, what: Pick, path: Option<PathBuf>) {
         let Some(path) = path.filter(|p| !p.as_os_str().is_empty()) else {
             println!("setup: Browse: nothing picked");
@@ -1966,12 +2074,14 @@ impl Setup {
         };
         match what {
             Pick::Image | Pick::DiscFolder => self.choose_disc(path),
-            Pick::Folder => {
+            // (the look at it on a thread: a folder on a network share that can't be reached holds one some 21 s,
+            // #1026)
+            Pick::Folder => self.looking_at = Some(Job::start(move || {
                 let (folder, made) = game_folder_in(&path);
                 // (a `Brute Force` there already is used as it is, and said to be: #828)
                 let there = made && folder.is_dir();
-                self.choose_folder(folder, How::Picked { made, there });
-            }
+                (folder, made, there)
+            })),
         }
     }
 
@@ -2070,7 +2180,7 @@ impl Setup {
         // refused it first, and Next stayed off. Refused here (a link made since the survey, say), the
         // folder's page comes back and looks at the folder again, so the page says why, not a press that
         // does nothing: #825's review)
-        if let Some(nest) = self.in_use().and_then(|current| nesting(&folder, current)) {
+        if let Some(nest) = self.in_use().and_then(|current| nesting_soon(&folder, current)) {
             println!("setup: no copy into {}: it is the folder in use, in it or around it ({nest:?}): back to the folder's page",
                      game_dir::shown(&folder));
             self.survey = None;
@@ -2517,6 +2627,14 @@ impl Setup {
             }
             return;
         }
+        // (a start that failed has only Quit, #1027: with BF_MISSING_SHOT the page is saved first)
+        if matches!(self.came, Came::Stopped { .. }) {
+            if std::env::var_os(game_files::SHOT_HOOK).is_none() {
+                eprintln!("setup: the start failed, so this run ends here");
+                std::process::exit(1);
+            }
+            return;
+        }
         // (BF_TEST_PICK's picks: Browse for the disc on its page with none chosen, and once for the folder)
         let pick = self.picks.as_ref().is_some_and(|p| !p.is_empty());
         let browse = match self.page {
@@ -2634,6 +2752,10 @@ impl Setup {
     /// are off and it says so.
     fn page_content(&self) -> Content {
         let mut c = Content { step: self.page.step(), ..Default::default() };
+        if let Came::Stopped { why } = &self.came {
+            stopped_page(why, super::release::said_where(), &mut c);
+            return c;
+        }
         if let Some((title, lines)) = &self.message {
             // (BF_DATA_DIR's: the trouble's words, no step, and Quit)
             c.step = 0;
@@ -2739,6 +2861,10 @@ impl Setup {
         if browsing {
             c.after.push((Look::Note, "Choose it in the window that opened.".into()));
         }
+        // (OPTIONS' Game Folder: the disc the files were copied from, still looked for, #1026)
+        if self.finding_disc.is_some() {
+            c.after.push((Look::Note, "Looking for the disc they were copied from...".into()));
+        }
         if let Some((Pick::Image | Pick::DiscFolder, why)) = &self.pick_failed {
             c.after.push((Look::Warn, "The window to choose it in didn't work".into()));
             c.after.push((Look::Note, format!("{why}. Try Browse again, or drop the image on this window.")));
@@ -2830,6 +2956,11 @@ impl Setup {
         // (OPTIONS' Game Folder: the folder in use, one in it or one around it, is the survey's refusal,
         // `Refusal::InUse`: #825)
         let ok = match (&self.folder, self.surveyed()) {
+            // (the folder picked isn't chosen until the look at it answers, which may take long: #1026)
+            _ if self.looking_at.is_some() => {
+                c.after.push((Look::Note, "Looking at the folder you chose...".into()));
+                false
+            }
             (None, _) => false,
             (Some(_), None) => {
                 c.after.push((Look::Note, "Checking the folder...".into()));
@@ -3105,6 +3236,22 @@ impl Setup {
     }
 }
 
+/// The page of a start that failed (#1027, `Came::Stopped`): that Reloaded met an error it didn't expect while
+/// it read the game's files, the error's words (the first 300 characters of a long one), where they are said
+/// too (`said`, play_release.rs `said_where`), and Quit. Reloaded's own words.
+fn stopped_page(why: &str, said: Option<String>, c: &mut Content) {
+    c.step = 0;
+    c.title = "Reloaded couldn't start".into();
+    c.lines.push((Look::Warn, "It met an error it didn't expect while reading the game's files, and it can't go on.".into()));
+    let start: String = why.chars().take(300).collect();
+    c.lines.push((Look::Note, if start.len() < why.len() { format!("{start}...") } else { start }));
+    c.lines.push((Look::Text, "Quit, then start Reloaded again.".into()));
+    if let Some(said) = said {
+        c.after.push((Look::Note, format!("The error is said {said} too.")));
+    }
+    c.nav.push(Button::new(QUIT, "Quit").right());
+}
+
 /// The first page when the files aren't in the folder the install file names (`Came::Gone`, #801's review:
 /// a returning player whose drive is unplugged): that folder, what is wrong with it (its drive isn't there,
 /// it isn't there, or it is there without the files; or, the page being drawn again as things change, that
@@ -3226,7 +3373,7 @@ fn remember(world: &mut World, folder: &Path, how: How) -> Remembered {
 /// Reloaded's window.
 #[cfg(windows)]
 mod dialog {
-    use super::{Job, Pick};
+    use super::{within, Job, Pick};
     use bevy::prelude::*;
     use bevy::window::{PrimaryWindow, RawHandleWrapper};
     use raw_window_handle::{DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle, WindowHandle};
@@ -3287,13 +3434,9 @@ mod dialog {
     const START_WAIT: Duration = Duration::from_secs(1);
 
     /// The first of `candidates` that is a folder, or None when the answer takes longer than `START_WAIT`
-    /// (looked for on a thread of its own, left to end by itself).
+    /// (`within`).
     pub(super) fn first_dir(candidates: Vec<PathBuf>) -> Option<PathBuf> {
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let _ = tx.send(candidates.into_iter().find(|d| d.is_dir()));
-        });
-        rx.recv_timeout(START_WAIT).ok().flatten()
+        within(START_WAIT, move || candidates.into_iter().find(|d| d.is_dir())).flatten()
     }
 }
 
@@ -3423,6 +3566,57 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// `within` gives a quick look's answer, and None for one that takes longer than the wait, without waiting
+    /// for it (#1026: OPTIONS' Game Folder and the copy's start look at folders on the window's thread so).
+    #[test]
+    fn a_slow_look_is_given_up() {
+        assert_eq!(within(Duration::from_secs(10), || 7), Some(7));
+        let (go, held) = std::sync::mpsc::channel::<()>();
+        let started = Instant::now();
+        // (held for 10 s at most, so that a wait without its limit fails here and doesn't hang)
+        assert_eq!(within(Duration::from_millis(20), move || held.recv_timeout(Duration::from_secs(10)).is_err()), None);
+        assert!(started.elapsed() < Duration::from_secs(10), "waited for it");
+        drop(go);
+    }
+
+    /// OPTIONS' Game Folder's disc, when the manifest that names it takes longer than `LOOK_SOON` to answer
+    /// (#1026): the disc page says it is looked for and fills it in when it comes, and a disc chosen meanwhile
+    /// stays.
+    #[test]
+    fn a_late_disc_is_filled_in() {
+        let late = || {
+            let (go, held) = std::sync::mpsc::channel::<()>();
+            // (held for 10 s at most, as above)
+            let job = Job::start(move || {
+                let _ = held.recv_timeout(Duration::from_secs(10));
+                Some(PathBuf::from("late.iso"))
+            });
+            (go, job)
+        };
+        let mut setup = Setup::new(Entity::PLACEHOLDER, Came::Change { current: PathBuf::from("game") }, None, None);
+        setup.go(Page::Disc);
+        let (go, job) = late();
+        assert!(job.wait(Duration::from_millis(20)).is_none(), "not waited for");
+        setup.finding_disc = Some(job);
+        assert!(setup.content().after.iter().any(|(_, t)| t == "Looking for the disc they were copied from...") && !setup.idle());
+        drop(go);
+        let started = Instant::now();
+        while setup.finding_disc.is_some() {
+            assert!(started.elapsed() < Duration::from_secs(10), "the answer never came");
+            setup.poll();
+            std::thread::yield_now();
+        }
+        assert!(setup.source.as_ref().is_some_and(|s| s.ends_with("late.iso")), "{:?}", setup.source);
+        // (a disc chosen while it is looked for stays: the late answer is given up)
+        let (go, job) = late();
+        setup.finding_disc = Some(job);
+        setup.choose_disc(PathBuf::from("mine.iso"));
+        assert!(setup.finding_disc.is_none());
+        drop(go);
+        setup.poll();
+        assert!(setup.source.as_ref().is_some_and(|s| s.ends_with("mine.iso")), "{:?}", setup.source);
+    }
+
     /// A slow disk look leaves the page responsive and keeps its last answer until the worker replies.
     #[test]
     fn a_slow_missing_folder_does_not_block_the_page() {
@@ -3512,6 +3706,42 @@ mod tests {
             setup.go(Page::Welcome);
             assert!(setup.pick_failed.is_none());
         }
+    }
+
+    /// A start that failed (#1027): a page that says so with the error's words and has Quit alone, which ends
+    /// the run; a drop changes nothing; it takes the place of a page that was up (the boot after a copy), and a
+    /// long error's words are cut.
+    #[test]
+    fn a_start_that_failed_says_so_and_quits() {
+        let mut world = World::new();
+        world.init_resource::<Assets<Font>>();
+        world.init_resource::<Events<AppExit>>();
+        let screen = world.spawn_empty().id();
+        stopped(&mut world, screen, "the boot's thread met a bug");
+        let mut setup = world.remove_resource::<Setup>().expect("the page is up");
+        let c = setup.content();
+        assert_eq!(c.title, "Reloaded couldn't start");
+        assert!(c.lines.iter().any(|(l, t)| *l == Look::Warn && t.contains("didn't expect")), "{:?}", c.lines);
+        assert!(c.lines.iter().any(|(_, t)| t == "the boot's thread met a bug"), "{:?}", c.lines);
+        assert_eq!(c.buttons().map(|b| (b.id, b.enabled)).collect::<Vec<_>>(), vec![(QUIT, true)]);
+        assert!(c.back, "Esc and B quit");
+        assert_eq!(setup.default_focus(&c), Some(QUIT));
+        setup.take_drop(PathBuf::from("disc.iso"));
+        assert!(setup.source.is_none() && setup.check.is_none() && setup.page == Page::Welcome);
+        setup.draw(&mut world, c);
+        setup.press(&mut world, QUIT);
+        assert_eq!(world.resource::<Events<AppExit>>().len(), 1, "Quit ends the run");
+        // (in the place of the page that was up, whose own waits end)
+        let mut setup = Setup::new(screen, Came::Missing, None, None);
+        setup.go(Page::Done);
+        setup.booting = true;
+        world.insert_resource(setup);
+        stopped(&mut world, screen, &"x".repeat(1000));
+        let setup = world.resource::<Setup>();
+        assert!(!setup.booting && setup.page == Page::Welcome && matches!(setup.came, Came::Stopped { .. }));
+        let c = setup.content();
+        assert!(c.lines.iter().any(|(_, t)| *t == format!("{}...", "x".repeat(300))), "{:?}", c.lines);
+        assert_eq!(c.title, "Reloaded couldn't start");
     }
 
     #[test]
@@ -3878,6 +4108,15 @@ mod tests {
             let mut setup = Setup::new(Entity::PLACEHOLDER, Came::Missing, None, None);
             setup.picked(Pick::Folder, Some(picked.to_path_buf()));
             setup.go(Page::Folder);
+            // (looked at on a thread, #1026: Next off and the page saying so till it answers)
+            assert!(setup.content().after.iter().any(|(_, t)| t == "Looking at the folder you chose...") && !setup.idle());
+            assert!(setup.content().nav.iter().any(|b| b.id == NEXT && !b.enabled));
+            let started = Instant::now();
+            while setup.looking_at.is_some() {
+                assert!(started.elapsed() < Duration::from_secs(10), "the look never answered");
+                setup.poll();
+                std::thread::yield_now();
+            }
             let page = setup.content();
             let field = page.lines.iter().position(|(l, _)| *l == Look::Field).expect("the folder's box");
             (setup.folder.clone().map(|(_, how)| how), page.lines.get(field + 1).filter(|(l, _)| *l == Look::Note).map(|(_, t)| t.clone()))
