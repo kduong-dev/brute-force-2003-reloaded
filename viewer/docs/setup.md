@@ -586,7 +586,15 @@ answers after the change are those of the window's opening, 0.3 to 0.6 s, the sa
 * With an older copy beside the exe, more than a minute after the boot's look: CREDITS held the window
   21.1 s, and after, no answer was over 0.25 s and the movie played; OPTIONS' GAME FILES tab, 21.0 s and then
   none over 0.25 s; A on its Game Folder, with an import manifest naming a disc on a share that answers
-  nothing, 21.0 s and then 0.29 s (the quarter second it waits), the disc page up with no disc chosen.
+  nothing, 21.0 s and then 0.25 s (the quarter second it waits), the disc page up saying "Looking for the disc
+  they were copied from..." and, once the share gave up, still with no disc chosen.
+* A disc that is there but answers after that quarter second is filled into the disc page when it does, and
+  a disc chosen meanwhile stays: the test `a_late_disc_is_filled_in`, and in the game with the import manifest's
+  read held up for 6 s (filled in) and 9 s (the other choice stays).
+* The same folder chosen again (Game Folder copying into the folder the install file names, which had none
+  when the run started) is looked at again, so the run reads the new copy and not the older one: the test
+  `what_is_kept_and_for_how_long`, with the rest of what is kept. In the game, the older copy renamed or its
+  tutorial spoilt, the tutorial loads from the chosen folder.
 * Look again, then Esc on the missing-files page: 0.6 s at most before and after, four runs each; the 4.3 s
   the ticket reports wasn't seen.
 * A local folder: the window at 1.5 to 2.0 s and the title at 1.8 to 2.3 s with both exes (five runs each,
@@ -596,7 +604,7 @@ answers after the change are those of the window's opening, 0.3 to 0.6 s, the sa
   `startup: ... stopped without an answer` on the console; `boot-read` with no setup hook said the line and
   exited with 1.
 
-`cargo test --lib --bin bf_play`: the library's 325 (2 ignored) and bf_play's 2062 (4 ignored).
+`cargo test --lib --bin bf_play`: the library's 331 (3 ignored) and bf_play's 2088 (4 ignored).
 
 ### #840, #841, #872 and #873 (v0.2.2)
 
