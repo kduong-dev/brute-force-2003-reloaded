@@ -377,9 +377,9 @@ fn in_reach(u: &Player, object: usize, origin: Vec3) -> bool {
 /// isn't a character, 0x574eb; its origin when it has none) and CORRIDOR_PAST beyond it, clear when it meets
 /// neither the world (`sight`, the turret's own collision passed: both objects are on the query's
 /// exclusion list) nor a third character's body (FUN_00056d20's filter has the character bit clear in its
-/// mask, as `brain::corridor` reads it: each one in `units` but `u` alive and in the world, the cylinder
-/// the shots hit).
-fn muzzle_to(u: &Player, units: &[&Player], own: usize, centre: Vec3) -> bool {
+/// mask, as `brain::corridor` reads it: each one in `units` but `u` alive and in the world, its hit parts as
+/// posed, #923, and the cylinder the shots hit).
+fn muzzle_to(u: &Player, units: &[&Player], own: usize, centre: Vec3, game: &Game) -> bool {
     let gun = brain::Gun::of(u);
     if gun.raising {
         return true;
@@ -395,8 +395,10 @@ fn muzzle_to(u: &Player, units: &[&Player], own: usize, centre: Vec3) -> bool {
     }
     let dir = line / len;
     let to = centre + dir * CORRIDOR_PAST;
+    let past = len + CORRIDOR_PAST;
     sight(from, to, own).is_none()
-        && !units.iter().any(|o| o.who() != u.who() && !o.dead && !o.absent && ray_cylinder(from, dir, o.position + Vec3::Y * (GROUND + o.height), len + CORRIDOR_PAST).is_some())
+        && !units.iter().any(|o| o.who() != u.who() && !o.dead && !o.absent
+                                 && (ray_cylinder(from, dir, o.position + Vec3::Y * (GROUND + o.height), past).is_some() || damage::held_parts(o, game).met(from, dir, past)))
 }
 
 /// How far past the turret's sphere centre the muzzle corridor runs (m): FUN_00057360's length + 0.01 (0x3a4f98, added at
@@ -470,7 +472,7 @@ type Test = (Who, Option<Stop>, f32, bool);
 /// stream; the tests made are returned.
 #[allow(clippy::too_many_arguments)]
 fn renew_pairs(pairs: &mut HashMap<Who, Pair>, units: &[&Player], team: i64, own: usize, origin: Vec3, muzzle: Vec3, centre: Vec3, dt: f32,
-               inserts: &mut u32, seed: &mut u32) -> Vec<Test> {
+               inserts: &mut u32, seed: &mut u32, game: &Game) -> Vec<Test> {
     pairs.retain(|w, _| units.iter().any(|u| u.who() == *w));
     let ticks = (dt / shots::TICK).round().max(1.0) as usize;
     let mut tested = 0;
@@ -487,7 +489,7 @@ fn renew_pairs(pairs: &mut HashMap<Who, Pair>, units: &[&Player], team: i64, own
             let stop = sight(brain::ray_point(u), muzzle, own);
             e.ray = stop.is_none();
             if e.ray {
-                e.muzzle = muzzle_to(u, units, own, centre);
+                e.muzzle = muzzle_to(u, units, own, centre, game);
             }
             made.push((u.who(), stop, (u.position + Vec3::Y * (GROUND + u.height + AI_EYE)).distance(origin), e.muzzle));
         }
@@ -573,7 +575,7 @@ fn drive(mut commands: Commands, time: Res<Time>, turrets: Res<Turrets>, setting
         // leaves its entries to be tested on, and the characters' turret pass reads them, #540; the AI's own steps
         // below wait for the AI bit. The muzzle corridor ends at the model's sphere, its origin without one)
         let centre = turrets.sphere(t, *hinges, tr).map_or(origin, |s| s.0);
-        let tests = renew_pairs(&mut ai.pairs, &units, t.team, t.object, origin, muzzle, centre, dt, &mut inserts, &mut ai.seed);
+        let tests = renew_pairs(&mut ai.pairs, &units, t.team, t.object, origin, muzzle, centre, dt, &mut inserts, &mut ai.seed, &game.0);
         if log {
             for (who, stop, d, line) in tests {
                 let line = if line { "clear" } else { "blocked" };

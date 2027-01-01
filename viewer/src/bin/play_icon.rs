@@ -57,7 +57,18 @@ pub fn plugin(app: &mut App) {
     app.add_systems(Update, set_icon);
 }
 
-/// The wait for the game's picture when reading it failed: when it first failed and when to try
+/// What a look for the game's picture found (`look_for_picture`).
+#[cfg_attr(not(windows), allow(dead_code))]
+enum Found {
+    /// the game's files aren't there yet (the copy puts common.tgz last)
+    NotYet,
+    /// they are, and the picture didn't read
+    Unread,
+    /// the picture's pixels (`picture_from_data`)
+    Picture((u32, u32, Vec<u8>)),
+}
+
+/// The wait for the game's picture: the look under way, when reading it first failed and when to try
 /// again (a virus scanner may hold a newly written file for a moment), so a one-off failure tries
 /// again later instead of leaving Windows' default icon at once.
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -65,8 +76,49 @@ pub fn plugin(app: &mut App) {
 struct Waiting {
     /// When `picture_from_data` first returned None with the files there.
     first_failure: Option<std::time::Instant>,
-    /// When to try reading it again (a second after the last try).
+    /// When to look again (a second after the last look).
     next_try: Option<std::time::Instant>,
+    /// The look under way, on a thread of its own (#872: a game folder on a network share that can't be
+    /// reached holds one some 21 s, so none is made on the window's thread).
+    look: Option<std::thread::JoinHandle<Found>>,
+}
+
+/// Looks for the game's files and reads their icon picture (on a thread: `picture_once`).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn look_for_picture() -> Found {
+    let data = game_dir::data_dir();
+    // (the copy puts common.tgz last: when it and splash_screen.tgz are there, the files are in)
+    if !(data.join("common.tgz").is_file() && data.join("splash_screen.tgz").is_file()) {
+        return Found::NotYet;
+    }
+    picture_from_data(&data).map_or(Found::Unread, Found::Picture)
+}
+
+/// The picture once a look has found it, without waiting for one (`now`, the frame's time): None while there
+/// is nothing yet (a look under way, the files not there, or a read to try again), Some(Some) its pixels,
+/// Some(None) when the files are there and it hasn't read for 15 s. One look at a time, a second apart.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn picture_once(waiting: &mut Waiting, now: std::time::Instant, look: impl FnOnce() -> Found + Send + 'static) -> Option<Option<(u32, u32, Vec<u8>)>> {
+    if waiting.look.is_none() {
+        if waiting.next_try.is_none_or(|at| now >= at) {
+            waiting.look = Some(std::thread::spawn(look));
+        }
+        return None;
+    }
+    if !waiting.look.as_ref().is_some_and(|l| l.is_finished()) {
+        return None;
+    }
+    // (a look that panicked counts as one that didn't read)
+    let found = waiting.look.take().and_then(|l| l.join().ok());
+    waiting.next_try = Some(now + std::time::Duration::from_secs(1));
+    match found {
+        Some(Found::Picture(picture)) => Some(Some(picture)),
+        Some(Found::NotYet) => None,
+        Some(Found::Unread) | None => {
+            let first = *waiting.first_failure.get_or_insert(now);
+            (now.duration_since(first) >= std::time::Duration::from_secs(15)).then_some(None)
+        }
+    }
 }
 
 /// Gives the primary window its icon, once: after the window exists and on the main thread
@@ -92,15 +144,8 @@ fn set_icon(_main_thread: NonSend<bevy::winit::WinitWindows>, windows: Query<&Ra
             }
             *state = 1;
         }
-        let data = game_dir::data_dir();
-        // (the copy puts common.tgz last: when it and splash_screen.tgz are there, the files are in)
-        if !(data.join("common.tgz").is_file() && data.join("splash_screen.tgz").is_file()) {
-            return;
-        }
-        if waiting.next_try.is_some_and(|at| std::time::Instant::now() < at) {
-            return;
-        }
-        match picture_from_data(&data) {
+        let Some(found) = picture_once(&mut waiting, std::time::Instant::now(), look_for_picture) else { return };
+        match found {
             Some((w, hh, px)) => {
                 if win32::set_icons_from_pixels(hwnd, &px, w as usize, hh as usize) {
                     println!("icon: the window's icon from the game's picture h_10198036 (splash_screen), {w} x {hh}");
@@ -108,15 +153,7 @@ fn set_icon(_main_thread: NonSend<bevy::winit::WinitWindows>, windows: Query<&Ra
                     println!("icon: couldn't make the window's icon from the game's picture: Windows' default");
                 }
             }
-            None => {
-                let now = std::time::Instant::now();
-                let first = *waiting.first_failure.get_or_insert(now);
-                if now.duration_since(first) < std::time::Duration::from_secs(15) {
-                    waiting.next_try = Some(now + std::time::Duration::from_secs(1));
-                    return;
-                }
-                println!("icon: the game's files have no picture h_10198036: Windows' default icon");
-            }
+            None => println!("icon: the game's files have no picture h_10198036: Windows' default icon"),
         }
         *state = 2;
         return;
@@ -593,5 +630,60 @@ mod tests {
         assert_eq!(asked, 0, "nothing to replace, no question");
         let bytes = std::fs::read(s.0.join(LNK_NAME)).unwrap();
         assert!(bytes.len() > 100, "a real .lnk file ({} bytes)", bytes.len());
+    }
+
+    /// Waits (at most 5 s) until the look under way has answered, as a later frame would find it.
+    fn answered(waiting: &Waiting) {
+        let at = std::time::Instant::now();
+        while !waiting.look.as_ref().is_some_and(|l| l.is_finished()) {
+            assert!(at.elapsed() < std::time::Duration::from_secs(5), "the look didn't answer");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    /// #872: a look for the picture never waits on the window's thread. The first call only starts it, the calls
+    /// while it hasn't answered (a share that can't be reached holds it some 21 s) start no second one, and its
+    /// answer is taken by a later call.
+    #[test]
+    fn a_look_never_holds_the_window() {
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let mut waiting = Waiting::default();
+        let (now, started) = (std::time::Instant::now(), std::time::Instant::now());
+        assert_eq!(picture_once(&mut waiting, now, move || {
+            let _ = held.recv();
+            Found::Picture((1, 1, vec![1, 2, 3, 4]))
+        }), None);
+        assert_eq!(picture_once(&mut waiting, now, || unreachable!("a look is under way")), None);
+        assert!(started.elapsed() < std::time::Duration::from_secs(5), "neither call waited for it");
+        release.send(()).unwrap();
+        answered(&waiting);
+        assert_eq!(picture_once(&mut waiting, now, || unreachable!("its answer is taken first")), Some(Some((1, 1, vec![1, 2, 3, 4]))));
+    }
+
+    /// Files not there yet are waited for however long; files there whose picture doesn't read are tried again
+    /// a second apart, and given up after 15 s of it (#849's wait, on #872's thread).
+    #[test]
+    fn a_picture_that_doesnt_read_is_tried_again_then_given_up() {
+        let start = std::time::Instant::now();
+        let at = |s: u64| start + std::time::Duration::from_secs(s);
+        let mut waiting = Waiting::default();
+        // the copy under way: not there yet, for longer than the 15 s
+        for s in 0..20 {
+            assert_eq!(picture_once(&mut waiting, at(s), || Found::NotYet), None);
+            answered(&waiting);
+            assert_eq!(picture_once(&mut waiting, at(s), || unreachable!("its answer is taken first")), None);
+        }
+        assert!(waiting.first_failure.is_none(), "waiting for the files is no failure");
+        // the files in, and the picture not reading: a look each second, until 15 s of it
+        for s in 100..115 {
+            assert_eq!(picture_once(&mut waiting, at(s), || Found::Unread), None, "the look at {s} s");
+            answered(&waiting);
+            assert_eq!(picture_once(&mut waiting, at(s), || unreachable!("its answer is taken first")), None, "tried again after {s} s");
+            assert_eq!(picture_once(&mut waiting, at(s), || unreachable!("the second isn't up")), None);
+            assert!(waiting.look.is_none());
+        }
+        assert_eq!(picture_once(&mut waiting, at(115), || Found::Unread), None);
+        answered(&waiting);
+        assert_eq!(picture_once(&mut waiting, at(115), || unreachable!("its answer is taken first")), Some(None), "given up after 15 s");
     }
 }
