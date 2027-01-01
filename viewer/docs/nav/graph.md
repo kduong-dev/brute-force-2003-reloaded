@@ -537,12 +537,31 @@ AI never walks an arena, so how a route takes a pad is Reloaded's own:
   next (`Walker::takes`: the pad's entry the walk's current one or one of the two after it):
   * where the plate is on its line, or within PAD_CLEAR (0.1 m) beside it (`Plate::between`), its walk goes by the first corner of the
     shortest way round it that its body can walk, its feelers off (play_routes.rs `round_plate`, `Graph::round_plate`, asked by
-    play_goals.rs `walk`, by which every goal moves);
+    play_goals.rs `walk`, by which every goal moves). Each corner has to be a place its body can stand at (play_nav.rs `body_by`): some are
+    in a pillar of the pad's arch;
   * and the plate is an edge to it (`plate_ahead`, `Plate::enters`, in play.rs's ground loop): the move that would take it
     on, whatever made it, is undone as at a drop, but for the part along the plate's side, and one held there plans its route again as at
     any edge ([ledge-stop.md](ledge-stop.md)). One that is on a plate walks on it and off it as it likes.
 
   GOAL_REPOSITION_LOS_TO_TGT doesn't step aside onto a pad's entry either (play_goals.rs `reposition_start`).
+* **A bot behind a pad** (#944, play_routes.rs). Many pads stand in an arch against the rock, and from behind one a bot can have no way round its
+  plate: behind three of mp6's four ((-45.4, -48.4), (17.7, -25.2) and (-40.4, 42.8)) is a nook with no way out but over it. With the
+  two rules above alone such a bot ran at the plate's side or the arch, sent at it again by each new goal, till #869's rule put it on. So:
+  * **No point over a plate is one to walk to** (`over_plate`, `Graph::plate_between`), though the ground's tests pass the plate as plain
+    floor: not as the point its route is planned from where it can't walk to its own (`walkable_point`, `unreachable_own`), nor as one
+    its route catches up to (`catch_up`).
+  * **A way that a plate bars**, with no way round it that its body can walk (`barred`), isn't set out on. The route is planned from a point on
+    the bot's own side instead (`plan_afoot`, asked by `plan_within` and, for a link walk, by `start`). Where there is none it goes **by the
+    pad**: the route starts at the pad's entry (`way_by_pad`), and the plate warps it, as it does a player who steps back on it from there. A
+    fight's approach, whose route has a budget, has none where only the way over the plate is within it.
+  * **Held PLATE_OUT (0.5 s) in all at one spot** within PLATE_NEAR (2.5 m) of a plate, by whatever and over any change of goal
+    (`Hold::count`), its route is planned again from there with its body asked for on the way: where a wall, mostly the arch's pillar,
+    keeps it from its own point and it has no other, it goes by the pad too. Held that long again it goes by the pad whatever else there
+    is (`leave_plate`), but not while it is getting away by its new way (`setting_off`): while its body gets on, or its
+    move is still turning to that, for 0.9 s (PLATE_TURN, a half turn) at the most.
+  * Either way only where its body **gets onto the plate** as the walk steers it at the middle (`gets_onto`, play_nav.rs `body_onto`). It needn't get to the
+    middle: on the 0.35 m of floor between the plate and the north wall inside the arch of mp8's pad at (-51.4, -25.8) that wall keeps it from there, but it is on the
+    plate's corner first.
 * **A character's own point** is never a pad's point or entry (`Graph::pad_node`): whoever stands on
   a pad takes a point beside it ([own-point.md](own-point.md)).
 * **The walk** takes an entry as reached once the warp has put the character within PAD_ARRIVE
@@ -571,7 +590,9 @@ AI never walks an arena, so how a route takes a pad is Reloaded's own:
   after PAD_WAIT (1 s) on the plate without the warp, the walk steps off. It goes toward the
   entry before, else the nearest of the pad's point's links out (neither a pad's node nor within
   PAD_CLEAR, 0.1 m, of the box), to PAD_STEP_OUT (0.5 m) past the box on that way (#944; before, to the point itself, 5 to 8 m off,
-  so it turned back at a run 3 m out). After PAD_OFF (0.3 s, over the detectors' 0.2 s out) off the
+  so it turned back at a run 3 m out). A walk that comes to the entry with its character on the plate already, as when the pair's warp has
+  just put it there and its way goes back, steps off after PAD_HERE (0.25 s; #944, `PadWait::here`): a plate that was on would have
+  warped it as it came. After PAD_OFF (0.3 s, over the detectors' 0.2 s out) off the
   plate, by more than PAD_CLEAR, it goes back on, and a plate that's on warps it 0.1 s in. Its
   stepping off takes it off the plate's list, and a plate that's off turns itself on as it leaves
   (h_e25d95e3), so the second time on the plate warps it even when the one the warp put there
@@ -595,7 +616,8 @@ AI never walks an arena, so how a route takes a pad is Reloaded's own:
   teleporter pads' warps"); the route test's "reached" line says "by its warp" for an entry, and
   "by its warp before the walk came to it, from ..." for one the walk hadn't come to. The
   wait's turns have lines of their own, for the route test and the AI's walks: "no warp in 1 s on
-  the pad at ...: steps off toward (x, z)" and "off the pad 0.3 s: back onto ...", and since #944 "no
+  the pad at ...: steps off toward (x, z)" (since #944 with the time it waited: 0.25 s where the walk began on the plate, 2 s where
+  it didn't get off toward the last place) and "off the pad 0.3 s: back onto ...", and since #944 "no
   warp in 8 s at the pad at ...: gives it up". A plate whose
   chain warps but that `pad_plates` leaves out has a line with why: off at the start, or a filter
   that doesn't let every character in (`lets_everyone_in`, as play_triggers.rs `passes` reads it).
@@ -747,15 +769,15 @@ BF_MAP=mp6 BF_DEATHMATCH=1 BF_TEST_HEALTH=5000 BF_TRIGGER_LOG=1 BF_CAMERA_LOG=1 
   left it", 6.40 s); "off the pad 0.3 s: back onto h_ec421836" at 6.53 s; warped down at 7.27 s,
   the entry "reached ... by its warp", and on along the ground. The frames: on the plate, off it
   to the north, back, on the ground at the middle pad's arch. The same times with main 3d9fd0d7
-  merged in.
+  merged in. Since #944 he steps off after 0.25 s, at 4.33 s, toward (-5.8, -3.7), and is warped down at 6.13 s.
 * **A bot's** (stage E): Brutus warped up at 2.93 s; his hunt at 3.00 s plans down by the top pad,
   its first entry h_ec421836, his plate off: "no warp in 1 s ...: steps off toward (-6.1, 2.6)" at
   4.07 s, the plate on at 4.60 s, "back onto h_ec421836" at 4.73 s. A bot turns slowly at a walk
   (here from north to south-east in 2.5 s, the long way round), so he comes back in a wide arc;
   the stuck rule takes over at 6.80 s ("stuck 2 s short of h_ec421836" at (1.0, -0.5)), and its
   re-route takes him round by h_e9ff34d2 and h_1ba9660c onto the plate: warped down at 12.07 s,
-  9.1 s after he landed. Since #944 he steps off toward (-5.8, -3.7), half a metre past the plate, turns round there
-  and is warped down at 5.20 s, 2.3 s after he landed. (Stage A2 steps off to there too, at the same times as before, and stage C is as it was.)
+  9.1 s after he landed. Since #944 he steps off after 0.25 s, at 3.27 s, toward (-5.8, -3.7), half a metre past the plate, turns round
+  there and is warped down at 4.47 s, 1.5 s after he landed.
 * **A bot through a plate the player stands on** (stage C, the review's case): the player warped
   up at 0.07 s and put on the top plate at 0.3 s; Brutus, put on the top platform at 0.5 s, hunts
   the Hunter Lord by the top pad from 3.00 s. On the plate at about 6 s, the player's body pushes
@@ -768,7 +790,8 @@ BF_MAP=mp6 BF_DEATHMATCH=1 BF_TEST_HEALTH=5000 BF_TRIGGER_LOG=1 BF_CAMERA_LOG=1 
   build before the early warp left his walk going back toward h_1ba9660c on the top platform:
   stuck 2 s at 14.27 s, and the detour's first leg, from where he stood to h_f594defc, took him
   over the middle pad's ground plate, warped back up at 16.40 s. The player is never warped. The
-  same times with main 3d9fd0d7 merged in.
+  same times with main 3d9fd0d7 merged in. Since #944 the same up to the re-route, whose first point, h_e9ff34d2, is behind a pillar of the
+  arch for him: held beside that for half a second he goes by the pad instead, at 10.47 s ("A bot behind a pad"), and is warped down at 11.87 s.
 * **The campaign** (m04_a): the warp at 1.40 s in both ("h_17ae2935 warps tex_0 to
   direction_point113"), the 150 frames main's, the `state` lines main's but the entity ids, which
   vary from run to run ([testtools/captures.md](../testtools/captures.md)); the same against
@@ -798,16 +821,26 @@ BF_MAP=mp6 BF_DEATHMATCH=1 BF_TEST_HEALTH=5000 BF_TRIGGER_LOG=1 BF_CAMERA_LOG=1 
   | Map, matches | Bots' warps | ... by a plate their route didn't take | The next warp back by the pair | ... with no fight, shot or route's end between |
   |---|---|---|---|---|
   | mp1, 5 | 23, now 16 | 1, now none | 1, now none | none |
-  | mp2, 10 | 40, now 40 | 8, now none | 14, now 1 | 1, now none |
+  | mp2, 10 | 40, now 43 | 8, now none | 14, now 1 | 1, now none |
   | mp3, 3 | none, now 2 | none | none, now 1 | none |
-  | mp6, 12 | 8, now 5 | 1, now none | 1, now none | none |
-  | mp7, 5 | 98, now 85 | 3, now none | 9, now 3 | 1, now none |
+  | mp6, 12 | 8, now 4 | 1, now none | 1, now none | none |
+  | mp7, 5 | 98, now 86 | 3, now none | 9, now 3 | 1, now none |
   | mp4, 3, and mp8, 4 | none | | | |
 
   A warp is its route's when the route it was at lists the pad's place and then where it warps to. In 18 of the 42 matches no bot meets such a plate, and they
-  are #942's build's line for line: the rules do nothing elsewhere. The other matches part from there on, so their counts are of like matches. No bot is held by
-  the stop at an edge for 2 s, as none is with #942 and #943 alone (14 times on db880acb). mp7's one there-and-back with no fight or shot between, a Feral Meancast's
-  (seed 4), went up after a noise, to its route's end there, and down after another.
+  are #942's build's line for line: the rules do nothing elsewhere. The other matches part from there on, so their counts are of like matches. mp7's one
+  there-and-back with no fight or shot between, a Feral Meancast's (seed 4), went up after a noise, to its route's end there, and down after another.
+
+  No bot is held by the stop at an edge for 2 s in a row in these 42, as none is with #942 and #943 alone (14 times on db880acb). That misses one that is sent at
+  the same plate again by goal after goal, so holds at a plate are counted by the place: 2 s or more within a 1 m box with the legs going in every row of the
+  watch (0.2 s), whatever the goal or the route, and the body under 0.5 m/s for half of it. In these 42 matches and 68 more (seeds 101 on: 6 on mp1, 14 on mp2,
+  12 on mp3, 5 on mp4, 14 on mp6, 12 on mp7, 5 on mp8) there are 14 within 3 m of a plate, none of a bot that walks at one: ten single dodges in a fight, three
+  knockdowns, and Edward Kingman (mp2, seed 4, 172.9 s), up on the rock beside the pad at (-47.2, 30.9) and held at its edge. None is put on there. With the walk
+  round a plate and the stop at it alone, mp6's Seer Slave (seed 101, from 59.1 s) ran at the side of the plate at (-40.4, 42.8) for 3.4 s and was put on.
+
+  In a match the rules for a bot behind a pad seldom come into it. Of 66 matches played with and without them (mp2's seeds 101 to 114 and 201 to 224, mp7's 101 to 112
+  and 201 to 216) 34 are the same line for line, and in all 66 there are 22 trips straight back by the pair within 30 s (23 without), and 3 warps by a plate off the
+  route (4), each of a bot that had run onto it by its route just before its target changed.
 * **#944's stagings**, the same way:
   * **mp2's plateau** (`BF_MAP=mp2 BF_DEATHMATCH=1 BF_MATCH=3,-,1 BF_BOTS_SEED=1 BF_TEST_HEALTH=100000 BF_TEST_GOTO=-25,21.9,-25,21.9,37.1
     BF_TEST_WARP="2,bot1,-16.2,-3.7,,43.8;13,bot1,-14.5,-7,,43.8;24,bot1,-16.2,-3.7,,43.8;..."`, 1000 frames), a bot put up there six times with the player
@@ -817,6 +850,19 @@ BF_MAP=mp6 BF_DEATHMATCH=1 BF_TEST_HEALTH=5000 BF_TRIGGER_LOG=1 BF_CAMERA_LOG=1 
     7.2 s, most of them fighting meanwhile, and one is killed; on db880acb #869's rule put two on and two died there.
   * **mp6**: the ticket's bot at (21.6, -27.2) with the player at (33.1, -0.5), which went back and forth between the pads for 30 s when that was written, takes no pad
     on db880acb or now (Tex, Brutus and the Hunter Lord, 45 s each).
+  * **From behind a pad**: Brutus, who sees 2 m and hears everyone, put behind a plate with the player across it, as at mp6's (17.7, -25.2) (`BF_MAP=mp6 BF_DEATHMATCH=1
+    BF_MATCH=3,-,1 BF_BOTS=brutus BF_TEST_VISION=brutus,2 BF_TEST_HEARING=brutus,100000 BF_TEST_HEALTH=100000 BF_TEST_GOTO=21.6,-27.2,21.6,-27.2,32.3
+    BF_TEST_WARP="1,bot1,16.61,-24.51,,31.8"`, 465 frames; and live with `BF_FRAME_CAP=60`), at 25 places: three behind each of mp6's pads and of mp7's (-5.8, -5.5), mp3's
+    (-59.6, 16.0), mp2's (-0.9, 57.5) and mp8's (-51.4, -25.8), and mp6's (12.5, 5.3). With the walk round a plate and the stop at it alone he was on the spot with his legs
+    going for up to 3.3 s, and #869's rule put him on. Now for 0.8 s at most, at 15 and at 60 fps, and never put on. Unless he finds the player there and fights, he is gone
+    after 2.0 s at the median and 5.5 s at the most, from 9 of the 25 by the warp. (Five of the places the recipe gives are in the rock or a pillar of the arch. Put into it he
+    can be held for 2 to 3 s, as on a build with none of #942 to #944, so they were moved to the nearest place where a body can stand.)
+  * **At random places** round every arena's pads, within 3 m of a plate and where a body can stand, bots put down one after the other for 6 s each, hunting someone
+    elsewhere or in a fight: of 3,170, 22 were held for 2 s near the pad and 12 put on (of 3,169 with the walk round and the stop alone, 74 and 73). Six of the 22 were at
+    a plate: four in the nook by mp6's (11.4, 5.0), for 3.1 s at the most, two of them put on; Tex beside mp8's (-33.8, 26.8), for 4.8 s (both in "Not done"); and a
+    Seer Slave held by the arch of mp3's (-14.7, 24.7), gone by the pad after 2.4 s. Of the others eleven were knocked down or dodged in a fight, two were on the
+    cliff under mp2's (-18.9, 0.9) and three at a wall a storey under mp3's (40.7, 12.4). The other ten put on were four with no point to walk to, on that
+    cliff and in the rock by mp2's (-9.3, -34.4) (#942's rule), and six at a third stuck, counted from before they were put there.
 * **Elsewhere #944 changes nothing**: five campaign maps (e34, the tutorial, e23, m05_c and e06, 300 to 450 frames each) and the squad deathmatch (sdm_e34 with
   `BF_MATCH=0.5,-,0,1,2`, and with a bot squad more, `BF_MATCH=0.5,-,1,1,2`, 450 frames each) give db880acb's pictures, all 2,550, and its `state` lines but for entity ids.
 * **Unit tests**: nav.rs `a_pad_s_point_is_reached_by_its_pair_s_warp_alone`,
@@ -832,11 +878,15 @@ BF_MAP=mp6 BF_DEATHMATCH=1 BF_TEST_HEALTH=5000 BF_TRIGGER_LOG=1 BF_CAMERA_LOG=1 
   (FUN_001f8db0: the plate off with two on it, the landed one leaving turns it on, the other one
   still on it gets no ENTER_DETECTOR till it has left and come back). Since #944, each seen to fail with its rule taken out: nav.rs
   `a_walk_gives_up_a_pad_that_doesn_t_warp_it`, `a_move_onto_a_plate_is_told_from_one_past_it`, `a_plate_is_between_two_places`,
-  `a_walk_s_line_over_a_plate_goes_round_it`, `the_points_beside_a_pad_are_joined_round_its_plate` and `a_walk_takes_the_pads_of_its_next_entries`; play_nav.rs
+  `a_walk_s_line_over_a_plate_goes_round_it`, `the_points_beside_a_pad_are_joined_round_its_plate`, `a_walk_takes_the_pads_of_its_next_entries` and
+  `a_walk_that_starts_on_a_plate_steps_off_it_soon`; play_nav.rs
   `a_bot_s_way_goes_over_a_crack_and_a_link_doesn_t` and `a_way_by_corners_is_walked_leg_by_leg`; play_routes.rs `a_bot_gives_up_a_pad_and_goes_another_way`,
   `a_bot_walks_round_a_plate_on_its_line`, `a_plate_off_a_bot_s_route_is_an_edge_to_it`, `a_bot_held_at_a_plate_plans_its_way_again`,
   `a_walk_round_a_plate_has_its_feelers_off`, `a_bot_s_way_to_a_plate_s_corner_goes_over_a_crack`, `a_bot_held_short_of_its_own_point_plans_from_another` and
-  `a_bot_an_edge_held_doesn_t_catch_its_route_up_over_it`; play_goals.rs `a_step_aside_isn_t_onto_a_teleporter_pad`.
+  `a_bot_an_edge_held_doesn_t_catch_its_route_up_over_it`, and for a bot behind a pad `a_point_over_a_plate_isn_t_one_to_walk_to`,
+  `a_route_barred_by_a_plate_starts_on_the_bot_s_own_side`, `a_bot_with_no_way_out_but_a_plate_takes_its_pad`, `a_bot_a_wall_holds_beside_a_plate_takes_its_pad`,
+  `a_bot_held_beside_a_plate_is_sent_on_by_the_time_it_has_been_there`, `a_bot_s_own_point_goes_back_first_beside_a_plate` and
+  `a_bot_doesn_t_catch_its_route_up_over_a_plate`; play_goals.rs `a_step_aside_isn_t_onto_a_teleporter_pad`.
 
 ### Not done
 
@@ -853,6 +903,21 @@ BF_MAP=mp6 BF_DEATHMATCH=1 BF_TEST_HEALTH=5000 BF_TRIGGER_LOG=1 BF_CAMERA_LOG=1 
   the same with main 546043a4 and 7c1b18f5 merged in).
 * **Unplanned warps**: a bot's walk and its moves in a fight keep off a plate its route doesn't take since #944 (above). One can still be
   warped by a plate it comes down on from the air or down a slide: the ground loop holds a character that stands on something. No match has shown it.
+* **Behind a pad** (#944):
+  * From behind mp6's pad at (11.4, 5.0) a bot leaves by the warp, as from behind the other three, though a gap 0.25 to 0.5 m wide (z 5.25, x 13.1 to 13.6) leads
+    out east there. The corners of a way round the plate are in the arch's pillars, and no point's straight way goes through the gap: a walk point of Reloaded's own
+    in it would let a bot walk out.
+  * On the south side of that arch, at (12.2, 2.7), is a nook from where a bot's body gets to no point in a straight line, nor onto the plate. One whose route goes on
+    north from there runs at the arch till the stuck rule or #869's ends it, 2 to 3 s later. Bots put down beside it came into it; in the matches above none did.
+  * A big, slow bot that a warp has just put down is sometimes planned again half a second later, while it only turns to its way (14 of the 466 warps in the 110
+    matches above). The route is the same, but it can then go by a point it had skipped, a few metres round.
+  * GOAL_INVESTIGATE's first turn (play_alarm.rs) walks along the view before it has a route, so none of the walk's rules ends it where a plate's side or an edge stops
+    the bot: only its own limit does, TURN_LIMIT (5 s). Tex, put down beside mp8's pad at (-33.8, 26.8) in the middle of such a turn, walked at the plate for 4.8 s. In the
+    110 matches above one of 2,366 such turns ran to the limit, 4.9 m off a plate, at mp2's (-44.0, 25.0).
+  * A plate is an edge to a bot whose route doesn't take the pad, whoever stands on it. A bot with a melee weapon alone, its target standing on a plate, stops at the
+    plate's side. Not tried.
+  * `floor_to` (play_routes.rs) goes by where a way ends: only a way to a corner of a way round a plate is tested over a crack as a bot walks over one (mp2's, west of its
+    first pad). One from such a corner on to another point isn't, so with a crack on it that way is refused, though a bot would get over. No run has shown it.
 * **The wait's limits** (#858's re-review; no run has shown them):
   * The wait is carried to a new walk only when that walk starts at the pad's entry (`keep_pad`:
     its current entry the one the wait was at). A new plan that starts somewhere else (the own

@@ -40,8 +40,9 @@
   (a corner held and what its two rays meet, a point reached and within what radius, or a pad's
   entry "by its warp", or "by its warp before the walk came to it, from ..." for one after the
   current entry, a point skipped, the end; and the wait at a pad's entry, #858's review:
-  "no warp in 1 s on the pad at ...: steps off toward (x, z)", "off the pad 0.3 s: back onto ...", and since #944
-  "no warp in 8 s at the pad at ...: gives it up", which the AI's walks log too). A cutscene's 105 walk is logged the same way
+  "no warp in 1 s on the pad at ...: steps off toward (x, z)" (0.25 s for a walk that began on the plate, #944), "off the pad 0.3 s: back
+  onto ...", and since #944 "no warp in 8 s at the pad at ...: gives it up", which the AI's walks log too; and with #944 "held 0.53 s in all at ...,
+  beside a teleporter pad's plate" and "by the warp of the pad there", a deathmatch bot's way out from behind one). A cutscene's 105 walk is logged the same way
   (#337: "route (a 105's points)", the points reached, the stuck handling), with
   `BF_SCRIPT_LOG=1`'s "walk is done" line
   ([script-walks.md](script-walks.md)).

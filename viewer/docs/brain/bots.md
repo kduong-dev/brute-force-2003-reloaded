@@ -859,7 +859,9 @@ bots it held that had somewhere to go. Deathmatch bots only and Reloaded's own, 
   to that own point itself plans from the nearest other point its body can walk to first (`unreachable_own`, as the stuck rule does 2 s later), and
   while it is there its walk doesn't catch the route up to a point its body can't get to (`catch_up`, FUN_00041ff0): the upkeep gives it the old one,
   the nearest, again in the next frame. mp6's Feral Meancast (seed 4, 112.0 s) stood between a pad's plate and a pillar of its arch with his own
-  point behind the pillar; he is on his way 1.2 s after the plate stopped him.
+  point behind the pillar; he is on his way 1.2 s after the plate stopped him. A bot held beside a pad's plate by anything, and for 0.5 s in all at
+  the spot, has its route planned again in the same way, and with no point to walk to it goes by the pad's warp
+  ([nav/graph.md](../nav/graph.md#the-teleporter-pads-858-reloadeds-own), "A bot behind a pad").
 * **From its feet** (`ground_way`): the drop probe and the burning liquids at the way's start are asked from the feet, as the stop asks them.
 * **The walls' turn at a drop** (`body_walk`): in the bots' own checks a step the walls turn out over a drop is the stop's, as it is when they walk.
   mp6's Sgt. Gonzales (seed 4, 101.0 s) dashed for 1.5 s at a wall beside him on the walkway's edge at (27.6, 12.1), which his way on read

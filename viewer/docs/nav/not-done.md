@@ -85,7 +85,10 @@
   details). mp7's three raised floors, each reached by a teleporter pad, stayed off the big component
   till #858 (start_point1, 2, 5 and 15, each joined only to its own floor's points), whose pads join
   them ([graph.md](graph.md#the-teleporter-pads-858-reloadeds-own), with its own "Not done": when a
-  bot takes a pad is #810's, a fall onto a plate, the wait's limits, the warp's reset of the own point,
+  bot takes a pad is #810's, a fall onto a plate, what is left for a bot behind a pad since #944 (mp6's at
+  (11.4, 5.0) has a narrow way out on foot that it doesn't take, and a nook it is held in for 2 to 3 s; the first turn of
+  GOAL_INVESTIGATE can walk at a plate for up to 5 s), the wait's limits,
+  the warp's reset of the own point,
   the warp's fade-in, the squad deathmatch maps' graphs). mp2's ramp down from its plateau and
   mp7's west floor have walk points of Reloaded's own (`OWN_POINTS`), placed by hand from the floor
   grid: another arena whose data leaves out a way on foot would need its own. BF_TEST_ROUTE's

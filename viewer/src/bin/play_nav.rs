@@ -462,7 +462,7 @@ fn walkable(a: &world::Arena, objects: &[bf_viewer::bf::level::Placement], from:
                             either side, is blocked)", from.radius));
     }
     if body {
-        body_walk(a, objects, (from.at.xz(), fa), (to.at.xz(), fb), grace, true, whose).1?;
+        body_walk(a, objects, (from.at.xz(), fa), (to.at.xz(), fb), grace, true, whose, None).1?;
     }
     Ok(())
 }
@@ -536,25 +536,37 @@ pub fn body_way_to(a: &world::Arena, from: Vec2, feet: f32, to: Vec3, grace: f32
     body_way(a, from, feet, &grid_node(to.xz(), to.y - PATCH_OWN_OVER), grace, Floor::Under)
 }
 
+/// Whether a deathmatch bot's body gets onto the teleporter pad's plate `plate` from where it stands, `from` with its feet at `feet`, steered straight at `to`, the pad's entry in the
+/// plate's middle, as the walk steers it there (#944, play_routes.rs `gets_onto`), or why not: `body_way`, but that the plate's box is the end of it and not the middle, which a wall may keep
+/// it from. Inside the arch of mp8's pad at (-51.4, -25.8), 0.35 m of floor is left between the plate and the arch's north wall, with no way out but over the plate; from
+/// (-49.2, -23.1) there that wall is on the way to the middle, and a body steered at it is on the plate's corner before.
+pub fn body_onto(a: &world::Arena, from: Vec2, feet: f32, to: &nav::Node, plate: &nav::Plate, grace: f32, whose: Floor) -> Result<(), String> {
+    ground_way(a, from, feet, to, grace, whose)?;
+    let fb = point_floor(a, to, grace).ok_or_else(|| "no floor under the point".to_string())?;
+    body_walk(a, &[], (from, feet), (to.at.xz(), fb), grace, false, whose, Some(plate)).1
+}
+
 /// A deathmatch bot's body steered straight at the point `to` from where it stands, `from` with its feet at `feet`: how far
 /// (m, in all) the walls held it short on the way, and whether it gets there, or why not: `body_walk` alone, the patch's
 /// test of its own links less the rule on a step up near a wall (#986), so what the movement would do (`body_way`; #920,
 /// play_routes.rs `hold_to_link`, asked as the walk turns at a point).
 pub fn body_on(a: &world::Arena, from: Vec2, feet: f32, to: &nav::Node, grace: f32, whose: Floor) -> (f32, Result<(), String>) {
     match point_floor(a, to, grace) {
-        Some(fb) => body_walk(a, &[], (from, feet), (to.at.xz(), fb), grace, false, whose),
+        Some(fb) => body_walk(a, &[], (from, feet), (to.at.xz(), fb), grace, false, whose, None),
         None => (0.0, Err("no floor under the point".to_string())),
     }
 }
 
 /// Whether a deathmatch bot's body gets from where it stands, `from` with its feet at `feet`, straight to each of the places `by` in turn, each on the
 /// ground its way comes to (#944, play_routes.rs `round_plate`: the corners of a way round a teleporter pad's plate): the ground followed (`follow`)
-/// and its body moved along it (`body_walk`), as `body_way` has them for a point.
+/// and its body moved along it (`body_walk`), as `body_way` has them for a point. And each a place its body can stand at (`Arena::clear`): `body_walk` counts it as there
+/// within nav::CORNER_RADIUS, but the walk goes for the place itself. mp7's Brutus, put behind the pad at (-5.8, -5.5), ran 2.5 s at the pillar a corner stood in.
 pub fn body_by(a: &world::Arena, from: Vec2, feet: f32, by: &[Vec3], grace: f32) -> bool {
     let (mut at, mut feet) = (from, feet);
     by.iter().all(|p| {
         let Ok((_, floor)) = follow(a, (at, feet), p.xz(), feet, grace, Floor::Bot) else { return false };
-        let there = body_walk(a, &[], (at, feet), (p.xz(), floor), grace, false, Floor::Bot).1.is_ok();
+        let there = a.clear(p.xz(), BODY_RADIUS, floor, floor + BODY_HEIGHT, STEP_UP, world::Mover::Ai)
+            && body_walk(a, &[], (at, feet), (p.xz(), floor), grace, false, Floor::Bot, None).1.is_ok();
         (at, feet) = (p.xz(), floor);
         there
     })
@@ -624,13 +636,18 @@ const PATCH_STEP: f32 = 0.2;
 /// the edge (`ledge_slide`). The straight line's own probes are `probes_quiet`'s. Before (db880acb) mp6's Sgt. Gonzales
 /// (`BF_BOTS_SEED=4`, from 101.00 s) dashed 1.5 s at the wall beside him on the walkway's edge at (27.6, 12.1), which turned
 /// his steps out over it, till #869's rule put him on, and without this his way on read as walkable.
-fn body_walk(a: &world::Arena, objects: &[bf_viewer::bf::level::Placement], (from, fa): (Vec2, f32), (to, fb): (Vec2, f32), ring: f32, keep_radius: bool, whose: Floor)
-             -> (f32, Result<(), String>) {
+///
+/// With `till`, a teleporter pad's plate, it's there as soon as it's on that (#944, `body_onto`), however far from `to`.
+fn body_walk(a: &world::Arena, objects: &[bf_viewer::bf::level::Placement], (from, fa): (Vec2, f32), (to, fb): (Vec2, f32), ring: f32, keep_radius: bool, whose: Floor,
+             till: Option<&nav::Plate>) -> (f32, Result<(), String>) {
     let who = world::Mover::Ai;
     let (mut at, mut feet, mut short) = (from, fa, 0.0);
     let steps = 3 * (from.distance(to) / PATCH_STEP).ceil() as usize + 10;
     for _ in 0..steps {
         let left = to - at;
+        if till.is_some_and(|plate| plate.holds(Vec3::new(at.x, feet - GROUND, at.y))) {
+            return (short, Ok(()));
+        }
         if left.length() <= nav::CORNER_RADIUS {
             if (feet - fb).abs() > STEP_UP {
                 return (short, Err(format!("the body gets there {:.1} m {} the far end's floor", (feet - fb).abs(), if feet < fb { "under" } else { "over" })));
@@ -1602,7 +1619,7 @@ mod tests {
         assert_eq!(body_on(&flat, from, 0.0, &to, grace, Floor::Under).1, Ok(()), "round the wall's end");
         let held = body_on(&deck, from, 0.0, &to, grace, Floor::Under).1;
         assert!(held.as_ref().is_err_and(|why| why.contains("turn the body at a drop")), "beside the drop: {held:?}");
-        assert_eq!(body_walk(&deck, &[], (from, 0.0), (to.at.xz(), 0.0), grace, true, Floor::Under).1, Ok(()), "the links' test");
+        assert_eq!(body_walk(&deck, &[], (from, 0.0), (to.at.xz(), 0.0), grace, true, Floor::Under, None).1, Ok(()), "the links' test");
         let (top, foot) = (|z: f32| v(0.0, 0.0, z), |z: f32| v(-3.0, -5.0, z));
         let bank = [([top(3.0), top(-3.0), foot(3.0)], MATERIAL_SLIDE), ([top(-3.0), foot(-3.0), foot(3.0)], MATERIAL_SLIDE)];
         let held = body_on(&deck.with_piece(&bank, Mat4::IDENTITY).0, from, 0.0, &to, grace, Floor::Under).1;
@@ -1638,23 +1655,34 @@ mod tests {
     }
 
     /// #944: `body_by`, a way by several places, each leg from where the one before ends: along both arms of a deck round its bend it's walked, not when a leg goes
-    /// straight across the bend, off the deck's edge, nor when one leg's walk is stopped by a wall.
+    /// straight across the bend, off the deck's edge, nor when one leg's walk is stopped by a wall. Nor by a place in a pillar, as thin as it may be, that the body comes to within
+    /// nav::CORNER_RADIUS of; beside it it is.
     #[test]
     fn a_way_by_corners_is_walked_leg_by_leg() {
         use bf_viewer::arena::GroundGrid;
         let grid = GroundGrid { origin: Vec2::splat(-8.0), spacing: 1.0, cells: 16 };
         let on = |x: f32, z: f32| ((-6.0..=-2.0).contains(&x) && (-6.0..=6.0).contains(&z)) || ((-6.0..=6.0).contains(&x) && (2.0..=6.0).contains(&z));
         let heights: Vec<f32> = (0..grid.side().pow(2)).map(|k| if on((k % grid.side()) as f32 - 8.0, (k / grid.side()) as f32 - 8.0) { 4.5 } else { 0.0 }).collect();
-        let deck = world::Arena::ending_at_ground(grid, &heights, 0.0);
+        let deck = || world::Arena::ending_at_ground(grid, &heights, 0.0);
         let v = |x: f32, z: f32| Vec3::new(x, 5.0, z);
         let by = |a: &world::Arena, places: &[Vec3]| body_by(a, Vec2::new(-4.0, -4.0), 4.5, places, GRAPH_GRACE);
-        assert!(by(&deck, &[v(-4.0, 4.0)]) && by(&deck, &[v(-4.0, 4.0), v(4.0, 4.0)]) && by(&deck, &[]));
-        assert!(!by(&deck, &[v(4.0, 4.0)]) && !by(&deck, &[v(-4.0, 0.0), v(4.0, 4.0)]) && !by(&deck, &[v(4.0, 4.0), v(-4.0, 4.0)]), "across the bend");
+        let open = deck();
+        assert!(by(&open, &[v(-4.0, 4.0)]) && by(&open, &[v(-4.0, 4.0), v(4.0, 4.0)]) && by(&open, &[]));
+        assert!(!by(&open, &[v(4.0, 4.0)]) && !by(&open, &[v(-4.0, 0.0), v(4.0, 4.0)]) && !by(&open, &[v(4.0, 4.0), v(-4.0, 4.0)]), "across the bend");
         // (its face toward the first arm)
         let (p, q) = (Vec3::new(1.0, 4.5, 7.0), Vec3::new(1.0, 4.5, 1.0));
         let wall = [([p, p + Vec3::Y * 3.0, q + Vec3::Y * 3.0], 0u8), ([p, q + Vec3::Y * 3.0, q], 0u8)];
-        let walled = deck.with_piece(&wall, Mat4::IDENTITY).0;
+        let walled = deck().with_piece(&wall, Mat4::IDENTITY).0;
         assert!(by(&walled, &[v(-4.0, 4.0)]) && !by(&walled, &[v(-4.0, 4.0), v(4.0, 4.0)]), "a wall across the second arm");
+        // (0.2 m square at the first place, its faces outward)
+        let at = [(-0.1, -0.1), (-0.1, 0.1), (0.1, 0.1), (0.1, -0.1)].map(|(x, z)| Vec3::new(x - 4.0, 4.5, z + 4.0));
+        let pillar: Vec<([Vec3; 3], u8)> = (0..4).flat_map(|k| {
+            let (p, q) = (at[k], at[(k + 1) % 4]);
+            [([p, p + Vec3::Y * 3.0, q + Vec3::Y * 3.0], 0u8), ([p, q + Vec3::Y * 3.0, q], 0u8)]
+        }).collect();
+        let pillared = deck().with_piece(&pillar, Mat4::IDENTITY).0;
+        let near = body_on(&pillared, Vec2::new(-4.0, -4.0), 4.5, &grid_node(Vec2::new(-4.0, 4.0), 4.5), GRAPH_GRACE, Floor::Bot).1;
+        assert!(near.is_ok() && !by(&pillared, &[v(-4.0, 4.0)]) && by(&pillared, &[v(-4.0, 3.2)]), "a pillar at the bend: {near:?}");
     }
 
     /// #915: `on_slide`, where a deathmatch bot's drop probe is left off (play.rs `update_player`): a slide-flagged floor
