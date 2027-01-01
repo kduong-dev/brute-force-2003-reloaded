@@ -23,6 +23,7 @@ top of the file.
 | `tools/package.ps1` | Builds the release exe and packs the zip a player downloads: the exe, its README, the licence, the changelog and the third-party notices (made with cargo-about from `tools/package/about.toml` and `tools/package/notices/`), no file of the game's (PowerShell; from any folder, as it runs cargo in `viewer\`; [viewer/docs/release.md](../viewer/docs/release.md)) |
 | `tools/capture_diff.py` | Checks that two runs of Reloaded repeat (#240): compares two `BF_CAPTURE` folders frame by frame, or the `state` lines two runs print with `BF_STATE_LOG=1` ([viewer/docs/testtools/captures.md](../viewer/docs/testtools/captures.md)) |
 | `tools/branches.py` | Lists the working branches that are behind `main` and what merging it would do (conflicts, changelog lines that would move), merges it into the ones without a conflict (it settles the changelog where both sides only added lines), and builds and tests branches in a build slot |
+| `tools/milestone_bars.py` | Writes the "Built" bar at the top of each open milestone's description: closed tickets and those labelled `built`, of all. GitHub runs it when a ticket changes (`.github/workflows/milestone-bars.yml`); without `--write` it only shows what would change |
 | `tools/ghidra_scripts/` | Ghidra headless scripts: `ExportDecomp.java` writes every function as C; `CreateFunctions.java` creates the functions in `call_targets.txt` that the analysis missed |
 | `tools/run_ghidra.sh`, `tools/run_ghidra_pass2.sh` | The headless Ghidra runs; their output goes to `decompiled/xbe/ghidra/` |
 
