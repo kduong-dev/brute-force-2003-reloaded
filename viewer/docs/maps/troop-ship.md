@@ -27,9 +27,9 @@ inside the duct at z 22.6 with the glow at its mouth. Check from below in free l
 climbing with W. The rear camera check uses
 `BF_TROOP_SHIP=60,0` and the [engine check](../play/vehicles.md#large-aircraft-sound).
 
-The pilot presses G to toggle the nose wheels and skids. R operates the ramp and inner
-door independently, using the same sequence as the wall panel. Both keys work in flight
-and on the ground. See [pilot gear](../play/vehicles.md#pilot-ramp-and-landing-gear-1043)
+The pilot presses G to toggle the nose wheels and skids; the side legs fold into their wells
+under the walkways, clear of the rooms. R operates the ramp and inner door independently, using
+the same sequence as the wall panel. Both keys work in flight and on the ground. See [pilot gear](../play/vehicles.md#pilot-ramp-and-landing-gear-1043)
 for the timing and flight checks. The inner door has its own panel sequence (#1043).
 Nobody sits in its
 seats and the AI knows no way through it: "Not done", below.

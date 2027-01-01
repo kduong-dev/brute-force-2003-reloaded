@@ -1,5 +1,6 @@
-//! Pilot-operated gear and hold panels (#1043).
+//! Pilot-operated gear and hold panels (#1043). The Atlas's side legs fold piece by piece into their wells (#983).
 use super::*;
+use bevy::math::Affine3A;
 use bf_viewer::phoenix::ramp::laid_down;
 use bf_viewer::ship_rooms::furniture::Furniture;
 use bf_viewer::ship_rooms::{pieces, Sheet, Triangle};
@@ -161,18 +162,89 @@ impl Ship {
     }
 }
 
-/// The kit's named children. The Phoenix guns remain separate.
-const PARTS: [&str; 11] = ["nose strut", "nose wheels", "left skid", "right skid", "left shoe", "right shoe",
-    "right wheel", "left wheel door", "right wheel door", "left skid flap", "right skid flap"];
+/// The kit's named children. The Phoenix guns remain separate. The first two are either ship's nose leg, the skids the Phoenix's
+/// struts, the shoes either's pads, then the Phoenix's other wheel and covers; from `BONES_FROM` on come the pieces of the Atlas's
+/// side legs, in the order of `BONES`, each its left one and then its right one.
+const PARTS: [&str; 27] = ["nose strut", "nose wheels", "left skid", "right skid", "left shoe", "right shoe",
+    "right wheel", "left wheel door", "right wheel door", "left skid flap", "right skid flap",
+    "left ram", "right ram", "left ram foot", "right ram foot", "left stay", "right stay", "left knee link", "right knee link",
+    "left knee", "right knee", "left upper strut", "right upper strut", "left strut sleeve", "right strut sleeve",
+    "left lower strut", "right lower strut"];
+
+/// Where the pieces of the Atlas's side legs start in `PARTS`.
+const BONES_FROM: usize = 11;
 
 /// Top of the Phoenix leg envelope, from the borrowed Atlas leg's upper bound in phoenix/hull.rs.
 const LEG_TOP: f32 = -6.63 + (5.05 + 0.94) * 0.82;
 /// Estimated attachment to the rigid pad, just above its sole. Travel matches the existing gear.
 const LEG_FOOT: f32 = -6.63 + 0.25;
 
+/// A piece of one of the Atlas's side legs that moves in its own way as the leg folds (`bent`). The collar round the beam that
+/// runs along the well is none of them: it stays with the hull, 26 cm under the walkway's floor (#983).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Bone {
+    /// the ram beside the well's inner wall, which draws its foot up
+    Ram,
+    /// the block at the ram's foot
+    Foot,
+    /// the bar from there to the upper strut
+    Stay,
+    /// the plate behind the knee, on the upper strut
+    Link,
+    /// the joint between the two struts
+    Knee,
+    /// from the collar down and out to the knee
+    Upper,
+    /// the sleeve round the lower strut
+    Sleeve,
+    /// from the knee down and out to the shoe
+    Lower,
+}
+
+/// The bounds (m) that the welded pieces of each lie in on the right side of the Atlas, the left leg's being their mirror image,
+/// as measured on the drawn hull (h_014ec696); in the order they are tried, and that of `PARTS`. The collision surface has its two
+/// struts welded as one sheet, whose triangles each fall to the first box that holds them.
+const BONES: [(Bone, Vec3, Vec3); 8] = [
+    (Bone::Ram, Vec3::new(3.30, 2.00, -0.52), Vec3::new(3.75, 4.35, 0.15)),
+    (Bone::Foot, Vec3::new(3.36, 1.88, -0.66), Vec3::new(3.90, 2.42, 0.40)),
+    (Bone::Stay, Vec3::new(3.60, 2.00, -0.40), Vec3::new(4.50, 2.72, 0.20)),
+    (Bone::Link, Vec3::new(4.10, 1.85, -0.60), Vec3::new(5.02, 2.75, 0.35)),
+    (Bone::Knee, Vec3::new(4.55, 1.25, -1.00), Vec3::new(5.56, 2.27, 0.77)),
+    (Bone::Upper, Vec3::new(3.65, 1.95, -0.98), Vec3::new(5.12, 4.12, 0.70)),
+    (Bone::Sleeve, Vec3::new(5.10, 0.60, -0.66), Vec3::new(6.14, 1.62, 0.48)),
+    (Bone::Lower, Vec3::new(4.40, -0.24, -0.98), Vec3::new(6.83, 2.36, 0.70)),
+];
+
+// The pins of the Atlas's right side leg across the ship (x out from the middle line, y up), where its pieces meet on the drawn
+// hull; the left leg is their mirror image. They all lie along the ship, so the leg folds across it. Where two places are given
+// they are the leg down and folded: the folded ones are Reloaded's own, chosen to keep every piece out of the rooms over the well
+// (`tests`, which measure it).
+
+/// The upper strut's top, in the collar.
+const HIP: Vec2 = Vec2::new(4.14, 3.89);
+/// The knee between the two struts: it goes up and in, into the collar.
+const KNEE: [Vec2; 2] = [Vec2::new(5.06, 1.765), Vec2::new(4.55, 4.15)];
+/// The lower strut's end on the shoe.
+const ANKLE: Vec2 = Vec2::new(6.71, -0.11);
+/// The ram's top, which stays.
+const RAM_TOP: Vec2 = Vec2::new(3.52, 4.26);
+/// The ram's foot.
+const RAM_FOOT: [Vec2; 2] = [Vec2::new(3.626, 2.15), Vec2::new(3.8, 3.5)];
+/// The stay's end on the upper strut.
+const STAY: Vec2 = Vec2::new(4.39, 2.535);
+/// The middle of the knee's link.
+const LINK: Vec2 = Vec2::new(4.56, 2.30);
+/// The middle of the sleeve.
+const SLEEVE: Vec2 = Vec2::new(5.645, 1.09);
+/// How far up the Atlas's shoes go (m), as the whole leg did before #983: they end just under the belly, out beside the hull.
+const SHOE_TRAVEL: f32 = 3.6;
+/// How much shorter (m) the Atlas's nose strut is folded (#983). At its full length the wheels stood 19 cm inside the hold's front
+/// wall; with this they end 0.9 m ahead of that wall, in the bay, as far under the belly as before.
+const NOSE_SHORTENS: f32 = 1.1;
 
 /// Match welded parts against the boxes used to borrow the Atlas legs in phoenix/hull.rs.
 /// Transform the bounds back to Atlas space for the Phoenix's mirrored wheels and scaled skids.
+/// The Atlas's own side legs are then told apart piece by piece (`BONES`); their collar is no leg.
 fn leg(model: Model, lo: Vec3, hi: Vec3) -> Option<usize> {
     let phoenix = model == Model::Phoenix;
     let delta = if phoenix { Vec3::new(0.19, 5.65, -7.4) } else { Vec3::ZERO };
@@ -189,18 +261,24 @@ fn leg(model: Model, lo: Vec3, hi: Vec3) -> Option<usize> {
     if lo.x * hi.x > 0. && a.x.max(b.x) <= 7.62 && a.y >= -1.02 &&
         ((a.x.min(b.x) >= 3.08 && b.y <= 5.07 && a.z >= -1.62 && b.z <= 1.22) ||
          (a.x.min(b.x) >= 5.88 && b.y <= 0.02 && a.z >= -4.72 && b.z <= 3.82)) {
-        // Keep both long shoes rigid while the struts telescope. Use the pad box above.
-        if phoenix && a.x.min(b.x) >= 5.88 && b.y <= 0.02 { return Some(if lo.x < 0. { 4 } else { 5 }); }
-        return Some(if lo.x < 0. { 2 } else { 3 });
+        let side = (lo.x >= 0.) as usize;
+        if phoenix {
+            // Keep both long shoes rigid while the struts telescope. Use the pad box above.
+            if a.x.min(b.x) >= 5.88 && b.y <= 0.02 { return Some(4 + side); }
+            return Some(2 + side);
+        }
+        // The Atlas's shoe and all on it goes up as one; over that its leg folds piece by piece.
+        let (a, b) = (a.min(b), a.max(b));
+        if a.x >= 5.88 && b.y <= 0.22 { return Some(4 + side); }
+        return BONES.iter().position(|&(_, low, high)| a.cmpge(low).all() && b.cmple(high).all()).map(|k| BONES_FROM + 2 * k + side);
     }
     None
 }
 
-/// Split the moving groups before uploading the shared kit, preserving materials and winding.
-/// Use the same centimetre weld as phoenix/hull.rs. Only complete connected parts move.
-pub(in crate) fn hull<R: Copy + PartialEq>(looks: &mut ship_kit::Looks<R>, hull: &[Sheet], model: Model) {
+/// The hull's sheets by what moves: a set for each of `PARTS`, in their order, and one more for what stays. Use the same
+/// centimetre weld as phoenix/hull.rs: only complete connected parts move.
+fn split(hull: &[Sheet], model: Model) -> Vec<Vec<Sheet>> {
     use bf_viewer::ship_rooms::clip::{fan, less, Cell};
-    if model == Model::Phoenix { covers(looks); }
     // The wheel bay in rig.py stops below the cockpit floor.
     let bay = Cell::of_box(Vec3::new(-1.56,-3.6,-9.86),Vec3::new(1.56,-2.4,-7.21));
     let tris: Vec<_> = hull.iter().enumerate().flat_map(|(geoset, s)| s.tris.iter().map(move |&corners| Triangle { corners, geoset })).collect();
@@ -213,9 +291,9 @@ pub(in crate) fn hull<R: Copy + PartialEq>(looks: &mut ship_kit::Looks<R>, hull:
             *hi = hi.max(c.at);
         }
     }
-    let mut sheets: [Vec<Sheet>; PARTS.len() + 1] = std::array::from_fn(|_| hull.iter().map(|s| Sheet {
+    let mut sheets: Vec<Vec<Sheet>> = (0..=PARTS.len()).map(|_| hull.iter().map(|s| Sheet {
         material: s.material, indoor: s.indoor, tris: vec![],
-    }).collect());
+    }).collect()).collect();
     for (t, g) in tris.into_iter().zip(groups) {
         let (lo, hi) = bounds[&g];
         let group = leg(model, lo, hi).unwrap_or(PARTS.len());
@@ -225,7 +303,13 @@ pub(in crate) fn hull<R: Copy + PartialEq>(looks: &mut ship_kit::Looks<R>, hull:
             for polygon in less(&t.corners, &bay) { out.extend(fan(&polygon)); }
         } else { out.push(t.corners); }
     }
-    for (index, mut set) in sheets.into_iter().enumerate() {
+    sheets
+}
+
+/// Split the moving groups before uploading the shared kit, preserving materials and winding.
+pub(in crate) fn hull<R: Copy + PartialEq>(looks: &mut ship_kit::Looks<R>, hull: &[Sheet], model: Model) {
+    if model == Model::Phoenix { covers(looks); }
+    for (index, mut set) in split(hull, model).into_iter().enumerate() {
         set.retain(|s| !s.tris.is_empty());
         if set.is_empty() { continue; }
         let parts = looks.dressed(&set, None, |m| {
@@ -259,8 +343,8 @@ fn hull_rest(body: &Body, model: Model) -> Rest {
         let lo = tri[0].min(tri[1]).min(tri[2]);
         let hi = tri[0].max(tri[1]).max(tri[2]);
         if let Some(i) = leg(model, lo, hi) {
-            let stowed = pose(model, i, 1.);
-            points.extend(tri.map(|v| stowed.transform_point(v)));
+            let stowed = moved(model, i, 1.);
+            points.extend(tri.map(|v| stowed.transform_point3(v)));
         } else {
             points.extend(*tri);
         }
@@ -529,18 +613,119 @@ fn covers<R: Copy + PartialEq>(looks: &mut ship_kit::Looks<R>) {
     }
 }
 
-/// Use each aircraft's own gear motion, keeping the Atlas leg timing from the original pilot control.
-fn pose(model: Model, i: usize, t: f32) -> Transform {
-    if model == Model::Phoenix { return phoenix_pose(i, t); }
-    let t = eased(t);
-    if i >= 2 { return Transform::from_translation(Vec3::Y * t * 3.6); }
+/// A piece of an Atlas leg that lies across the ship from `down[0]` to `down[1]` with the leg down, and from `now[0]` to `now[1]`
+/// at some step of the fold: turned about the line along the ship through its first end, and longer or shorter along itself.
+#[derive(Clone, Copy)]
+struct Span {
+    down: [Vec2; 2],
+    now: [Vec2; 2],
+}
+
+impl Span {
+    /// How far round (rad) it has turned.
+    fn turn(self) -> f32 {
+        (self.now[1] - self.now[0]).to_angle() - (self.down[1] - self.down[0]).to_angle()
+    }
+
+    /// Where the point `p` of it is now: as far along it in proportion, and as far to its side.
+    fn point(self, p: Vec2) -> Vec2 {
+        let along = (self.down[1] - self.down[0]).normalize();
+        let from = p - self.down[0];
+        let length = from.dot(along);
+        let side = from - along * length;
+        let stretch = self.now[0].distance(self.now[1]) / self.down[0].distance(self.down[1]);
+        self.now[0] + Vec2::from_angle(self.turn()).rotate(along * length * stretch + side)
+    }
+
+    /// A thing on it about the point `p` that keeps its size: carried along and turned with it.
+    fn carries(self, p: Vec2) -> (Transform, Transform) {
+        swung(p, self.point(p), self.turn())
+    }
+
+    /// The strut itself. Its line is askew, and no one `Transform` shortens along such a line: the piece is turned to where the
+    /// strut points now and scaled along x, and the meshes under it are first turned so that the strut lies along x.
+    fn strut(self) -> (Transform, Transform) {
+        let [was, is] = [self.down, self.now].map(|[a, b]| ((b - a).to_angle(), a.distance(b)));
+        let level = Quat::from_rotation_z(-was.0);
+        let piece = Transform {
+            translation: self.now[0].extend(0.),
+            rotation: Quat::from_rotation_z(is.0),
+            scale: Vec3::new(is.1 / was.1, 1., 1.),
+        };
+        (piece, Transform { translation: level * -self.down[0].extend(0.), rotation: level, ..default() })
+    }
+}
+
+/// A thing that keeps its size, moved across the ship from `from` to `to` and turned by `turn` about the line along it there.
+fn swung(from: Vec2, to: Vec2, turn: f32) -> (Transform, Transform) {
+    let rotation = Quat::from_rotation_z(turn);
+    (Transform { translation: to.extend(0.) - rotation * from.extend(0.), rotation, ..default() }, Transform::IDENTITY)
+}
+
+/// `pose` of a piece of the Atlas's right or left side leg at `e` (eased) of the fold. The shoe goes straight up; the knee goes up
+/// and in, into the collar, the upper strut drawing up ahead of it, and the ram draws its foot up, so that no piece comes over the
+/// walkway's floor (#983). The game has its legs down and no other way, so this fold is Reloaded's own.
+fn bent(bone: Bone, right: bool, e: f32) -> (Transform, Transform) {
+    let side = |p: Vec2| if right { p } else { p * Vec2::new(-1., 1.) };
+    let [knee_down, knee] = [side(KNEE[0]), side(KNEE[0].lerp(KNEE[1], e))];
+    let [foot_down, foot] = [side(RAM_FOOT[0]), side(RAM_FOOT[0].lerp(RAM_FOOT[1], e))];
+    let upper = Span { down: [side(HIP), knee_down], now: [side(HIP), knee] };
+    let lower = Span { down: [knee_down, side(ANKLE)], now: [knee, side(ANKLE + Vec2::Y * SHOE_TRAVEL * e)] };
+    let ram = Span { down: [side(RAM_TOP), foot_down], now: [side(RAM_TOP), foot] };
+    match bone {
+        Bone::Ram => ram.strut(),
+        Bone::Foot => swung(foot_down, foot, ram.turn()),
+        Bone::Stay => Span { down: [foot_down, side(STAY)], now: [foot, upper.point(side(STAY))] }.strut(),
+        Bone::Link => upper.carries(side(LINK)),
+        Bone::Knee => swung(knee_down, knee, upper.turn()),
+        Bone::Upper => upper.strut(),
+        Bone::Sleeve => lower.carries(side(SLEEVE)),
+        Bone::Lower => lower.strut(),
+    }
+}
+
+/// The Atlas's nose leg (`i` 0 the strut, 1 the wheels) at `e` (eased) of the fold: it swings up toward the tail, the strut
+/// shortening by `NOSE_SHORTENS` along itself, and the wheels turn flat.
+fn nose_pose(i: usize, e: f32) -> Transform {
+    /// From the hinge down to the axle (m), as the fold was made for (#1043).
+    const LENGTH: f32 = 2.95;
     let hinge = Vec3::new(0.19, 2.55, -17.);
-    let axle = hinge - Vec3::Y * 2.95;
-    let swing = Quat::from_rotation_x(-t * std::f32::consts::FRAC_PI_2);
-    let wheel = if i == 1 { Quat::from_rotation_z(t * std::f32::consts::FRAC_PI_2) } else { Quat::IDENTITY };
-    let rotation = swing * wheel;
-    let translation = hinge + swing * (axle - hinge) - rotation * axle;
+    let axle = hinge - Vec3::Y * LENGTH;
+    let left = LENGTH - NOSE_SHORTENS * e;
+    let swing = Quat::from_rotation_x(-e * std::f32::consts::FRAC_PI_2);
+    if i == 0 {
+        let scale = Vec3::new(1., left / LENGTH, 1.);
+        return Transform { translation: hinge - swing * (hinge * scale), rotation: swing, scale };
+    }
+    let rotation = swing * Quat::from_rotation_z(e * std::f32::consts::FRAC_PI_2);
+    let translation = hinge + swing * (Vec3::NEG_Y * left) - rotation * axle;
     Transform { translation, rotation, ..default() }
+}
+
+/// Where the part `i` of a model's gear is at `t` of the fold: the place of its piece, and that of the meshes under it, which
+/// only the Atlas's struts need (`Span::strut`). Each aircraft has its own motion; the Atlas keeps the leg timing of the original
+/// pilot control.
+fn pose(model: Model, i: usize, t: f32) -> (Transform, Transform) {
+    const STILL: (Transform, Transform) = (Transform::IDENTITY, Transform::IDENTITY);
+    if model == Model::Phoenix { return (phoenix_pose(i, t), Transform::IDENTITY); }
+    // With the legs down nothing is moved, not by a rounding.
+    if t == 0. { return STILL; }
+    let e = eased(t);
+    match i {
+        0 | 1 => (nose_pose(i, e), Transform::IDENTITY),
+        4 | 5 => (Transform::from_translation(Vec3::Y * SHOE_TRAVEL * e), Transform::IDENTITY),
+        BONES_FROM.. => {
+            let k = i - BONES_FROM;
+            bent(BONES[k / 2].0, k % 2 == 1, e)
+        }
+        _ => STILL,
+    }
+}
+
+/// `pose` in one, for points: the collision's and those the folded hull rests on.
+fn moved(model: Model, i: usize, t: f32) -> Affine3A {
+    let (piece, meshes) = pose(model, i, t);
+    piece.compute_affine() * meshes.compute_affine()
 }
 
 /// Start the level's own cue when motion starts or reverses, never every frame.
@@ -562,7 +747,7 @@ fn motion_cue(last: &mut i8, delta: f32, ramp: bool, distance: f32, game: &Game,
 pub(super) fn animate(mut commands: Commands, pilot: Res<ship_flight::Pilot>, keys: Res<ButtonInput<KeyCode>>,
     time: Res<Time>, blocks: driving::Blocks, mut ships: Query<(Entity, &mut Ship, Has<ship_flight::Airborne>)>,
     frames: Query<&Transform>, kits: Query<&Kit>, mut materials: ResMut<Assets<LevelMaterial>>, mut player: ResMut<Player>,
-    squad: Res<Squad>, game: Res<GameData>) {
+    squad: Res<Squad>, game: Res<GameData>, meshes: Query<&Children>) {
     let dt = frame_dt(&time);
     if dt <= 0. { return; }
     let controls = blocks.held() == driving::Held::None && !score_board::is_open();
@@ -680,7 +865,12 @@ pub(super) fn animate(mut commands: Commands, pilot: Res<ship_flight::Pilot>, ke
         }
         if old.1 != gear.legs || gear.refit {
             for &(i, e) in &gear.parts {
-                commands.entity(e).insert(pose(ship.model, i, gear.legs));
+                let (at, within) = pose(ship.model, i, gear.legs);
+                commands.entity(e).insert(at);
+                // (the meshes under a strut of the Atlas's are turned too, `Span::strut`)
+                if ship.model == Model::Atlas && i >= BONES_FROM {
+                    for mesh in meshes.iter_descendants(e) { commands.entity(mesh).insert(within); }
+                }
             }
         }
         let ramp_stop = old.0 != gear.ramp && (gear.ramp == 0. || gear.ramp == 1.);
@@ -705,8 +895,8 @@ fn fit_collision(object: u32, body: &Body, model: Model, place: Transform, down:
             let lo = tri[0].min(tri[1]).min(tri[2]);
             let hi = tri[0].max(tri[1]).max(tri[2]);
             if let Some(i) = leg(model, lo, hi) {
-                let at = pose(model, i, 1.);
-                *tri = tri.map(|p| at.transform_point(p));
+                let at = moved(model, i, 1.);
+                *tri = tri.map(|p| at.transform_point3(p));
             }
         }
     }
@@ -906,9 +1096,9 @@ mod tests {
         for step in 0..=45 {
             let t = eased(step as f32 / 45.);
             for i in [2, 3] {
-                let pad = pose(Model::Phoenix, i + 2, t);
+                let pad = phoenix_pose(i + 2, t);
                 assert_eq!(pad.scale, Vec3::ONE);
-                let leg = pose(Model::Phoenix, i, t);
+                let leg = phoenix_pose(i, t);
                 assert!((leg.transform_point(Vec3::Y * LEG_TOP).y - LEG_TOP).abs() < 1e-5);
                 let foot = Vec3::Y * LEG_FOOT;
                 assert!(leg.transform_point(foot).distance(pad.transform_point(foot)) < 1e-5);
@@ -936,18 +1126,155 @@ mod tests {
     #[test]
     fn stow_and_deploy() {
         for model in Model::ALL {
-            for i in 0..4 {
-                assert_eq!(pose(model, i, 0.), Transform::IDENTITY);
-                let raised = pose(model, i, 1.);
-                if i >= 2 {
-                    let foot = Vec3::Y * LEG_FOOT;
-                    assert!(raised.transform_point(foot).y - foot.y > 3.);
-                }
-                else {
-                    let axle = if model == Model::Phoenix { Vec3::new(0., -6.05, -9.6) } else { Vec3::new(0.19, -0.4, -17.) };
-                    assert!(raised.transform_point(axle).y > axle.y + 2.);
+            for (i, name) in PARTS.iter().enumerate() {
+                assert_eq!(pose(model, i, 0.), (Transform::IDENTITY, Transform::IDENTITY), "{model:?} {name}");
+            }
+            for i in [0, 1] {
+                let axle = if model == Model::Phoenix { Vec3::new(0., -6.05, -9.6) } else { Vec3::new(0.19, -0.4, -17.) };
+                assert!(moved(model, i, 1.).transform_point3(axle).y > axle.y + 2.);
+            }
+            for i in [4, 5] {
+                let foot = Vec3::Y * LEG_FOOT;
+                assert!(moved(model, i, 1.).transform_point3(foot).y - foot.y > 3.);
+            }
+        }
+    }
+
+    /// The Atlas's side leg stays in one piece while it folds: the struts meet at the knee, the lower one ends on the shoe, and
+    /// the ram's foot takes its stay along, whose other end stays on the upper strut.
+    #[test]
+    fn atlas_leg_stays_joined() {
+        for side in [0, 1] {
+            let pin = |p: Vec2| Vec3::new(if side == 1 { p.x } else { -p.x }, p.y, 0.);
+            let on = |bone: Bone, t: f32, p: Vec2| {
+                let k = BONES.iter().position(|b| b.0 == bone).unwrap();
+                moved(Model::Atlas, BONES_FROM + 2 * k + side, t).transform_point3(pin(p))
+            };
+            for step in 0..=30 {
+                let t = step as f32 / 30.;
+                let shoe = moved(Model::Atlas, 4 + side, t).transform_point3(pin(ANKLE));
+                for (what, a, b) in [
+                    ("the upper strut and the knee", on(Bone::Upper, t, KNEE[0]), on(Bone::Knee, t, KNEE[0])),
+                    ("the lower strut and the knee", on(Bone::Lower, t, KNEE[0]), on(Bone::Knee, t, KNEE[0])),
+                    ("the lower strut and the shoe", on(Bone::Lower, t, ANKLE), shoe),
+                    ("the ram and its foot", on(Bone::Ram, t, RAM_FOOT[0]), on(Bone::Foot, t, RAM_FOOT[0])),
+                    ("the stay and the ram's foot", on(Bone::Stay, t, RAM_FOOT[0]), on(Bone::Foot, t, RAM_FOOT[0])),
+                    ("the stay and the upper strut", on(Bone::Stay, t, STAY), on(Bone::Upper, t, STAY)),
+                ] {
+                    assert!(a.distance(b) < 1e-3, "side {side} at {t}: {what} come apart, {a} and {b}");
                 }
             }
         }
+    }
+
+    /// Whether an edge of one of two triangles goes through the other.
+    fn crossed(a: &[Vec3; 3], b: &[Vec3; 3]) -> bool {
+        let through = |p: Vec3, q: Vec3, t: &[Vec3; 3]| {
+            let (way, u, v) = (q - p, t[1] - t[0], t[2] - t[0]);
+            let h = way.cross(v);
+            let det = u.dot(h);
+            if det.abs() < 1e-9 { return false; }
+            let from = p - t[0];
+            let across = from.cross(u);
+            let (i, j, k) = (from.dot(h) / det, way.dot(across) / det, v.dot(across) / det);
+            i >= 0. && j >= 0. && i + j <= 1. && k > 1e-6 && k < 1. - 1e-6
+        };
+        (0..3).any(|k| through(a[k], a[(k + 1) % 3], b) || through(b[k], b[(k + 1) % 3], a))
+    }
+
+    /// How deep (m) the deepest point of a triangle is in one of `cells`, by points 5 cm apart on it, and where that is.
+    fn intrusion(t: &[Vec3; 3], cells: &[bf_viewer::ship_rooms::clip::Cell]) -> (f32, Vec3) {
+        // (a cell that has all of it outside one of its planes has no point of it)
+        let near: Vec<_> = cells.iter().filter(|c| c.0.iter().all(|h| t.iter().any(|p| h.n.dot(*p) < h.d))).collect();
+        let mut worst = (0., Vec3::ZERO);
+        if near.is_empty() { return worst; }
+        let n = ((t[1] - t[0]).length().max((t[2] - t[0]).length()).max((t[2] - t[1]).length()) / 0.05).ceil().max(1.) as usize;
+        for (i, j) in (0..=n).flat_map(|i| (0..=n - i).map(move |j| (i, j))) {
+            let p = t[0] + (t[1] - t[0]) * (i as f32 / n as f32) + (t[2] - t[0]) * (j as f32 / n as f32);
+            for c in &near {
+                let depth = c.0.iter().map(|h| h.d - h.n.dot(p)).fold(f32::MAX, f32::min);
+                if depth > worst.0 { worst = (depth, p); }
+            }
+        }
+        worst
+    }
+
+    /// Nothing of the Atlas's gear comes into a room, or goes through a floor, a stair, a wall or a prop, at any step of its fold,
+    /// and neither does what she collides with folded, which is what she then rests on (#983). Skipped without the game's data
+    /// (BF_DATA_DIR, else ../Brute Force/data).
+    #[test]
+    fn atlas_gear_folds_clear_of_the_rooms() {
+        use bf_viewer::bf::character::Game;
+        use bf_viewer::ship_rooms::clip::{fan, Cell};
+        use bf_viewer::ship_rooms::furniture::{kinds, Stock};
+        use bf_viewer::troop_ship::{props::{furnish, props}, rooms::Rooms, Files, GROUND, SHIP_LEVEL};
+        let dir = std::env::var_os("BF_DATA_DIR").map(std::path::PathBuf::from).unwrap_or_else(|| "../Brute Force/data".into());
+        if !dir.join(format!("{SHIP_LEVEL}.tgz")).is_file() { return; }
+        let mut game = Game::load(&dir).expect("the game's data").scenery_base();
+        let stock = Stock::read(&game, &dir, kinds(&props()), &[]);
+        game.load_scenery(&dir, SHIP_LEVEL).expect("the ship's level");
+        let files = Files::read(&game).expect("the ship");
+        let ship = files.build().expect("built");
+        let furniture = furnish(&stock, &ship);
+
+        // All that is seen from inside: the rooms' faces, the hold with its door shut, the ramp shut under it, the cockpit's
+        // lining and the furniture.
+        let sheets = ship.hold.iter().chain(&ship.lining).chain(ship.leaves.iter().flatten());
+        let walls: Vec<[Vec3; 3]> = ship.faces.iter().filter(|f| f.look.drawn.is_some()).flat_map(|f| fan(&f.points).collect::<Vec<_>>())
+            .chain(sheets.flat_map(|s| s.tris.iter().map(|t| t.map(|c| c.at))))
+            .chain(files.ramp_solid(0.).into_iter().map(|t| t.0))
+            .chain(furniture.shapes.parts.iter().flat_map(|p| p.indices.chunks_exact(3).map(|i| [0, 1, 2].map(|k| Vec3::from(p.positions[i[k] as usize])))))
+            .collect();
+        let walls: Vec<(Vec3, Vec3, [Vec3; 3])> = walls.into_iter().map(|t| (t[0].min(t[1]).min(t[2]), t[0].max(t[1]).max(t[2]), t)).collect();
+        let mut cells = Rooms::of(&ship.skin).cells;
+        // (the hold: troop_ship.rs `HOLD`)
+        cells.push(Cell::of_box(Vec3::new(-1.8, 2.2, -13.6), Vec3::new(1.8, 9.5, 2.8)));
+        let clear = |tri: [Vec3; 3]| {
+            let (lo, hi) = (tri[0].min(tri[1]).min(tri[2]), tri[0].max(tri[1]).max(tri[2]));
+            let through = walls.iter().any(|(low, high, wall)| low.cmple(hi).all() && high.cmpge(lo).all() && crossed(&tri, wall));
+            (through, intrusion(&tri, &cells))
+        };
+
+        let parts = split(&ship.hull, Model::Atlas);
+        let count = |i: usize| parts[i].iter().map(|s| s.tris.len()).sum::<usize>();
+        // (the shoes and each bone: something on both sides, and the same)
+        for left in std::iter::once(4).chain((BONES_FROM..PARTS.len()).step_by(2)) {
+            assert!(count(left) > 0 && count(left) == count(left + 1), "{}: {} triangles, {} on the right", PARTS[left], count(left), count(left + 1));
+        }
+        let mut wrong = vec![];
+        for (i, name) in PARTS.iter().enumerate() {
+            let (mut through, mut deepest) = (None, (0., Vec3::ZERO, 0.));
+            for step in 0..=60 {
+                let t = step as f32 / 60.;
+                let at = moved(Model::Atlas, i, t);
+                for tri in parts[i].iter().flat_map(|s| &s.tris) {
+                    let (crosses, (depth, p)) = clear(tri.map(|c| at.transform_point3(c.at)));
+                    if crosses { through.get_or_insert(t); }
+                    if depth > deepest.0 { deepest = (depth, p, t); }
+                }
+            }
+            // (a cell is 2 cm bigger than its room, walls.rs `CELL_SLACK`)
+            if !parts[i].iter().all(|s| s.tris.is_empty()) {
+                println!("{name}: {:.1} cm into a room at most, {}", deepest.0 * 100., through.map_or("through nothing".into(), |t| format!("through a wall from fold {t:.2}")));
+            }
+            if through.is_some() || deepest.0 > 0.03 {
+                wrong.push(format!("{name}: through a wall from fold {through:?}; {:.0} cm into a room at {:.2}, fold {:.2}", deepest.0 * 100., deepest.1, deepest.2));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+
+        // Folded, her collision has the legs where they are drawn: clear of the rooms, and none of it left below to stand on.
+        let mut under: Vec<Vec3> = files.ramp_solid(0.).into_iter().flat_map(|t| t.0).collect();
+        for (tri, _) in &ship.solid {
+            let (lo, hi) = (tri[0].min(tri[1]).min(tri[2]), tri[0].max(tri[1]).max(tri[2]));
+            let Some(i) = leg(Model::Atlas, lo, hi) else { under.extend(*tri); continue };
+            let at = moved(Model::Atlas, i, 1.);
+            let tri = tri.map(|p| at.transform_point3(p));
+            let (crosses, (depth, p)) = clear(tri);
+            assert!(!crosses && depth <= 0.03, "collision of the {} in a room, {:.0} cm at {p:.2}", PARTS[i], depth * 100.);
+            under.extend(tri);
+        }
+        let rest = balance(&under, GROUND);
+        assert!((3.3..3.45).contains(&rest.drop) && (2.5..3.0).contains(&rest.pitch.to_degrees()), "she rests {:.3} m down at {:.2} degrees", rest.drop, rest.pitch.to_degrees());
     }
 }

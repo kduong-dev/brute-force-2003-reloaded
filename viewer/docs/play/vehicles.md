@@ -6445,6 +6445,22 @@ code (`switch`, `Glow`): green with the ramp open, red with it shut, blinking on
 The open angle follows ground clearance as the gear retracts. On a belly landing, the
 shallower ramp may leave too little room under the hull to walk through.
 
+**The Atlas's fold (#983).** The game has the legs down and no other way, so the fold is Reloaded's
+own. Each side leg folds piece by piece across the ship (`play_ship_gear.rs`, `Bone`, `bent`). The shoe
+goes straight up 3.6 m, and ends beside the hull as before. The collar stays where it is, round the beam
+that runs along the well. The upper strut draws up into it and the knee goes up and in after it, the
+lower strut swings up with the knee and gets a little shorter, and the ram beside the well's inner wall
+draws its foot up. The pins are read off the drawn hull (h_014ec696); the folded places of the knee and of the
+ram's foot were chosen by measuring against the rooms. The nose strut shortens by 1.1 m as it swings
+up, so that its wheel lies in the bay ahead of the hold. Before this the legs slid up whole: through
+the floor of the walkway, the stairs and the crew room's floor, and the nose wheel stood 19 cm inside
+the hold's front wall. With the legs down nothing is moved. Her collision follows the pieces, and so
+does the belly landing. A strut that shortens along a line that is askew takes two transforms, one on
+the piece and one on the meshes under it (`Span::strut`). The test
+`atlas_gear_folds_clear_of_the_rooms` poses every piece at 61 steps of the fold against the rooms' faces,
+the hold, the cockpit's lining, the shut ramp and the furniture, and fails where a piece goes through one
+or has a point more than 3 cm inside a room; the folded collision is checked the same way and rested.
+
 Checked both ships on flat at 15 fps. With `BF_TEST_KEYS="3,w,4;5,v,13;6,g,0.4;7,r,0.4;10,r,0.4;12,s,6"`
 or Classic `BF_TEST_KEYS="3,space,4;6,g;7,r;10,r;12,shift,6"`, each R changed the ramp once
 and the gear remained retracted on landing. In separate runs, `BF_TEST_KEYS="3,g;4,r"`
@@ -6474,7 +6490,7 @@ left them, by the product owner's choice: a ship left on its belly can't be boar
 ramp is too shallow to walk up and G is the pilot's alone. Let the legs down before leaving.
 An empty ship opens only its ramp. On the ground the legs wait before folding while anyone is under
 the hull, as the ramp does, and go on once they step clear. With `BF_VEHICLE_LOG=1` both
-contacts showed zero clearance at +2.92 degrees for Atlas and -5.34 for Phoenix.
+contacts showed zero clearance at +2.74 degrees for Atlas and -5.34 for Phoenix.
 With `BF_TEST_KEYS="3,w,3;5,v,10;7,g,0.4;10,s,5;15,g,0.35"` the second G raised
 each ship back to its original height and level attitude.
 
