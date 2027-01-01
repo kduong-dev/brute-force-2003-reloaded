@@ -6171,13 +6171,13 @@ owner's choice of two drafts (2026-12-26: 1A for the cockpit, 2A for the third p
   rest of the HUD.
 * **North** is the world's -z: the game has no compass, so that is our own choice.
 * **On a large ship's windscreen**, while her pilot sees with his own eyes ([ship-seats.md](ship-seats.md#the-view-with-his-own-eyes-1002)): the same light
-  with the same readings, scales and horizon lines, set closer together (`windscreen`): whatever his height, he sees 20 degrees out from the sill to the
-  top, and on the canopy the HUD takes up 39. What is different there, all of it Reloaded's own:
-  * **The heading is along the foot**, so that the top is the horizon's: the Phoenix's pilots see 7 degrees over straight ahead, and with the heading up
-    there the horizon would be gone as soon as her nose dips. HOVER ASSIST is over the height's scale.
+  with the same readings, scales and horizon lines, set closer together (`windscreen`): whatever his height, he sees 20 degrees from the sill to the top
+  in the Atlas and 30 in the Phoenix, and on the canopy the HUD takes up 39. What is different there, all of it Reloaded's own:
+  * **The heading is along the foot**, so that the top is the horizon's: the pilots see 11 degrees over straight ahead, and with the heading up there the
+    horizon would be gone as soon as her nose dips. HOVER ASSIST is over the height's scale.
   * **No hull**: the ships have no hit points yet.
-  * **From behind her** there is nothing of it. The throttle and the keys are in the picture in both views, under the glass in this one, and so is a
-    message of the HUD's ("No room to get up."), which would lie over the heading otherwise (`MESSAGE_UNDER_GLASS`).
+  * **From behind her** there is nothing of it. The throttle and the keys are in the picture in both views, under the heading in this one, and so is a
+    message of the HUD's ("No room to get up."), which would lie over that otherwise (`MESSAGE_UNDER_GLASS`).
   * The body's bars, its weapon panel and the radar give way to it as in the chopper's cockpit, and it comes and goes by the same rules. In the
     Phoenix it ends at the posts beside the front pane as he looks round (`posts`).
 
@@ -6241,7 +6241,8 @@ banked at speed.
   the same frame. With V held it goes off to the side with the glass and ends at the Phoenix's post. It goes in the frame in which he leaves the
   controls, hands her on to another or dies, and the bars, the gun and the radar are back in that one; once he has the controls again it fades in. Unit tests:
   every piece is where he sees out, wherever his eyes may be, and clear of the others (`the_windscreens_have_room`), and where that is on the ships as they
-  are drawn (`the_pilots_see_out`, `the_pilot_sees_out` in the library).
+  are drawn (`the_pilots_see_out`, `the_pilot_sees_out` in the library). The same flight again by Hawk, Flint, Tex and Brutus with the Phoenix's taller
+  windows, at 1920x1080: all of it in the middle of the glass, over the keys and the consoles.
 * **Nothing else moves.** The twelve scenes of [the seats' check](#vehicles-the-view-from-the-seats-1002) against the build before both tickets (d2d70b54), 1,712
   pictures: 0 differ in ten. The flight's differ from the frame he gets in to the one he gets out in, and only where the HUD's pieces are or were; the
   wreck's by one pixel in three of its pictures, the same ones the old build's own runs differ in. Eleven more, 1,410 pictures, for see-through things of

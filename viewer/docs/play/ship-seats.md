@@ -76,8 +76,10 @@ chopper (play.rs `clear_follow_yaw`). He can turn it from there.
 * **It is fixed to the ship**, as in the chopper: the cabin stands still, and the horizon tilts. In the third person the follow camera stays upright,
   turns with the ship's heading and moves with her.
 * **Where the eyes are**: a body's own, measured on its pose, within 1.3 to 1.6 m over the deck. At the windscreens (the Phoenix's two front seats, the
-  Atlas's pilot) it is 1.45 to 1.52, a fit: lower, and the sill hides the ground from Hawk; higher, and the roof hides the sky. In the Phoenix a pilot
-  sees from 13 to 16 degrees under the horizon to 11 to 8 over it, in the Atlas, over her nose, from 9 to 10 under it to 16 to 12 over it.
+  Atlas's pilot) it is 1.45 to 1.52, a fit: lower, and the consoles hide the ground from Hawk; higher, and the roof hides the sky. In the Phoenix a pilot
+  sees the ground over the consoles before him, whose tops are at the foot of the picture: 19 degrees under the horizon for Hawk, 23 for Tex, 26 for Brutus;
+  and the sky to 13 to 17 over it. Her windows were made taller for that ([phoenix.md](../maps/phoenix.md), "Against the design"): with the design's he had a
+  strip of 20 degrees between two walls. In the Atlas, over her nose, he sees from 9 to 10 under the horizon to 16 to 12 over it.
 * **Nobody fades before him.** On foot a squad mate nearer to the camera than the player's own body is see-through (play_camera.rs `body_alpha`). That goes by
   the follow camera, which stays at the pilot's back, so for whoever flies a ship it is off (play_stealth.rs `fade_bodies`), as in a vehicle: without that
   the copilot was half gone.
@@ -124,8 +126,7 @@ At 15 frames a second in captures (`BF_CAPTURE`), on flat with `BF_PHOENIX=60,0`
   to the front, the back and a side: each seat can be got to on foot; from every place one can sit down from he gets up there again; with others
   standing there and all round the chair he gets a place of his own that one gets to on foot too and can walk on from, until there is none
   left. Every chair is in the lists, and the room for the toes is the one drawn.
-* **People in them**: Hawk, Flint, Tex and Brutus with their backs at the chairs' and their feet on the floor. In the Phoenix's two front seats Tex's and
-  Brutus's knees are in the edge of the keyboard before them, as the consoles stand where the accepted design has them.
+* **People in them**: Hawk, Flint, Tex and Brutus with their backs at the chairs' and their feet on the floor, and nobody's knees in anything.
 * **A flight with four aboard** the Phoenix over sdm_e40 (`BF_PHOENIX=-8,148,180`, `BF_TEST_PILOT`): in the turn the pilot has his copilot and the one
   behind him in their seats. Handed on at speed to the one in the cabin's rear seat (`BF_TEST_COMMAND`), the player has the others before him, who stay
   in theirs as the ship slows down, levels and hovers.

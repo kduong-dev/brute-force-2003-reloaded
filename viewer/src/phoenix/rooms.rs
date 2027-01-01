@@ -68,6 +68,9 @@ pub const SCREENS: (f32, f32, f32) = (1.08, 2.01, 0.3);
 const RAILS: (f32, [f32; 2], f32) = (0.04, [0.5, 1.0], 0.045);
 /// How far (m) paint is over what it is on.
 const PAINT: f32 = 0.004;
+/// How many times a metre the walls' picture, 128 points wide, is on those round the cockpit's windows: who sits there has them 1.3 m before his eyes, and
+/// at the 0.35 of the other big surfaces (`Look::large`) they were a blur to him. Reloaded's own, by eye.
+const NEAR: f32 = 1.0;
 /// Where the pilots sit: how far from the middle (x), and the middle of the seats' feet (z).
 pub const PILOTS: (f32, f32) = (0.95, -8.7);
 
@@ -205,7 +208,7 @@ impl Rooms {
     /// The cockpit's walls and ceiling round its band of windows, with the frame of that and the inner parts of its posts, and what is left at
     /// the joint between its outline and the cabin's.
     fn walls_of_the_cockpit(&mut self, loft: &Loft) {
-        let (wall, dark) = (look(Finish::Wall).large(), look(Finish::Dark));
+        let (wall, dark) = (Look { scale: NEAR, ..look(Finish::Wall) }, look(Finish::Dark));
         let ((low, high), ceiling, steps) = (GLASS.high, PIT.high.1, flight());
         let [middle, front, side, rear] = PIT.corners(0.0);
         // its sides and its cut corners, under the windows and over them: from place to place along it (z), with the lowest floor there. The walls
@@ -244,7 +247,8 @@ impl Rooms {
             face(out[0], end[0], out[0] - out[1]);
             face(out[2], end[2], out[2] - out[1]);
         }
-        // the joint: the cabin is wider than the cockpit but for its floor's edge and its corners under the ceiling
+        // the joint: the cabin is wider than the cockpit but for its floor's edge and its corners under the ceiling. Its walls are the cabin's
+        let wall = look(Finish::Wall).large();
         let [belly, foot, top, roof] = [0, 1, 2, 3].map(|i| lining(JOINT).corner(1.0, i));
         let over = roof.lerp(top, (PIT_SIDE - roof.x) / (top.x - roof.x));
         self.pair(&[belly, foot, top, over], Vec3::Z, wall);

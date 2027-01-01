@@ -9,7 +9,7 @@ use bevy::math::{Mat4, Quat, Vec2, Vec3Swizzles};
 
 use super::front::{BED, BELLY, JOINT, OPENING};
 use super::hull::{GROUND, SOLES};
-use super::props::{furnish, props, SEATS};
+use super::props::{furnish, props, CONSOLE_TOPS, SEATS};
 use super::rooms::{COCKPIT, DECK, HOLD, REAR, REAR_BAY, SCREENS, SHELF, STANDING, WAY_IN};
 use super::*;
 use crate::arena::{Arena, Mover};
@@ -445,13 +445,77 @@ fn a_shot_meets_what_is_seen() {
     }
 }
 
-/// The two pilots see the world ahead through all of the front window (`sees_out`).
+/// The two pilots see the world ahead through all of the front window over their consoles (`sees_out`), at least 18 degrees down and 10 up.
 #[test]
 fn the_pilots_see_out() {
     let Some(parked) = real() else { return };
     for seat in &SEATS[..2] {
         sees_out(&parked, seat, &cockpit::window(), &parked.ship.glass);
+        for eye in seat.eyes() {
+            let [low, high] = cockpit::window().seen(eye).map(|p| p.y.atan().to_degrees());
+            assert!(low < -18.0 && high > 10.0, "{}: from {eye:.3} he sees from {low:.1} to {high:.1} degrees", seat.name);
+        }
     }
+}
+
+/// The consoles are at the foot of the pilots' view: the tops of those before them and between them are where `CONSOLE_TOPS` says, and in the picture as they
+/// look straight ahead. (But for eyes that are the highest and the furthest ahead at once, which nobody's are: bf_play's play_vehicle_eyes.rs `WINDSCREEN`.)
+#[test]
+fn the_consoles_are_at_the_foot_of_the_view() {
+    /// The lower edge of the picture as one looks straight ahead (the tangent of 27.7 degrees: bf_play's play.rs FOV_Y).
+    const FOOT: f32 = 0.525;
+    let Some((stock, _)) = read() else { return };
+    let (top, far) = CONSOLE_TOPS;
+    let mut all = 0;
+    for p in props().into_iter().filter(|p| p.kind == crate::ship_rooms::kinds::CONSOLE && p.at.x.abs() < SEATS[1].at.x + 0.1) {
+        let alone = stock.furnish(&[p], std::iter::empty(), |_, _| (0.0, 1.0));
+        let corners: Vec<Vec3> = alone.shapes.parts.iter().flat_map(|p| &p.positions).map(|p| Vec3::from(*p)).collect();
+        let high = corners.iter().map(|c| c.y).fold(f32::MIN, f32::max);
+        let edge = corners.iter().filter(|c| c.y > high - 0.002).map(|c| c.z).fold(f32::MAX, f32::min);
+        println!("the console at {:.2} is {high:.4} high, as far as {edge:.4}", p.at);
+        assert!((high - top).abs() < 0.002 && (edge - far).abs() < 0.002, "the console at {:.2} is {high:.4} high, as far as {edge:.4}", p.at);
+        all += 1;
+    }
+    assert_eq!(all, 4);
+    for seat in &SEATS[..2] {
+        for eye in &seat.eyes()[..3] {
+            let down = (eye.y - top) / (eye.z - far);
+            println!("{}: from {eye:.3} they begin {:.1} degrees down", seat.name, down.atan().to_degrees());
+            assert!(down < FOOT - 0.03, "{}: from {eye:.3} they begin {:.1} degrees down", seat.name, down.atan().to_degrees());
+        }
+    }
+}
+
+/// Nothing of the ship is before the pilots' front window, neither her nose nor the guns under it, wherever those are turned: whatever way they look out through
+/// it over its lip, there is the world.
+#[test]
+fn the_nose_is_out_of_the_pilots_sight() {
+    /// Just before the lip (z).
+    const LIP: f32 = -10.91;
+    let Some((_, ship)) = read() else { return };
+    let guns = ship.turret.as_ref().expect("the game's turret");
+    let near = |t: &[Vec3; 3]| t.iter().any(|c| c.z < SEATS[0].at.z);
+    let hull: Vec<[Vec3; 3]> = ship.hull.iter().flat_map(|s| &s.tris).map(|t| t.map(|c| c.at)).filter(near).collect();
+    let poses = (-3..=3).flat_map(|k| [turret::TILT.0, 0.0, turret::TILT.1].map(|tilt| (k as f32 / 3.0 * turret::TURN, tilt)));
+    let guns = poses.flat_map(|(turn, tilt)| guns.pieces.iter().flat_map(move |p| {
+        let at = turret::placed(p.joint, turn, tilt);
+        p.drawn.iter().flat_map(|s| &s.tris).map(move |t| t.map(|c| at.transform_point(c.at)))
+    }));
+    let all: Vec<[Vec3; 3]> = hull.into_iter().chain(guns).collect();
+    let (low, high) = cockpit::GLASS.high;
+    let window = crate::ship_rooms::seats::Window { foot: (low, cockpit::window().top.1), ..cockpit::window() };
+    assert_eq!(window.top.0, high);
+    let looks: Vec<(Vec3, Vec3)> = SEATS[..2].iter().flat_map(|s| s.eyes()).flat_map(|eye| {
+        let [low, high] = window.seen(eye);
+        (0..=60).flat_map(move |i| (0..=40).map(move |j| (eye, (low + (high - low) * Vec2::new(i as f32 / 60.0, j as f32 / 40.0)).extend(-1.0).normalize())))
+    }).collect();
+    let met: Vec<String> = side_by_side(&looks, |(eye, way)| {
+        let far = all.iter().filter_map(|t| meet(t, eye, way)).map(|m| m.0).fold(f32::MAX, f32::min);
+        let at = eye + way * far.min(60.0);
+        (far < 60.0 && at.z < LIP).then(|| format!("from {eye:.2} {:.1} degrees down: {at:.2}", (-way.y / -way.z).atan().to_degrees()))
+    }).into_iter().flatten().collect();
+    let first = met[..met.len().min(12)].join("\n");
+    assert!(met.is_empty(), "{} of {} looks out of the front window meet the ship before it, the first of them:\n{first}", met.len(), looks.len());
 }
 
 /// A shot at a window sounds like one at glass, from the cockpit and from outside.

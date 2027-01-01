@@ -81,8 +81,10 @@ const COCKPIT: Room = Room { up: (3.88, 4.02), along: (-5.46, -5.05) };
 /// chair is near a sitter's head there, so it is what keeps the eyes off the chair's back and short of the desks.
 const SHIP: Room = Room { up: (1.3, 1.6), along: (-0.4, -0.1) };
 /// The same of the seats right at a ship's windscreen, the two pilots' of the Phoenix and the Atlas's pilot's: **a fit**, for the ground to be seen
-/// over its foot and the sky under its top by everybody. Hawk's own eyes, 1.3 up, had the Phoenix's wall before the ground. In the Phoenix one sees from
-/// 13 degrees under the horizon to 11 over it at the lower end and from 16 to 8 at the upper; in the Atlas, over her nose, from 9 to 16 and from 10 to 12.
+/// over its foot and the sky under its top by everybody. In the Phoenix the tops of the consoles would be 12 degrees under the horizon for Hawk's own
+/// eyes, 1.3 up, and hide the ground behind them; here they are at 19 for her, at 23 for Tex (1.49 up) and at 26 for Brutus (1.46 up, the furthest ahead of
+/// the four), at the foot of the picture for each, and the top of the window is 13 to 17 over the horizon. In the Atlas one sees, over her nose, from 9
+/// degrees under it to 16 over it at the lower end and from 10 to 12 at the upper.
 const WINDSCREEN: Room = Room { up: EYES.0, along: (-EYES.1.1, -EYES.1.0) };
 
 /// The room the eyes have in `seat`; None in the hummer's bed, which is open, and on the transport's cabin chairs, which only the squad's

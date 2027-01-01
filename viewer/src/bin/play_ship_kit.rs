@@ -48,8 +48,9 @@ const LAMP_FACES: [u32; 2] = [0xF30B_D4A8, 0xED25_FE6A];
 const LAMP_LIGHT: LinearRgba = LinearRgba::rgb(1.0, 0.93, 0.8);
 
 /// The number of the ships' designs, to be raised with a change to how one looks from outside: the editor keeps its pictures of them on the disk by it
-/// (play_thumbs.rs `disk_file`). 4 for the Phoenix ramp and gear (#1043), 5 for its ramp as it was designed and the bed for that in the belly.
-pub(super) const DESIGN: u32 = 5;
+/// (play_thumbs.rs `disk_file`). 4 for the Phoenix ramp and gear (#1043), 5 for its ramp as it was designed and the bed for that in the belly, 6 for its
+/// taller windows.
+pub(super) const DESIGN: u32 = 6;
 /// What a map file has a ship from (`Model::word` is its name there): Reloaded, whose own the ships are. The capital ship has the same (#1022).
 pub(super) const SOURCE: &str = "reloaded";
 

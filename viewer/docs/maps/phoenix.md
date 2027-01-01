@@ -90,10 +90,10 @@ housing, the rocket pods, the lift jets' nozzles, and the rooms.
   edges run out to square ones.
 * **The cockpit** (`cockpit`): a square head, 4.3 m long, that the hull's roof, sides and belly go straight on in: nothing of it stands out
   over them. Its front corners are cut off by a metre at 45 degrees, and its underside rises by 0.8 m to the nose. It is made like the
-  boxes of the wreck's engines: a dark rim, 0.29 m wide over the windows and 0.38 under them, runs round one band of five windows, 0.57 m
+  boxes of the wreck's engines: a dark rim, 0.29 m wide over the windows and 0.30 under them, runs round one band of five windows, 0.92 m
   high, across the front, over the cut corners and 2.5 m back along each side. From its lip a bright reveal goes in to the glass, 0.55 m
-  at the front and 0.45 at the sides, and a post 0.26 m wide stands on each of the glass's four corners. The wall under the windows is
-  set back 0.4 m at the front, where the guns' housing is, and a block holds the nose leg under the slope.
+  at the front and 0.45 at the sides, rising by 0.2 under the windows, and a post 0.26 m wide stands on each of the glass's four corners. The wall under
+  the windows is set back 0.4 m at the front, where the guns' housing is, and a block holds the nose leg under the slope.
 * **The side pods' arms** (`arm`): the wreck's is a shell with one open rim, without a front side and most of its underside, and ends short
   of the pod. It is completed in its own style, one arm a side at the full width it has at the pod: the outline of its end goes on to the
   front hull and into the pod's wall, the front side repeats the rear one's ribs, and each picture goes on where the wreck's own ends.
@@ -125,7 +125,7 @@ its legs; its belly is 3.3 m over the ground.
 | The cabin | -6.5 to -0.2 | -3.2; -0.2 | 4.9 wide at the floor, 5.7 at the seats; 3.0 high |
 | Two steps up, 0.3 high and 0.35 deep each | -7.0 to -7.7 | -3.2 to -2.6; -0.2 | 4.9 wide |
 | Behind the pilots | -7.7 to -8.25 | -2.6; -0.2 | 4.9 wide, 2.4 high |
-| The cockpit's front, which nobody gets into | -8.25 to -10.3 | -2.3; -0.2 | 4.9 wide, 3.5 at its front wall, 2.1 high; its windows from y -1.17 to -0.6 |
+| The cockpit's front, which nobody gets into | -8.25 to -10.3 | -2.3; -0.2 | 4.9 wide, 3.5 at its front wall, 2.1 high; its windows from y -1.42 to -0.5 |
 | The way into the hold | -0.2 to 3.55 | -3.2; -0.96 at its sides, -0.79 in the middle | 3.0 wide, 2.24 to 2.41 high |
 | The hold | 3.55 to 6.7 | -3.2; 0.15 | 3.0 wide, 5.8 over the shelves; 3.35 high |
 
@@ -136,8 +136,9 @@ What stands in them:
 * **The cabin**: three seats a side, one behind the other, facing the nose; behind them lockers and a crate on each side, and a fuel
   can. A railing round three sides of the ramp's opening: one comes up it facing the nose.
 * **The cockpit**: the pilots' two seats, six consoles in front of them, a lever and pedals each, and a panel of switches on the ceiling
-  over them. It is flat, 5 cm deep and its switches 2 more: at 22 it covered the top third of the view in first person of whoever stood
-  behind the seats.
+  over them. The four consoles in the middle stand at the wall under the windows, 1.075 m high, so that the pilots look out over them and have their tops at the
+  foot of the picture (`props::CONSOLE_TOPS`). The panel is flat, 5 cm deep and its switches 2 more: at 22 it covered the top third of the view in
+  first person of whoever stood behind the seats.
 * **The way into the hold**: bunks along the left wall and a fuel can behind them; on the right a gas cylinder, two barrels with a
   switch panel over them, lockers, a generator. 1.0 m is free in the middle.
 * **The hold**: in its rear wall a shut door in its frame, with a lamp over it and a painted stripe before it, as if the engine room lay
@@ -300,6 +301,14 @@ What differs from version 11 of the model, and why:
   walls, 1.45 m from back to back (in the design they face each other across the cabin); and the door and the consoles at the hold's
   back. For those the bunks, the lockers and the generator that stood there moved forward into the way in, the bunks at 0.6 of their
   width, the lockers at 0.7 and the generator at 0.8 of their size.
+* **The windows are taller**, by his wish too, after he had seen the pictures from the pilots' eyes (#1002): 0.92 m from sill to top instead of 0.57 (y -1.42 to
+  -0.5; the model has -1.17 to -0.6), mostly downward, so that the ground is seen in a landing. Whatever his height a pilot has at least 19 degrees under the
+  horizon now and 11 over it; before it was 12 and 7. What went with it, all round the five windows and to our own numbers:
+  * the rim's lip under them is 0.36 m lower and the rim's lower edge 0.28, so that the rim is 0.30 m wide there, as over them, and not 0.38;
+  * the guns' housing has its upper edge lower by as much and is flatter, and ends under the pilots' sight. The guns hang where they hung;
+  * the four consoles in the middle stand 0.2 m nearer to the wall, for their tops to be in the picture and for the big ones' knees;
+  * the walls' picture is three times as fine on the cockpit's walls and ceiling as on the other rooms' (`rooms.rs` `NEAR`): 1.3 m before a pilot's eyes it
+    was a blur.
 * **Left out**: the guns in their racks, the ammunition, the medical kit (the rule above) and the people. Three wall panels hang there
   instead.
 * **For the headroom**: the floors are 8 cm lower; the ramp's opening goes on 0.3 m farther to the tail; the way into the hold has a
@@ -313,8 +322,8 @@ What differs from version 11 of the model, and why:
   below.
 * **The ramp** is the later design's (#1043): one leaf, not the model's two halves that would have had to fold.
 
-The cockpit's shell and its windows are the model's to the millimetre, their pictures laid on as there, and its walls inside stand where the
-model has them. Its steps are the two above, not the design's three.
+But for its windows and what went with them the cockpit's shell is the model's to the millimetre, its pictures laid on as there, and its walls inside
+stand where the model has them. Its steps are the two above, not the design's three.
 
 What differs from the drafts of what came later:
 
@@ -364,7 +373,7 @@ ship was compared by ([editor.md](../editor.md), "Verified", "Ships").
   * A body walks the whole way in and back. Wherever else it can get to on foot (a search, about 580 places, made three times) and
     with running jumps (as many), it stands in no solid, leaves by nothing but the ramp, no window among it, and can go back. The same in a
     ship that leans 6 degrees with its nose, its tail, its left or its right side down (about 470 to 600 places).
-  * The same with jumps from every place, as fast as anybody runs and slower: 586 places on level ground, 467 to 596 in each of twelve
+  * The same with jumps from every place, as fast as anybody runs and slower: 586 places on level ground, 470 to 600 in each of twelve
     ships that lean by 2, 4 and 6 degrees to four sides, none wrong. It uses all processors for some minutes, so it is made by hand
     (`cargo test --lib -- --ignored --nocapture phoenix`), when the rooms or the way a body moves have changed.
   * Whoever runs along the cabin beside the rails gets past their corners from where he stands behind or before them, level and leaning by
@@ -423,6 +432,15 @@ ship was compared by ([editor.md](../editor.md), "Verified", "Ships").
   person and with the follow camera: `todo/982-restored-ship/in-game/`, all of it on sdm_e40. There, too, how bright the outside is
   beside a troop ship on the same berth ("Its light"); on sdm_m03, which is lighter, and on sdm_e01, where it is night, the two are alike as
   well.
+* **The taller windows** beside the build before them. From outside (`BF_VIEW_AT`), on the flat floor and on sdm_e40: from before the nose, at three quarters, from
+  the side, close at the nose, its corner and its side, and from low in front of the guns and under them. From inside: at the front window and both corners,
+  over the sill. From the eyes of Hawk, Flint, Tex and Brutus in both front seats (`BF_FIRST_PERSON=1 BF_TEST_SHIP_SIT=0` or `1`, `BF_TEST_SELECT`): ahead,
+  down, up and at 100 degrees to both sides; flown over sdm_e40 by each of the four from the take-off to the landing (`BF_TEST_PILOT`); with the guns
+  turned and raised (`BF_TEST_SHIP_TURRET`) and hanging in the air. Nothing of the nose, the guns or the legs is before the windows, nothing shows through,
+  and it is the same ship. From behind, as the chase camera has it, seven pictures of her parked and flying are those of the build before, to the pixel.
+  Unit tests: how far down and up the pilots see (`the_pilots_see_out`), the consoles at the foot of it (`the_consoles_are_at_the_foot_of_the_view`), and no part
+  of the ship before the front window with the guns in 21 poses (`the_nose_is_out_of_the_pilots_sight`); and those above, the jumps by hand among them, made
+  again with these windows.
 * **The guns, the pods, the arms and the engines** beside their drafts, from the same places: `todo/982-restored-ship/built/phoenix-built.png`
   (sdm_e40; parked, the guns turned, hovering 6.5 m up, steady flight and full thrust, the last three by `BF_TEST_SHIP_STATE`).
 * **The map's light changed** while the ship stands there (`BF_EDITOR_LIGHTING="1,night;4,own" -- --test`, on the flat floor): at night the
@@ -446,8 +464,6 @@ ship was compared by ([editor.md](../editor.md), "Verified", "Ships").
   damage and the crash, sounds, lights outside.
 * **The wreck** just takes the ship's place: the blast that is to hide that, the fall, and what becomes of those aboard aren't there (they
   drop to the ground), and shots' holes in the hull stay in the air.
-* **The pilots' seats are tight for the biggest**: Tex's and Brutus's knees are in the edge of the keyboard before them, as the consoles stand
-  where the accepted design has them. In the cabin's seats everybody has room ([ship-seats.md](../play/ship-seats.md)).
 * **The door, the consoles, the panels, the bunks** are scenery: no prompt, nothing opens.
 * **The AI knows no way through it**, as through the troop ship: a squad waits beside the ramp.
 * What the troop ship's page has under "Not done" about lamps that light a character outside, slow corpses and the way round the ramp on uneven

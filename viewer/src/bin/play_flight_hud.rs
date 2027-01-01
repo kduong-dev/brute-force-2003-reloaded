@@ -20,11 +20,11 @@
 //! leans, and whatever share of that the view takes (play_vehicle_eyes.rs `Calm`). And it is no wider than the glass: it ends at the bars round the
 //! canopy's front pane (`front_pane`), which come between as he looks round.
 //!
-//! **On a large ship's windscreen** (`on_a_windscreen`) it is the same light with the same readings, closer together: whatever her pilot's height, it
-//! shows him 20 degrees from its sill to its top, and on the canopy the HUD takes up 39 (`Glass`). The heading is along the foot there, and the horizon
-//! lines go to the top: the Phoenix's shows 7 degrees over straight ahead, and with the heading up there the horizon would be gone as soon as her nose
-//! dips. The hover assist's words are over the height's scale, and the hull is left out, as the ships have no hit points yet. **Reloaded's own**, and the
-//! product owner's to change.
+//! **On a large ship's windscreen** (`on_a_windscreen`) it is the same light with the same readings, closer together: whatever her pilot's height, the
+//! Atlas's shows him 20 degrees from its sill to its top and the Phoenix's 30, and on the canopy the HUD takes up 39 (`Glass`). The heading is along the
+//! foot there, and the horizon lines go to the top: both show 11 degrees over straight ahead, and with the heading up there the horizon would be gone as
+//! soon as her nose dips. The hover assist's words are over the height's scale, and the hull is left out, as the ships have no hit points yet.
+//! **Reloaded's own**, and the product owner's to change.
 //!
 //! **Every number is the flight's** (play_chopper.rs `Fleet::reading`): its speed across the ground, its lowest foot's height over the ground
 //! under it, its heading (north is the world's -z, **our own choice**: the game has no compass), its turn. The hull goes by the rules of the
@@ -79,16 +79,17 @@ struct Glass {
 
 /// The chopper's canopy: **our own**, the draft's places. A craft at its top speed has its nose 15 degrees down, and the horizon 122 units up.
 const CANOPY: Glass = Glass { course: -186.8, scales: 0.0, foot: (FOOT_HALF, 118.0), ladder: Rect { min: Vec2::new(-147.0, -170.0), max: Vec2::new(147.0, 104.0) } };
-/// The Phoenix's windscreen: what its pilots see out through, whatever their height, goes from 57 units over straight ahead to 101 under it.
-const PHOENIX: Glass = windscreen(17.0);
-/// The Atlas's: from 92 over to 68 under.
-const ATLAS: Glass = windscreen(-17.0);
+/// The Phoenix's windscreen: what its pilots see out through, whatever their height, goes from 88 units over straight ahead to 157 under it. The scales are
+/// level with their eyes, as on the canopy.
+const PHOENIX: Glass = windscreen(0.0, 86.0);
+/// The Atlas's: from 92 over to 68 under, so that the scales are a little higher.
+const ATLAS: Glass = windscreen(-17.0, 90.0);
 
-/// A large ship's windscreen with the middle of the scales `down` units under straight ahead: **our own**, a fit to the two there are, which are as high as
-/// this to within a few units (`the_windscreens_have_room`). The heading is at its foot, the horizon lines go to its top, and the hover assist's words are
-/// over the height's scale: see the module notes.
-const fn windscreen(down: f32) -> Glass {
-    let ladder = Rect { min: Vec2::new(-147.0, down - 73.0), max: Vec2::new(147.0, down + 51.0) };
+/// A large ship's windscreen with the middle of the scales `down` units under straight ahead and the horizon lines up to `top` over it: **our own**, a fit to
+/// the two there are (`the_windscreens_have_room`). The heading is at its foot, the horizon lines go to its top, and the hover assist's words are over the
+/// height's scale: see the module notes.
+const fn windscreen(down: f32, top: f32) -> Glass {
+    let ladder = Rect { min: Vec2::new(-147.0, -top), max: Vec2::new(147.0, down + 51.0) };
     Glass { course: down + 75.0, scales: down, foot: (SCALE_AT + 50.0, down - 66.5), ladder }
 }
 

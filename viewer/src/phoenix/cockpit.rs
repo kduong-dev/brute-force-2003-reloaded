@@ -3,8 +3,9 @@
 //! like the boxes of the wreck's engines: a thick dark rim round one band of windows, across the front, over the cut corners and back
 //! along both sides; behind its lip a bright reveal goes in to the glass, with a post on each corner of that; the wall under the windows
 //! is set back at the front, with the housing of the guns on it (`super::turret`). It is Reloaded's own, to the design that the product owner
-//! chose for it (#982's square cockpit, "A5"); its pictures are the wreck's, laid on as the wreck's own engine boxes have them. What is
-//! inside is `super::rooms`.
+//! chose for it (#982's square cockpit, "A5"), but for the height of the windows: that was 0.57 m, and the pilots saw a strip of the world in
+//! first person (#1002). By his wish they are 0.92 high, mostly downward, so that the ground is seen in a landing. Its pictures are the wreck's, laid
+//! on as the wreck's own engine boxes have them. What is inside is `super::rooms`.
 //!
 //! All of it is on the right side of the ship; the left side is its mirror image (`super::hull`). The ship's frame: x to the right, y up, z
 //! to the tail (the nose at -z), in metres.
@@ -15,6 +16,7 @@ use bevy::math::{Vec2, Vec3};
 
 use super::dress::{plated, wound, Dress, Plate};
 use super::front::{BELLY, HALF, JOINT, ROOF};
+use super::props::CONSOLE_TOPS;
 use crate::ship_rooms::clip::Vertex;
 use crate::ship_rooms::seats::Window;
 
@@ -34,12 +36,15 @@ pub struct Line {
     pub rear: f32,
 }
 
-/// The rim's outer edge: the hull's own sides and roof. The design's, as all the lines are.
-const EDGE: Line = Line { out: (0.0, 0.0), high: (-1.64, ROOF), rear: JOINT };
-/// The rim's lip, which stands out before it at the front and on the cut, and is flush with the hull at the side.
-const LIP: Line = Line { out: (0.1, 0.0), high: (-1.26, -0.39), rear: -6.92 };
-/// The windows' glass, behind the lip.
-pub const GLASS: Line = Line { out: (-0.45, -0.45), high: (-1.17, -0.6), rear: -7.12 };
+/// The rim's outer edge: the hull's own sides and roof. The design's, as all the lines are but for the heights that make the windows taller (the module
+/// notes): under them the design has the rim's edge at -1.64, its lip at -1.26 and the glass from -1.17 on, and that goes up to -0.6. The rim is as broad
+/// under them here as it is over them, and the housing of the guns is still out of the pilots' sight below it (`super::tests`).
+pub(super) const EDGE: Line = Line { out: (0.0, 0.0), high: (-1.92, ROOF), rear: JOINT };
+/// The rim's lip, which stands out before it at the front and on the cut, and is flush with the hull at the side. Its lower edge is where the pilots'
+/// view of the ground ends, about where the tops of their consoles are for them (`super::props::CONSOLE_TOPS`).
+const LIP: Line = Line { out: (0.1, 0.0), high: (-1.62, -0.39), rear: -6.92 };
+/// The windows' glass, behind the lip: its foot and its top where a look over the lip or under it goes through.
+pub const GLASS: Line = Line { out: (-0.45, -0.45), high: (-1.42, -0.5), rear: -7.12 };
 /// The wall under the windows: set back at the front and on the cut, and behind that the hull's own side; from the nose's underside up to the
 /// rim.
 const CHIN: Line = Line { out: (-0.4, 0.0), high: (-2.5, EDGE.high.0), rear: JOINT };
@@ -180,12 +185,12 @@ pub fn shell() -> Vec<Plate> {
     plates().into_iter().map(plate).chain(frame(&EDGE, &LIP, Dress::Rim)).chain(frame(&LIP, &GLASS, Dress::Reveal)).chain(posts()).collect()
 }
 
-/// What the two who sit behind the front window look out through: the glass from its sill to its top, which the room's wall leaves clear, and from the one
-/// post's inner edge to the other's.
+/// What the two who sit behind the front window look out through: the glass from the tops of their consoles, which are before its foot for them, to its
+/// top, which the room's wall leaves clear, and from the one post's inner edge to the other's.
 pub fn window() -> Window {
     let (low, high) = GLASS.high;
     let (z, edge) = (GLASS.corners(low)[1].z, post(1, POST.1[2], low)[0]);
-    Window { foot: (low, z), top: (high, z), side: (edge.x, z) }
+    Window { foot: CONSOLE_TOPS, top: (high, z), side: (edge.x, z) }
 }
 
 /// The panes on the right side: half of the front window, the one on the cut and the side one, which meet at the posts.

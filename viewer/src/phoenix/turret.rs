@@ -12,6 +12,7 @@
 use bevy::math::{Quat, Vec3};
 use bevy::transform::components::Transform;
 
+use super::cockpit::EDGE;
 use super::dress::{plate, Dress, Lay, Plate};
 use crate::bf::character::Geoset;
 use crate::bf::props::{Props, Thing, Want};
@@ -155,8 +156,9 @@ pub(super) fn housing() -> Vec<Plate> {
     /// Its corners from the nose's face forward (x, z), 5 mm into that: at its upper edge, along the band's upper edge, and along the
     /// underside.
     const PLAN: [[(f32, f32); 3]; 3] = [[(1.22, -10.395), (1.12, -10.86), (0.60, -10.86)], [(1.22, -10.395), (1.10, -11.30), (0.62, -11.86)], [(1.19, -10.395), (1.05, -11.27), (0.59, -11.81)]];
-    /// How high those are (y).
-    const HIGH: [f32; 3] = [-1.655, -2.02, PIVOT.y];
+    /// How high those are (y): the upper edge 1.5 cm under the rim's, and the band's 6 cm under where the pilots look out over that, so that they don't
+    /// see it. (With the lower windows of the design these were at -1.655 and -2.02.)
+    const HIGH: [f32; 3] = [EDGE.high.0 - 0.015, -2.12, PIVOT.y];
     /// How many times a metre the picture of the plates is on it, and that of the band.
     const SCALE: (f32, f32) = (0.42, 0.8);
     /// The way its side, its cut corner and its front face, about: over the band, where they lean back, and at the band.

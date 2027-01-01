@@ -40,6 +40,9 @@ const WALL_LAMP: Kind = Kind::new("wall lamp", 0x1F6E_C4C0, 0xE40F_6198, &["m08_
 /// The ramp's switch (#1043): the middle of the lit square on the panel on the hold's left wall, which shows what the ramp does. Measured on the
 /// game's mesh as it is put down (`super::tests`).
 pub const SWITCH: Vec3 = Vec3::new(-1.454, -1.784, 4.155);
+/// The upper edge of the four consoles before the pilots' seats and between them, which the pilots look out over: how high it is (y) and where (z).
+/// Measured on the game's mesh as it is put down, which a test here does again.
+pub const CONSOLE_TOPS: (f32, f32) = (-1.225, -9.999);
 /// How deep the consoles of the game's console wall are put down against the game's: their desks 18 cm in front of our wall, their recess
 /// 30 cm behind it.
 const SHALLOW: f32 = 0.6;
@@ -91,9 +94,10 @@ pub fn props() -> Vec<Prop<Room>> {
         r.put(CRATE, (s * 2.14, DECK, -0.75), 0.0, 0.44);
     }
     r.put(FUEL_CAN, (2.25, DECK, -2.47), 0.0, 0.9);
-    // the cockpit: six consoles in front of the pilots' seats, the outer ones turned in
+    // the cockpit: six consoles in front of the pilots' seats, the outer ones turned in. The four others stand right at the wall under the windows, a fifth
+    // of a metre further from the seats than in the design: so their tops are at the foot of every pilot's view, and the big ones' knees have room
     for s in [1.0, -1.0] {
-        for (x, z, turn) in [(PILOTS.0, -9.62, 0.0), (0.31, -9.66, 0.0), (1.57, -9.62, 12.0)] {
+        for (x, z, turn) in [(PILOTS.0, -9.86, 0.0), (0.31, -9.86, 0.0), (1.57, -9.62, 12.0)] {
             r.put(CONSOLE, (s * x, COCKPIT_DECK, z), 90.0 - s * turn, 0.62);
         }
     }
