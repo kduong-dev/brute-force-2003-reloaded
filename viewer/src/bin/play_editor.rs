@@ -331,7 +331,9 @@ pub(super) enum Now {
 }
 
 /// One placed thing: its number (in the order placed), what it is, where it was put (an object's
-/// or a piece's lowest point or origin as the tool put it, an NPC's feet) and its turn (rad),
+/// or a piece's lowest point or origin as the tool put it, an NPC's feet; one a map file or an undo
+/// made again has the place it was made for, though it stands elsewhere for now: what it stood on
+/// is gone, #1045) and its turn (rad),
 /// whether it was put in the air (to drop, or hang), how far under the ground it's set (`sunk`, #769),
 /// its root in the world (objects and scenery; an NPC is `Squad`'s, by its number), where it is now
 /// and whether its root has been seen yet (it's made by the tool's commands). The selection's edits
@@ -910,8 +912,9 @@ pub(super) fn fresh_squad(leader: usize, spot: Option<(Vec3, f32)>, deathmatch: 
     let (mut p, mut members) = match spot {
         Some((at, yaw)) => {
             // (#674) a spot past the edge of a map that ends at its ground (the edit camera flown out over the void, which F5
-            // plays from) brought onto the ground inside it, the leader and the formation round it (play_editor_edge.rs)
-            let at = super::editor_edge::onto_ground(at.xz(), world::Body::Player).unwrap_or(at);
+            // plays from) brought onto the ground inside it, the leader and the formation round it (play_editor_edge.rs);
+            // not one over something that stands there, a rock or a platform put past the edge (#1022, #1045)
+            let at = super::editor_edge::off_void(at, None, world::Body::Player).unwrap_or(at);
             let mut p = super::player_at(leader, at, yaw);
             if let Some(s) = spawns.of(leader) {
                 s.dress(&mut p);

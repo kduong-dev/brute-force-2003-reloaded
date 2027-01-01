@@ -191,6 +191,27 @@ fn where_said(log: Option<&Path>, exe: Option<&Path>, console: bool) -> Option<S
     })
 }
 
+/// `said_where` in a few characters, for the editor's status line, which has some 500 px (#841: "(in
+/// logs\latest.log beside bf_play.exe)" was cut before the exe's name, and a %LOCALAPPDATA% path before the
+/// log's). The log by its own name: `where_short` of it, the exe and whether the run has a console.
+pub fn said_short() -> Option<String> {
+    let exe = std::env::current_exe().ok();
+    where_short(LOG_FILE.get().map(PathBuf::as_path), exe.as_deref(), cfg!(debug_assertions) || !cfg!(windows))
+}
+
+/// `said_short` for a run whose log file is `log` and whose exe is `exe`: "see logs\latest.log" for the log
+/// beside the exe (or "see logs\latest-<pid>.log": the run's own), "see latest.log in AppData" for one
+/// elsewhere (%LOCALAPPDATA%\BruteForceReloaded\logs, the one other place `places` gives: spelt
+/// "%LOCALAPPDATA%" it didn't fit the bar beside a map's name); with no log, as `where_said`. Reloaded's own
+/// words.
+fn where_short(log: Option<&Path>, exe: Option<&Path>, console: bool) -> Option<String> {
+    let Some(log) = log else { return console.then(|| "on the console".to_string()) };
+    Some(match exe.and_then(Path::parent).and_then(|dir| log.strip_prefix(dir).ok()) {
+        Some(file) => format!("see {}", file.display()),
+        None => format!("see {} in AppData", log.file_name().map_or_else(|| "the log".into(), |n| n.to_string_lossy())),
+    })
+}
+
 /// The kernel32 calls the log needs, declared here rather than pulling in a Windows bindings crate (as
 /// play_settings.rs does for its own), and `start_log`'s work with them (a release build's alone).
 /// Values from the Windows SDK's WinBase.h, processenv.h and consoleapi.h.
@@ -436,5 +457,13 @@ mod tests {
         assert_eq!(said(local).as_deref(), Some(r"in C:\Users\p\AppData\Local\BruteForceReloaded\logs\latest.log"), "elsewhere: its whole path");
         assert_eq!(where_said(Some(local), None, false).as_deref(), Some(r"in C:\Users\p\AppData\Local\BruteForceReloaded\logs\latest.log"),
                    "no exe known");
+        // (the editor's short form, #841: the log's own name whole in both places)
+        let short = |log: &Path| where_short(Some(log), Some(exe), false);
+        assert_eq!(short(&beside.join(LATEST)).as_deref(), Some(r"see logs\latest.log"));
+        assert_eq!(short(&beside.join(own_log(42))).as_deref(), Some(r"see logs\latest-42.log"), "the run's own log");
+        assert_eq!(short(local).as_deref(), Some("see latest.log in AppData"));
+        assert_eq!(where_short(Some(local), None, false).as_deref(), Some("see latest.log in AppData"), "no exe known");
+        assert_eq!(where_short(None, Some(exe), true).as_deref(), Some("on the console"));
+        assert_eq!(where_short(None, Some(exe), false), None, "a release build with no log");
     }
 }

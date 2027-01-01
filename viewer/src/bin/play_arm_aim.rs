@@ -493,7 +493,7 @@ mod tests {
             parent_point: vec![Vec3::ZERO, Vec3::Y * 0.4, Vec3::Y * 0.6, Vec3::new(0.05, 0.4, 0.0), Vec3::X * 0.15, Vec3::NEG_Y * 0.4, Vec3::NEG_Y * 0.35],
             child_point: vec![Vec3::ZERO; n], inverse_bind: vec![Mat4::IDENTITY; n], geosets: vec![],
             anims: vec![clip("Sc_w1_idle"), clip("Sc_w1_dodge"), clip("Sc_w1_slide")], face_anims: vec![], default_face: None, face: None,
-            hardpoints: Default::default(), part_collision: vec![vec![]; n], part_mass_centre: vec![None; n], part_spheres: vec![None; n], bounds: None,
+            hardpoints: Default::default(), part_collision: vec![vec![]; n].into(), part_mass_centre: vec![None; n], part_spheres: vec![None; n], bounds: None,
         }
     }
 

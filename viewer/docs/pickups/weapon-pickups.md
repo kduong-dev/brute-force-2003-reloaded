@@ -70,7 +70,8 @@ and `todo/reference/DNA + Weapon Pickups.mp4`.
   and X takes nothing there. Control passed on in the middle of a pickup used to let the next
   character take the same gun, and the first kept an empty slot.
 * **The prompt** (play_hints.rs `draw_prompt`, FUN_000aa600's weapon case) at the hint line's
-  place, as the panel's:
+  place, as the panel's. While it is up, the "switch to" line of a dry gun, which is the same
+  widget's, isn't drawn (#969, [ammo-reload-and-the-crosshair.md](../play/ammo-reload-and-the-crosshair.md)):
   * the character can take it when one of its two slots takes the gun's class (FUN_000aad20 ->
     FUN_000a9910 -> the slot holders' 0x14baa0; the classes are the character type's
     `limit-weapon`: Brutus 1 8 / 2 1, Flint 1 8 / 0 8, Hawk 0 8 / 1 8, Tex 2 1 / 2 1, with 0

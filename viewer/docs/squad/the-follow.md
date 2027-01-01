@@ -95,8 +95,10 @@
   its pace with its body on its move, steps sideways only for the moment of a sharp turn its view
   lags, and backpedals on a reversal (at 0.64 x its type's run) until its view has swung round.
   With a target it fights on the move: the gun on the target by the upper body as it runs, no
-  shots while it dashes (the dash can't aim: its motion's aim="false", and the demo's gun is down
-  on a sprint), and from where it stops. At a door on its way (a pair of door points) it
+  shots while it dashes (the dash can't aim: its MOTIONs' `h_174cc57f` holds the ready timer at 0,
+  #952, play.rs `can_aim`; their aim="false" only takes the arm off the aim. What an AI's raise
+  does in a dash: [brain/burst-gate.md](../brain/burst-gate.md) "No raise in a motion that lowers
+  the gun", #924), and from where it stops. At a door on its way (a pair of door points) it
   stands half a second if the door is still shut, its feelers off for 1.5 s, then walks on through
   (the door step, FUN_00026820, #346); it never waits for a door. Stuck 2 s (no closer to its next
   point than its best) a member detours round it (FUN_000426b0, FUN_00042280), and the third time at
