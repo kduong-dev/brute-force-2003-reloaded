@@ -57,7 +57,7 @@
 //! (`draw_hit_parts`).
 
 use super::*;
-use bf_viewer::bf::character::{LEVEL_DEATHMATCH, LEVEL_SQUAD_DEATHMATCH};
+use bf_viewer::bf::character::{sphere_union, LEVEL_DEATHMATCH, LEVEL_SQUAD_DEATHMATCH};
 use bf_viewer::bf::character_type::HitBone;
 use bf_viewer::bf::hash::h;
 
@@ -440,6 +440,59 @@ pub fn ray_parts(u: &Player, game: &Game, from: Vec3, dir: Vec3, max: f32) -> Op
         let back = frame.inverse();
         Some((ray_triangles(surface, back.transform_point3(from), back.transform_vector3(dir), max)?, bone))
     }).min_by(|a, b| a.0.total_cmp(&b.0))
+}
+
+/// A character's hit parts held where its last step posed them (`held_parts`), for a ray cast while the character itself can't be read: the
+/// squad's loop steps its members one after another, and a third character in an AI's muzzle corridor is met by these (play.rs `Seen::parts`,
+/// play_brain.rs `corridor`, #923).
+#[derive(Clone, Debug, Default)]
+pub struct HeldParts {
+    /// its bounding sphere in the world, its middle and its radius (m), joined as FUN_00236670 joins a model's: its skin's (`Character::bounds`),
+    /// then each part's own (`Character::part_spheres`), two at a time (FUN_002364a0). The game keeps the one of the pose of its first use; this
+    /// one is the pose's own. A part's surface can stand out of its part's sphere (a calf's by 0.3 m, over the foot), so the skin's is needed.
+    /// None when a part has none
+    sphere: Option<(Vec3, f32)>,
+    /// its model's collision surfaces, each in its bone's frame (`Character::part_collision`)
+    surfaces: Arc<Vec<Vec<[Vec3; 3]>>>,
+    /// its hit parts: each one's place in `surfaces` and the way from the world into its bone's frame
+    parts: Vec<(usize, Mat4)>,
+}
+
+impl HeldParts {
+    /// Whether the ray from `from` along `dir` (a unit vector) meets one of the parts within `max` m: a character's ray test (0x1148f0, vtable
+    /// 0x39ddd8 +0x104), which the world's query asks of each one it meets (FUN_000df0a0). Its sphere first, no part tested when the ray's
+    /// nearest point to its middle is outside it; then each part's surface, against a line with no thickness. Nothing in it asks who
+    /// controls the character.
+    pub fn met(&self, from: Vec3, dir: Vec3, max: f32) -> bool {
+        let near = self.sphere.is_none_or(|(c, r)| (from + dir * (c - from).dot(dir).clamp(0.0, max)).distance_squared(c) <= r * r);
+        near && self.parts.iter().any(|&(i, back)| ray_triangles(&self.surfaces[i], back.transform_point3(from), back.transform_vector3(dir), max).is_some())
+    }
+
+    /// One part of `surface` in the world, no sphere round it, for the tests of the modules that cast at one (play_brain.rs).
+    #[cfg(test)]
+    pub(super) fn stub(surface: Vec<[Vec3; 3]>) -> HeldParts {
+        HeldParts { sphere: None, surfaces: Arc::new(vec![surface]), parts: vec![(0, Mat4::IDENTITY)] }
+    }
+}
+
+/// `u`'s hit parts held as they are posed now (`HeldParts`): the ones `posed_parts` gives, standing or thrown. Empty without a model or hit parts.
+pub fn held_parts(u: &Player, game: &Game) -> HeldParts {
+    let Some(l) = u.loaded.as_ref() else { return HeldParts::default() };
+    let root = model_root(u);
+    let posed: Vec<(usize, Mat4)> = hit_bones(game, u).iter().filter_map(|b| {
+        let i = l.model.bones.iter().position(|&x| x == b.bone)?;
+        l.model.part_collision.get(i).filter(|s| !s.is_empty())?;
+        Some((i, bone_frame(u, root, i)?))
+    }).collect();
+    let spheres: Option<Vec<(Vec3, f32)>> = posed.iter().map(|&(i, frame)| {
+        let (c, r) = l.model.part_spheres.get(i).copied().flatten()?;
+        Some((frame.transform_point3(c), r))
+    }).collect();
+    HeldParts {
+        sphere: spheres.and_then(|s| l.model.bounds.map(|(c, r)| (root.transform_point3(c), r)).into_iter().chain(s).reduce(sphere_union)),
+        surfaces: l.model.part_collision.clone(),
+        parts: posed.into_iter().map(|(i, frame)| (i, frame.inverse())).collect(),
+    }
 }
 
 /// One of a character's hit parts as a liquid sees it (`part_bodies`), posed as drawn, in the

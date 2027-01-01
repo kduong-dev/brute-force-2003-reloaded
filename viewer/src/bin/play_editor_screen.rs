@@ -1006,7 +1006,7 @@ fn grid_cells(grid: &[GridLine], lines: &[Line], top: usize, list: Rect) -> (Vec
 }
 
 /// `text` cut to `width` px in `record`, with "..." where it's cut.
-fn fit(text: &str, record: &Record, width: f32) -> String {
+pub(super) fn fit(text: &str, record: &Record, width: f32) -> String {
     if record.measure(text) <= width {
         return text.to_string();
     }
@@ -2003,7 +2003,7 @@ fn play(commands: &mut Commands, s: &mut Sounds, id: u32, t: f32) {
 
 /// The room the status bar's right part has (a message, else the open tool's `hints`) in a window
 /// `width` px wide (px): from past the pointer's place to the right margin. Longer is cut (`fit`).
-fn status_room(width: f32) -> f32 {
+pub(super) fn status_room(width: f32) -> f32 {
     width - (width / 3.0 * 2.0 - 80.0) - MARGIN
 }
 

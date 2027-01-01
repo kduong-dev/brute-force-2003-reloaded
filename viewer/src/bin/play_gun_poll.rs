@@ -455,7 +455,7 @@ mod tests {
 
     /// A character of the sight list with its hips at `hips`, a body and a target.
     fn seen(who: Who, hips: Vec3) -> Seen {
-        Seen { who, team: 1, hips, head: hips + Vec3::Y * 0.9, feet: hips - Vec3::Y, solid: true, quick: false, raising: false, target: true, alive: true,
+        Seen { who, team: 1, hips, head: hips + Vec3::Y * 0.9, feet: hips - Vec3::Y, parts: default(), solid: true, quick: false, raising: false, target: true, alive: true,
                visibility: 1.0, stealth: 2.6 }
     }
 
@@ -464,22 +464,21 @@ mod tests {
     #[test]
     fn the_target_is_one_whose_sight_ray_is_clear() {
         let mut m = Player::new(OTHER);
-        let near = seen(Who::Npc(2, 0), Vec3::new(20.0, 0.0, 0.0));
-        let far = seen(Who::Npc(3, 0), Vec3::new(70.0, 0.0, 0.0));
-        let sight = [near, far];
+        let (near, far) = (Who::Npc(2, 0), Who::Npc(3, 0));
+        let sight = [seen(near, Vec3::new(20.0, 0.0, 0.0)), seen(far, Vec3::new(70.0, 0.0, 0.0))];
         assert_eq!(target(&m, &sight), None, "no contact");
         for s in &sight {
             m.sensor.remember(s.who, s.hips);
         }
-        m.sensor.set_lines(far.who, true, false);
-        assert_eq!(target(&m, &sight).map(|t| t.0), Some(far.who), "the near one's ray is blocked");
-        m.sensor.set_lines(near.who, true, false);
-        assert_eq!(target(&m, &sight).map(|t| t.0), Some(near.who));
+        m.sensor.set_lines(far, true, false);
+        assert_eq!(target(&m, &sight).map(|t| t.0), Some(far), "the near one's ray is blocked");
+        m.sensor.set_lines(near, true, false);
+        assert_eq!(target(&m, &sight).map(|t| t.0), Some(near));
         let mut b = brain::Brain::bare(false);
-        b.set_target(Some(far.who));
+        b.set_target(Some(far));
         m.brain = Some(b);
-        assert_eq!(target(&m, &sight).map(|t| t.0), Some(far.who), "its own target, though another is nearer");
-        m.sensor.set_lines(far.who, false, true);
+        assert_eq!(target(&m, &sight).map(|t| t.0), Some(far), "its own target, though another is nearer");
+        m.sensor.set_lines(far, false, true);
         assert_eq!(target(&m, &sight), None, "the muzzle line isn't asked, the ray is");
     }
 }
