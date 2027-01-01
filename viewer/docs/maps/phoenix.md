@@ -20,7 +20,9 @@ See [large aircraft](../play/vehicles.md#large-aircraft) for controls and checks
 In the rear hold, tap E (pad X) at the left wall switch beside the open panel to work the ramp from there, with the gear up or down:
 ["The ramp and its switch"](#the-ramp-and-its-switch-1043), below. The rear engine-room door stays shut.
 The wheels separate, turn flat, shorten toward the trunnion and swing aft. Two bay doors
-open to let them pass and shut behind them. The rigid shoes follow the ankle curves
+open to let them pass and shut behind them. The strut's axle stub stays on its end, and two plates
+slide from behind the doors into the notch left round the strut (#983, [pilot gear](../play/vehicles.md#pilot-ramp-and-landing-gear-1043)).
+The rigid shoes follow the ankle curves
 in rig.py and the flaps swing into place. The borrowed welded legs telescope as units,
 an approximation of the separate sleeves in the design. The bay lining is visual.
 Checked the walkable surface with the Phoenix library tests, including slopes, jumps and

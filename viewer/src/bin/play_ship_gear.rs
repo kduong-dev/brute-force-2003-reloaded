@@ -164,15 +164,35 @@ impl Ship {
 
 /// The kit's named children. The Phoenix guns remain separate. The first two are either ship's nose leg, the skids the Phoenix's
 /// struts, the shoes either's pads, then the Phoenix's other wheel and covers; from `BONES_FROM` on come the pieces of the Atlas's
-/// side legs, in the order of `BONES`, each its left one and then its right one.
-const PARTS: [&str; 27] = ["nose strut", "nose wheels", "left skid", "right skid", "left shoe", "right shoe",
+/// side legs, in the order of `BONES`, each its left one and then its right one; last the Phoenix's axle stub and the two plates
+/// that shut the notch in her wheel doors (#983).
+const PARTS: [&str; 30] = ["nose strut", "nose wheels", "left skid", "right skid", "left shoe", "right shoe",
     "right wheel", "left wheel door", "right wheel door", "left skid flap", "right skid flap",
     "left ram", "right ram", "left ram foot", "right ram foot", "left stay", "right stay", "left knee link", "right knee link",
     "left knee", "right knee", "left upper strut", "right upper strut", "left strut sleeve", "right strut sleeve",
-    "left lower strut", "right lower strut"];
+    "left lower strut", "right lower strut", "nose axle", "left notch plate", "right notch plate"];
 
 /// Where the pieces of the Atlas's side legs start in `PARTS`.
 const BONES_FROM: usize = 11;
+/// The Phoenix's axle stub in `PARTS`, after the pieces of the Atlas's legs.
+const NOSE_AXLE: usize = BONES_FROM + 2 * BONES.len();
+/// The plates of the Phoenix's wheel doors in `PARTS`, the left one first.
+const NOTCH_PLATES: [usize; 2] = [NOSE_AXLE + 1, NOSE_AXLE + 2];
+
+/// The axle stub at the foot of the Phoenix's nose strut, by its bounds on the drawn hull (m): phoenix/hull.rs copies the Atlas's
+/// left wheels over for the right side, but not this, so that it crosses the middle and went round with the left wheel, out through
+/// its shut door. It stays on the strut.
+const STUB: (Vec3, Vec3) = (Vec3::new(-0.30, -6.22, -9.96), Vec3::new(0.22, -5.82, -9.56));
+
+/// Half the width (m) of the Phoenix's nose wheel bay under the cockpit steps, as the #1043 rig has it.
+const BAY_HALF: f32 = 1.56;
+/// The bay's ceiling in steps from the front: from z, to z, its height, each 2 cm under the floor over it (phoenix/rooms.rs's
+/// cockpit and its steps).
+const BAY: [(f32, f32, f32); 3] = [(-9.86, -8.25, -2.32), (-8.25, -7.35, -2.62), (-7.35, -7.21, -2.92)];
+/// The notch the nose strut stands in between its shut doors: its half width (m), and its front and rear end (z). The rig's.
+const NOTCH: (f32, f32, f32) = (0.275, -9.65, -9.04);
+/// How far (m) out from the notch each of its plates lies behind its door while the leg is down. Reloaded's own.
+const NOTCH_SLIDE: f32 = 0.30;
 
 /// Top of the Phoenix leg envelope, from the borrowed Atlas leg's upper bound in phoenix/hull.rs.
 const LEG_TOP: f32 = -6.63 + (5.05 + 0.94) * 0.82;
@@ -251,7 +271,8 @@ fn leg(model: Model, lo: Vec3, hi: Vec3) -> Option<usize> {
     let nose = |p: Vec3| p + delta;
     if lo.x >= -1. && hi.x <= 1. && nose(lo).y >= -1.02 && nose(hi).y <= 2.72
         && nose(lo).z >= -17.82 && nose(hi).z <= -16.38 {
-        return Some(if nose(hi).y > 0.32 { 0 } else if phoenix && lo.x + hi.x > 0. { 6 } else { 1 });
+        return Some(if nose(hi).y > 0.32 { 0 } else if phoenix && lo.cmpge(STUB.0).all() && hi.cmple(STUB.1).all() { NOSE_AXLE }
+            else if phoenix && lo.x + hi.x > 0. { 6 } else { 1 });
     }
     let skid = |p: Vec3| {
         let p = p.with_x(p.x.abs());
@@ -280,7 +301,7 @@ fn leg(model: Model, lo: Vec3, hi: Vec3) -> Option<usize> {
 fn split(hull: &[Sheet], model: Model) -> Vec<Vec<Sheet>> {
     use bf_viewer::ship_rooms::clip::{fan, less, Cell};
     // The wheel bay in rig.py stops below the cockpit floor.
-    let bay = Cell::of_box(Vec3::new(-1.56,-3.6,-9.86),Vec3::new(1.56,-2.4,-7.21));
+    let bay = Cell::of_box(Vec3::new(-BAY_HALF,-3.6,BAY[0].0),Vec3::new(BAY_HALF,-2.4,BAY[2].1));
     let tris: Vec<_> = hull.iter().enumerate().flat_map(|(geoset, s)| s.tris.iter().map(move |&corners| Triangle { corners, geoset })).collect();
     let groups = pieces(&tris, 100.);
     let mut bounds = std::collections::HashMap::new();
@@ -522,18 +543,22 @@ fn hinge_pose(a: Vec3, axis: Vec3, angle: f32) -> Transform {
 
 /// The #1043 ramp-and-gear rig's wheel, trunnion and skid paths. The existing welded
 /// leg meshes telescope as a whole between their attachments instead of sliding in sections.
+/// The axle stub stays on the strut's end, and the notch plates shut with the wheel doors (#983).
 fn phoenix_pose(i: usize, g: f32) -> Transform {
     if g == 0. { return Transform::IDENTITY; }
-    let side = if matches!(i, 1 | 2 | 4 | 7 | 9) { -1. } else { 1. };
-    if i >= 9 {
+    let side = if matches!(i, 1 | 2 | 4 | 7 | 9) || i == NOTCH_PLATES[0] { -1. } else { 1. };
+    if i == 9 || i == 10 {
         let open = phase(g, 0., 0.40) - phase(g, 1.85, 2.20);
         return hinge_pose(Vec3::new(side * 3.17,-2.92,9.55), Vec3::new(-0.27 * side,0.35,1.8),
             -side * 128_f32.to_radians() * open);
     }
-    if i >= 7 {
+    if i == 7 || i == 8 || NOTCH_PLATES.contains(&i) {
         let open = phase(g,0.,0.55) - phase(g,2.30,2.90);
-        return hinge_pose(Vec3::new(side * 1.67,-2.667,-9.8), Vec3::new(0.,-0.645,2.5),
+        let door = hinge_pose(Vec3::new(side * 1.67,-2.667,-9.8), Vec3::new(0.,-0.645,2.5),
             side * 93_f32.to_radians() * open);
+        if i < 9 { return door; }
+        // A notch plate slides along its door's back into the notch as the doors shut.
+        return door.mul_transform(Transform::from_xyz(-side * NOTCH_SLIDE * phase(g,2.55,3.0), 0., 0.));
     }
     if (2..=5).contains(&i) {
         let t = phase(g,0.30,2.75);
@@ -557,6 +582,7 @@ fn phoenix_pose(i: usize, g: f32) -> Transform {
         return swing.mul_transform(Transform::from_translation(pivot * (1. - scale) * Vec3::new(0.,1.,1.))
             .with_scale(Vec3::new(1.,scale,scale)));
     }
+    if i == NOSE_AXLE { return swing.mul_transform(Transform::from_translation(axis * (length - reach))); }
     let roll = phase(g,0.30,1.20);
     let out = eased((roll / 0.55).min(1.));
     let angle = eased(((roll - 0.25) / 0.75).max(0.)) * std::f32::consts::FRAC_PI_2;
@@ -565,51 +591,70 @@ fn phoenix_pose(i: usize, g: f32) -> Transform {
     swing.mul_transform(wheel)
 }
 
-/// The paired wheel doors and skid well flaps from the Phoenix rig. Shape the notch
-/// round the extended strut and use the same underside plates as the ramp.
-fn covers<R: Copy + PartialEq>(looks: &mut ship_kit::Looks<R>) {
-    use bf_viewer::ship_rooms::clip::{fan, Vertex};
-    // The inside of the bay follows the three steps under the pilots' feet.
+/// The inside of the Phoenix's nose wheel bay, following the steps under the pilots' feet (`BAY`).
+fn bay() -> bf_viewer::ship_rooms::walls::Walls<u8> {
     let mut bay = bf_viewer::ship_rooms::walls::Walls::default();
     let dark = bf_viewer::ship_rooms::walls::Look::new(0u8).hollow();
-    for (front,back,y) in [(-9.86,-8.25,-2.32),(-8.25,-7.35,-2.62),(-7.35,-7.21,-2.92)] {
+    for (front,back,y) in BAY {
         let at = |x,z| Vec3::new(x,y,z);
-        bay.face(&[at(-1.56,front),at(1.56,front),at(1.56,back),at(-1.56,back)],Vec3::NEG_Y,dark);
+        bay.face(&[at(-BAY_HALF,front),at(BAY_HALF,front),at(BAY_HALF,back),at(-BAY_HALF,back)],Vec3::NEG_Y,dark);
         let bottom = |z: f32| -3.30 + (-7.3-z).max(0.) * 0.8 / 3.1;
-        for x in [-1.56,1.56] {
+        for x in [-BAY_HALF,BAY_HALF] {
             bay.face(&[at(x,front),at(x,back),at(x,back).with_y(bottom(back)),at(x,front).with_y(bottom(front))],Vec3::X,dark);
         }
-        let edge = if back == -7.21 { bottom(back) } else { y - 0.30 };
-        bay.face(&[at(-1.56,back),at(1.56,back),at(1.56,back).with_y(edge),at(-1.56,back).with_y(edge)],Vec3::NEG_Z,dark);
+        let edge = if back == BAY[2].1 { bottom(back) } else { y - 0.30 };
+        bay.face(&[at(-BAY_HALF,back),at(BAY_HALF,back),at(BAY_HALF,back).with_y(edge),at(-BAY_HALF,back).with_y(edge)],Vec3::NEG_Z,dark);
     }
-    for tris in ship_kit::faces(&bay.faces).values() {
+    bay
+}
+
+/// The triangles of a cover of the Phoenix's gear, by its number in `PARTS`, as it lies with the leg down: a wheel door or a skid
+/// well flap of the rig's, each shut there, or a notch plate, out behind its door. The doors leave the notch round the strut
+/// (`NOTCH`), and the plates have the pictures of the doors at the place where they shut it.
+fn cover(i: usize) -> Vec<[bf_viewer::ship_rooms::clip::Vertex; 3]> {
+    use bf_viewer::ship_rooms::clip::{fan, Vertex};
+    let plate = NOTCH_PLATES.iter().position(|&k| k == i);
+    let s = if matches!(i, 7 | 9) || plate == Some(0) { -1. } else { 1. };
+    // (`shift`: how far from its place its picture is taken, for a plate that comes to lie where it was drawn)
+    let mut triangles = vec![];
+    let mut quad = |points: [Vec3; 4], shift: f32| {
+        let normal = (points[1] - points[0]).cross(points[2] - points[0]).normalize();
+        triangles.extend(fan(&points.map(|at| Vertex { at, normal, uv: Vec2::new(at.x - shift, -at.z) * 0.2 })));
+    };
+    let p = |x: f32,z: f32| Vec3::new(s*x, -3.026 - 11_f32.to_radians().tan() * (z+9.31), z);
+    if plate.is_some() {
+        // 1 cm behind the doors, and 1 cm over each edge of the notch
+        let (half, front, back) = (NOTCH.0 + 0.01, NOTCH.1 - 0.01, NOTCH.2 + 0.01);
+        let at = |x: f32, z: f32| p(x + NOTCH_SLIDE, z) + Vec3::Y * 0.01;
+        quad([at(0.,front), at(half,front), at(half,back), at(0.,back)], s * NOTCH_SLIDE);
+    } else if i <= 8 {
+        let rim = |z: f32| Vec3::new(s*1.67, -3.312 + (-7.3-z).max(0.) * 0.8 / 3.1,z);
+        let (half, front, back) = NOTCH;
+        for (a,b,x) in [(-9.8,front,0.),(front,back,half),(back,-7.26,0.)] {
+            quad([p(x,a),p(1.55,a),p(1.55,b),p(x,b)], 0.);
+            quad([p(1.55,a),rim(a),rim(b),p(1.55,b)], 0.);
+        }
+        for z in [-9.80,-7.26] {
+            quad([p(0.,z),p(1.55,z),rim(z),rim(z).with_x(0.)], 0.);
+        }
+    } else {
+        quad([Vec3::new(s*3.17,-2.92,9.55),Vec3::new(s*2.90,-2.57,11.35),
+            Vec3::new(s*3.48,-2.67,11.35),Vec3::new(s*3.48,-2.67,9.55)], 0.);
+    }
+    triangles
+}
+
+/// The paired wheel doors, their notch plates and the skid well flaps from the Phoenix rig, with the bay behind the doors. Use
+/// the same underside plates as the ramp.
+fn covers<R: Copy + PartialEq>(looks: &mut ship_kit::Looks<R>) {
+    for tris in ship_kit::faces(&bay().faces).values() {
         let look = looks.finish(ship_kit::Picture::Plain(ship_kit::DARK),None,true);
         looks.parts.push(ship_kit::Part { mesh: ship_kit::mesh(tris), look });
     }
-    for i in 7..=10 {
-        let s = if i % 2 == 1 { -1. } else { 1. };
-        let mut triangles = vec![];
-        let mut quad = |points: [Vec3; 4]| {
-            let normal = (points[1] - points[0]).cross(points[2] - points[0]).normalize();
-            triangles.extend(fan(&points.map(|at| Vertex { at, normal, uv: Vec2::new(at.x,-at.z) * 0.2 })));
-        };
-        if i <= 8 {
-            let p = |x: f32,z: f32| Vec3::new(s*x, -3.026 - 11_f32.to_radians().tan() * (z+9.31), z);
-            let rim = |z: f32| Vec3::new(s*1.67, -3.312 + (-7.3-z).max(0.) * 0.8 / 3.1,z);
-            for (a,b,x) in [(-9.8,-9.65,0.),(-9.65,-9.04,0.275),(-9.04,-7.26,0.)] {
-                quad([p(x,a),p(1.55,a),p(1.55,b),p(x,b)]);
-                quad([p(1.55,a),rim(a),rim(b),p(1.55,b)]);
-            }
-            for z in [-9.80,-7.26] {
-                quad([p(0.,z),p(1.55,z),rim(z),rim(z).with_x(0.)]);
-            }
-        } else {
-            quad([Vec3::new(s*3.17,-2.92,9.55),Vec3::new(s*2.90,-2.57,11.35),
-                Vec3::new(s*3.48,-2.67,11.35),Vec3::new(s*3.48,-2.67,9.55)]);
-        }
+    for i in [7, 8, 9, 10].into_iter().chain(NOTCH_PLATES) {
         let look = looks.finish(ship_kit::Picture::Game(bf_viewer::phoenix::hull::PLATES, None), None, true);
         looks.pieces.push(ship_kit::Piece { name: PARTS[i], at: Transform::IDENTITY,
-            parts: vec![ship_kit::Part { mesh: ship_kit::mesh(&triangles), look }] });
+            parts: vec![ship_kit::Part { mesh: ship_kit::mesh(&cover(i)), look }] });
     }
 }
 
@@ -714,7 +759,7 @@ fn pose(model: Model, i: usize, t: f32) -> (Transform, Transform) {
     match i {
         0 | 1 => (nose_pose(i, e), Transform::IDENTITY),
         4 | 5 => (Transform::from_translation(Vec3::Y * SHOE_TRAVEL * e), Transform::IDENTITY),
-        BONES_FROM.. => {
+        BONES_FROM.. if i < NOSE_AXLE => {
             let k = i - BONES_FROM;
             bent(BONES[k / 2].0, k % 2 == 1, e)
         }
@@ -1116,7 +1161,7 @@ mod tests {
             assert!((up.x - side * 0.88).abs() < 0.001 && up.y > -3. && up.z > -8.2);
             assert!((pose.rotation * Vec3::X).y.abs() > 0.95);
         }
-        for i in 7..=10 {
+        for i in (7..=10).chain(NOTCH_PLATES) {
             assert!(phoenix_pose(i,0.25).rotation.angle_between(Quat::IDENTITY) > 1.);
             assert!(phoenix_pose(i,1.).rotation.angle_between(Quat::IDENTITY) < 0.001);
         }
@@ -1182,8 +1227,9 @@ mod tests {
         (0..3).any(|k| through(a[k], a[(k + 1) % 3], b) || through(b[k], b[(k + 1) % 3], a))
     }
 
-    /// How deep (m) the deepest point of a triangle is in one of `cells`, by points 5 cm apart on it, and where that is.
-    fn intrusion(t: &[Vec3; 3], cells: &[bf_viewer::ship_rooms::clip::Cell]) -> (f32, Vec3) {
+    /// How deep (m) the deepest point of a triangle is in one of `cells`, by points 5 cm apart on it, and where that is. The points
+    /// that `apart` is true of are no room's.
+    fn intrusion(t: &[Vec3; 3], cells: &[bf_viewer::ship_rooms::clip::Cell], apart: impl Fn(Vec3) -> bool) -> (f32, Vec3) {
         // (a cell that has all of it outside one of its planes has no point of it)
         let near: Vec<_> = cells.iter().filter(|c| c.0.iter().all(|h| t.iter().any(|p| h.n.dot(*p) < h.d))).collect();
         let mut worst = (0., Vec3::ZERO);
@@ -1191,6 +1237,7 @@ mod tests {
         let n = ((t[1] - t[0]).length().max((t[2] - t[0]).length()).max((t[2] - t[1]).length()) / 0.05).ceil().max(1.) as usize;
         for (i, j) in (0..=n).flat_map(|i| (0..=n - i).map(move |j| (i, j))) {
             let p = t[0] + (t[1] - t[0]) * (i as f32 / n as f32) + (t[2] - t[0]) * (j as f32 / n as f32);
+            if apart(p) { continue; }
             for c in &near {
                 let depth = c.0.iter().map(|h| h.d - h.n.dot(p)).fold(f32::MAX, f32::min);
                 if depth > worst.0 { worst = (depth, p); }
@@ -1232,13 +1279,13 @@ mod tests {
         let clear = |tri: [Vec3; 3]| {
             let (lo, hi) = (tri[0].min(tri[1]).min(tri[2]), tri[0].max(tri[1]).max(tri[2]));
             let through = walls.iter().any(|(low, high, wall)| low.cmple(hi).all() && high.cmpge(lo).all() && crossed(&tri, wall));
-            (through, intrusion(&tri, &cells))
+            (through, intrusion(&tri, &cells, |_| false))
         };
 
         let parts = split(&ship.hull, Model::Atlas);
         let count = |i: usize| parts[i].iter().map(|s| s.tris.len()).sum::<usize>();
         // (the shoes and each bone: something on both sides, and the same)
-        for left in std::iter::once(4).chain((BONES_FROM..PARTS.len()).step_by(2)) {
+        for left in std::iter::once(4).chain((BONES_FROM..NOSE_AXLE).step_by(2)) {
             assert!(count(left) > 0 && count(left) == count(left + 1), "{}: {} triangles, {} on the right", PARTS[left], count(left), count(left + 1));
         }
         let mut wrong = vec![];
@@ -1276,5 +1323,107 @@ mod tests {
         }
         let rest = balance(&under, GROUND);
         assert!((3.3..3.45).contains(&rest.drop) && (2.5..3.0).contains(&rest.pitch.to_degrees()), "she rests {:.3} m down at {:.2} degrees", rest.drop, rest.pitch.to_degrees());
+    }
+
+    /// The Phoenix's nose leg folds away behind her wheel doors, the notch in them shuts, and none of her gear comes into a room, or
+    /// goes through a floor, a wall or a prop, at any step of the fold (#983). Her rooms are their cells less the wheel bay, which
+    /// the cell over the cockpit's steps reaches down into. Skipped without the game's data (BF_DATA_DIR, else
+    /// ../Brute Force/data).
+    #[test]
+    fn phoenix_gear_folds_clear_of_the_rooms_and_shuts_in() {
+        use bf_viewer::bf::character::Game;
+        use bf_viewer::phoenix::{props::{furnish, props}, ramp, rooms::Rooms, wants, Ship, WRECK};
+        use bf_viewer::ship_rooms::clip::fan;
+        use bf_viewer::ship_rooms::furniture::{kinds, Stock};
+        let dir = std::env::var_os("BF_DATA_DIR").map(std::path::PathBuf::from).unwrap_or_else(|| "../Brute Force/data".into());
+        if !dir.join(format!("{}.tgz", WRECK.from[0])).is_file() { return; }
+        let stock = Stock::read(&Game::load(&dir).expect("the game's data").scenery_base(), &dir, kinds(&props()), &wants());
+        let ship = Ship::read(&stock.props).expect("the ship");
+        let furniture = furnish(&stock, &ship);
+
+        // The rooms' faces, the ramp shut, the furniture and the bay's own sides.
+        let faces = ship.faces.iter().filter(|f| f.look.drawn.is_some()).flat_map(|f| fan(&f.points).collect::<Vec<_>>());
+        let walls: Vec<[Vec3; 3]> = faces.chain(bay().faces.iter().flat_map(|f| fan(&f.points).collect::<Vec<_>>()))
+            .chain(ramp::walls(0.).into_iter().map(|t| t.0))
+            .chain(furniture.shapes.parts.iter().flat_map(|p| p.indices.chunks_exact(3).map(|i| [0, 1, 2].map(|k| Vec3::from(p.positions[i[k] as usize])))))
+            .collect();
+        let walls: Vec<(Vec3, Vec3, [Vec3; 3])> = walls.into_iter().map(|t| (t[0].min(t[1]).min(t[2]), t[0].max(t[1]).max(t[2]), t)).collect();
+        let cells = Rooms::build().cells;
+        let in_bay = |p: Vec3| p.x.abs() <= BAY_HALF && BAY.iter().any(|&(front, back, y)| p.z >= front && p.z <= back && p.y <= y);
+        let clear = |tri: [Vec3; 3]| {
+            let (lo, hi) = (tri[0].min(tri[1]).min(tri[2]), tri[0].max(tri[1]).max(tri[2]));
+            let through = walls.iter().any(|(low, high, wall)| low.cmple(hi).all() && high.cmpge(lo).all() && crossed(&tri, wall));
+            (through, intrusion(&tri, &cells, in_bay))
+        };
+
+        // What each part is made of with the leg down: its pieces of the hull, or its own triangles.
+        let hull = split(&ship.hull, Model::Phoenix);
+        let parts: Vec<Vec<[Vec3; 3]>> = (0..PARTS.len()).map(|i| {
+            let covering = (7..=10).contains(&i) || NOTCH_PLATES.contains(&i);
+            let own = if covering { cover(i).into_iter().map(|t| t.map(|c| c.at)).collect() } else { vec![] };
+            hull[i].iter().flat_map(|s| s.tris.iter().map(|t| t.map(|c| c.at))).chain(own).collect()
+        }).collect();
+        let posed = |i: usize, t: f32| -> Vec<[Vec3; 3]> {
+            let at = moved(Model::Phoenix, i, t);
+            parts[i].iter().map(|tri| tri.map(|p| at.transform_point3(p))).collect()
+        };
+        let nose = [0, 1, 6, NOSE_AXLE];
+        assert!(nose.iter().all(|&i| !parts[i].is_empty()) && parts[NOSE_AXLE].len() == 22, "the axle stub: {}", parts[NOSE_AXLE].len());
+
+        let mut wrong = vec![];
+        for (i, name) in PARTS.iter().enumerate() {
+            let (mut through, mut deepest) = (None, (0., Vec3::ZERO, 0.));
+            for step in 0..=60 {
+                let t = step as f32 / 60.;
+                for tri in posed(i, t) {
+                    let (crosses, (depth, p)) = clear(tri);
+                    if crosses { through.get_or_insert(t); }
+                    if depth > deepest.0 { deepest = (depth, p, t); }
+                }
+            }
+            if !parts[i].is_empty() {
+                println!("{name}: {:.1} cm into a room at most, {}", deepest.0 * 100., through.map_or("through nothing".into(), |t| format!("through a wall from fold {t:.2}")));
+            }
+            if through.is_some() || deepest.0 > 0.03 {
+                wrong.push(format!("{name}: through a wall from fold {through:?}; {:.0} cm into a room at {:.2}, fold {:.2}", deepest.0 * 100., deepest.1, deepest.2));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+
+        // Folded, nothing of the nose leg is under the shut doors or goes through a cover, and through the fold's second half the
+        // covers never meet it.
+        let skin = |z: f32| -3.026 - 11_f32.to_radians().tan() * (z + 9.31);
+        let covers = [7, 8, NOTCH_PLATES[0], NOTCH_PLATES[1]];
+        for step in 30..=60 {
+            let t = step as f32 / 60.;
+            let shut: Vec<[Vec3; 3]> = covers.iter().flat_map(|&i| posed(i, t)).collect();
+            for &i in &nose {
+                for tri in posed(i, t) {
+                    assert!(!shut.iter().any(|c| crossed(&tri, c)), "{} through a cover at {t:.2}", PARTS[i]);
+                }
+            }
+        }
+        for &i in &nose {
+            let low = posed(i, 1.).iter().flatten().map(|p| p.y - skin(p.z)).fold(f32::MAX, f32::min);
+            assert!(low > 0., "{}: {:.2} m under its shut doors", PARTS[i], -low);
+        }
+        // The plates shut the notch, and with the leg down they are behind their doors, out of it.
+        for (k, &i) in NOTCH_PLATES.iter().enumerate() {
+            let side = if k == 0 { -1. } else { 1. };
+            let bounds = |tris: Vec<[Vec3; 3]>| tris.iter().flatten().fold((Vec3::MAX, Vec3::MIN), |(lo, hi), &p| (lo.min(p), hi.max(p)));
+            let (lo, hi) = bounds(posed(i, 1.));
+            let (near, far) = if k == 0 { (hi.x, lo.x) } else { (lo.x, hi.x) };
+            assert!(near.abs() < 0.001 && (far * side) >= NOTCH.0 && lo.z <= NOTCH.1 && hi.z >= NOTCH.2, "{}: {lo} to {hi}", PARTS[i]);
+            let (lo, hi) = bounds(posed(i, 0.));
+            assert!(if k == 0 { hi.x } else { -lo.x } <= -NOTCH.0, "{}: in the notch with the leg down, {lo} to {hi}", PARTS[i]);
+        }
+        // Her collision has the gear where it is drawn: folded, clear of the rooms.
+        for (tri, _) in &ship.solid {
+            let (lo, hi) = (tri[0].min(tri[1]).min(tri[2]), tri[0].max(tri[1]).max(tri[2]));
+            let Some(i) = leg(Model::Phoenix, lo, hi) else { continue };
+            let at = moved(Model::Phoenix, i, 1.);
+            let (crosses, (depth, p)) = clear(tri.map(|p| at.transform_point3(p)));
+            assert!(!crosses && depth <= 0.03, "collision of the {} in a room, {:.0} cm at {p:.2}", PARTS[i], depth * 100.);
+        }
     }
 }

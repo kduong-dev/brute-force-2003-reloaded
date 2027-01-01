@@ -6461,6 +6461,18 @@ the piece and one on the meshes under it (`Span::strut`). The test
 the hold, the cockpit's lining, the shut ramp and the furniture, and fails where a piece goes through one
 or has a point more than 3 cm inside a room; the folded collision is checked the same way and rested.
 
+**The Phoenix's nose (#983).** Her nose leg folds back under the pilots' steps and two doors shut
+after it, the rig's sequence. Two things stayed out of that shut belly. The strut's axle stub (a short
+cylinder of 22 triangles) had been sorted into the left wheel's part, turned with the wheel and stuck
+36 cm out through the closed left door; it is a part of its own now (`NOSE_AXLE`) and stays on the
+strut's end. The notch that the doors have round the strut stayed open once the strut was up; two plates
+now slide in from behind the doors and shut it, from 2.55 s into the 3 s fold (`NOTCH_PLATES`,
+`NOTCH_SLIDE`). With the gear down nothing is moved. `phoenix_gear_folds_clear_of_the_rooms_and_shuts_in`
+poses every piece at 61 steps of the fold: none goes through a face or is more than 3 cm inside a room,
+nothing of the nose stays below a shut door, and the plates cover the notch when folded and are out of it
+when down. The nose wheels lie in the wheel bay under the steps (`BAY`), below the steps' treads. The
+room cells reach down into that bay, so the test counts it as no room.
+
 Checked both ships on flat at 15 fps. With `BF_TEST_KEYS="3,w,4;5,v,13;6,g,0.4;7,r,0.4;10,r,0.4;12,s,6"`
 or Classic `BF_TEST_KEYS="3,space,4;6,g;7,r;10,r;12,shift,6"`, each R changed the ramp once
 and the gear remained retracted on landing. In separate runs, `BF_TEST_KEYS="3,g;4,r"`
