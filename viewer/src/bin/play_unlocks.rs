@@ -31,7 +31,8 @@
 //! which has no check (Reloaded's OPTIONS has no SELECT PROFILE). `BF_TEST_UNLOCK=all` opens every character
 //! without it (as the bit set by hand did: take20, take21).
 //!
-//! **As Reloaded starts** (`plugin`, after play_saves.rs's): the defaults from common.tgz, then the install
+//! **As Reloaded starts** (`plugin`, after play_saves.rs's; in the front end `install`, once the boot has read
+//! common.tgz on its thread, #872): the defaults from common.tgz, then the install
 //! file's unlocks over them (`Saves::load`, once: the game read `t:\global-gameflags` once, at its start,
 //! FUN_0007bef0, into the tree at session+0x64c that FUN_0007bc40 makes), into the `Unlocks` the run keeps.
 //! No file (a new install; a test run, which has no saves folder unless BF_SAVES_DIR names one) or one that
@@ -202,6 +203,12 @@ impl Unlocks {
         unlocks
     }
 
+    /// The front end's unlocks before the boot has read common.tgz (`plugin`): no defaults, so nothing is
+    /// locked, and the install file not read, until `install` (#872).
+    fn unread(env: &Env) -> Unlocks {
+        Unlocks { record: GlobalFlags::new(&GameFlags::default()), defaults: None, log: env.get(LOG_HOOK).is_some() }
+    }
+
     /// `BF_TEST_UNLOCK`'s list (`TEST_HOOK`): each character's flag written 1, as a pickup writes it.
     fn test_unlocks(&mut self, list: &str) {
         for part in list.split([',', ';']).map(str::trim).filter(|p| !p.is_empty()) {
@@ -363,22 +370,28 @@ impl CharacterCheat {
 
 /// Puts the unlocks in the app (after play_saves.rs's plugin, whose `Saves` it reads with): the defaults from
 /// the data folder's common.tgz, the install file over them, BF_TEST_UNLOCK's; and the character cheat, off.
-/// No system.
-pub fn plugin(app: &mut App) {
-    let defaults = SaveDefaults::unlocks(&super::data_dir());
-    let unlocks = Unlocks::new(&mut app.world_mut().resource_mut::<Saves>(), defaults, &Env::current());
+/// No system. In the front end (`front`, play.rs `main`'s `menu_first`) nothing is read here: the boot's
+/// thread reads the defaults (play_menu.rs `boot_thread`) and `install` puts the unlocks over them, so a game
+/// folder on a network share that can't be reached doesn't hold the window up (#872, #873).
+pub fn plugin(app: &mut App, front: bool) {
+    let env = Env::current();
+    let unlocks = if front {
+        Unlocks::unread(&env)
+    } else {
+        let defaults = SaveDefaults::unlocks(&super::data_dir());
+        Unlocks::new(&mut app.world_mut().resource_mut::<Saves>(), defaults, &env)
+    };
     app.insert_resource(unlocks).init_resource::<CharacterCheat>();
 }
 
-/// The game's files imported while Reloaded runs (#763, play_game_files.rs; play_menu.rs `finish_boot`, as
-/// the boot runs again): the unlocks read as `plugin` reads them, now that common.tgz is there, when the
-/// start couldn't read their defaults (no files then: the install file wasn't read either, so this is the run's
-/// one load of it, the module notes' "once"). Unlocks read at the start are kept.
-pub fn reload(world: &mut World) {
+/// The boot has read common.tgz (play_menu.rs `booted`): the unlocks read over its `defaults`, the install
+/// file's, once a run. Unlocks read already (at the start of a run that goes straight into a map, or on an
+/// earlier boot) are kept (the module notes' "once"); a copy imported while Reloaded runs (#763) gets them on
+/// the boot after it.
+pub fn install(world: &mut World, defaults: Result<GameFlags, String>) {
     if world.get_resource::<Unlocks>().is_some_and(|u| u.defaults.is_some()) {
         return;
     }
-    let defaults = SaveDefaults::unlocks(&super::data_dir());
     let unlocks = Unlocks::new(&mut world.resource_mut::<Saves>(), defaults, &Env::current());
     world.insert_resource(unlocks);
 }
@@ -441,6 +454,21 @@ mod tests {
     /// The Confed Marine's value in a run's unlocks.
     fn confed(unlocks: &Unlocks) -> Option<FlagValue> {
         unlocks.record.flags.value(&canister().gameflag)
+    }
+
+    /// #872: the front end's unlocks lock nothing until the boot has read common.tgz, and `install` reads them
+    /// once: a later boot's answer doesn't take the run's own.
+    #[test]
+    fn the_unlocks_wait_for_the_boot() {
+        let mut world = World::new();
+        world.insert_resource(Saves::new(&env(None, &[])));
+        world.insert_resource(Unlocks::unread(&env(None, &[])));
+        assert!(!world.resource::<Unlocks>().locked(CONFED_MARINE), "nothing is read yet");
+        install(&mut world, Ok(tree()));
+        assert!(world.resource::<Unlocks>().locked(CONFED_MARINE));
+        assert!(!world.resource::<Unlocks>().locked(h("mp_tex")));
+        install(&mut world, Err("common.tgz didn't read".into()));
+        assert!(world.resource::<Unlocks>().locked(CONFED_MARINE), "the run's own are kept");
     }
 
     /// The names hash to the folders of default-global-gameflags.xml (h_1d604469, h_f2389f68).

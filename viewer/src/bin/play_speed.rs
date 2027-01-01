@@ -625,7 +625,7 @@ mod tests {
         let model = Character {
             bones: vec![ROOT], parent: vec![None], bind_rows: vec![Mat3::IDENTITY], bind_pos: vec![Vec3::ZERO], parent_point: vec![Vec3::ZERO],
             child_point: vec![Vec3::ZERO], inverse_bind: vec![Mat4::IDENTITY], geosets: vec![], anims: anims.into(), face_anims: vec![], default_face: None,
-            face: None, hardpoints: Default::default(), part_collision: vec![vec![]], part_mass_centre: vec![None], part_spheres: vec![None], bounds: None,
+            face: None, hardpoints: Default::default(), part_collision: vec![vec![]].into(), part_mass_centre: vec![None], part_spheres: vec![None], bounds: None,
         };
         (model, game)
     }

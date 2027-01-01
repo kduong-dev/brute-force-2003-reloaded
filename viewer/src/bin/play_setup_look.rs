@@ -143,6 +143,9 @@ const LEFT: f32 = 34.0;
 const TOP: f32 = 24.0;
 /// The panel's width (640 x 480 units).
 const WIDTH: f32 = 572.0;
+/// Where `waiting_words` start, from the screen's top (units; Reloaded's own: above the boot's pictures,
+/// whose block is at y 366).
+const WAITING_TOP: f32 = 200.0;
 /// The title bar's height (640 x 480 units: the game's is about 49, 50 to 99 in the reference frames).
 const TITLE_HEIGHT: f32 = 42.0;
 /// The body's least height, so the bottom row stays in one place from page to page (Reloaded's own).
@@ -429,6 +432,24 @@ pub fn draw(world: &mut World, screen: Entity, content: &Content) -> Drawn {
                  ChildOf(root)));
     let seen = vec![Interaction::None; buttons.len()];
     Drawn { root, buttons, live, seen }
+}
+
+/// What the boot screen says while its look for the game's files takes long (#872: a folder on a network
+/// share that can't be reached holds it some 21 s; Reloaded's own words), in the setup's fonts, in the middle
+/// of the 640 x 480 screen `parent` above the boot's pictures: `folder`, the player's copy's, named when the
+/// run knows it. Its node, for the caller to take off.
+pub fn waiting_words(world: &mut World, parent: Entity, folder: Option<&std::path::Path>) -> Entity {
+    let fonts = fonts(world);
+    let root = world.spawn((Node {
+        position_type: PositionType::Absolute, left: Val::Px(LEFT), top: Val::Px(WAITING_TOP), width: Val::Px(WIDTH), flex_direction: FlexDirection::Column,
+        row_gap: Val::Px(GAP), ..default()
+    }, ChildOf(parent))).id();
+    line(world, root, Look::Lead, "Looking for the game's files...".into(), &fonts);
+    if let Some(folder) = folder {
+        line(world, root, Look::Path, bf_viewer::game_dir::shown(folder), &fonts);
+    }
+    line(world, root, Look::Note, "A folder on a network that can't be reached can take a while to answer.".into(), &fonts);
+    root
 }
 
 /// Takes the page off the screen.
