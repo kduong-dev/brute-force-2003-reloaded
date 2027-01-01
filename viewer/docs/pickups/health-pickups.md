@@ -122,6 +122,9 @@
 
       Because the push lands on a point, not the middle, it turns the object too: it tips
       over edges, flips off corners and rolls to a stop. It takes 8 sub-steps per 1/15 s.
+
+      It meets floors only, and goes through walls and ceilings. In the rooms of a large
+      ship those hold it too ([ship-seats.md](../play/ship-seats.md#where-it-runs)).
     * **Coming to rest.** Still for 0.25 s on the ground, it's at rest, unless it's only
       balanced on a point or an edge: the touching points' narrower spread is under 2 cm,
       like the Garo fruit on its point. Then it's pushed over the way it leans. At rest it

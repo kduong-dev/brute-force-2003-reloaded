@@ -792,6 +792,31 @@ impl Ragdoll {
         self.pose();
     }
 
+    /// Takes the whole ragdoll along with what it lies in, a large ship that has moved (#1043, play_ship_cargo.rs): each point of it to where `at` has it now,
+    /// and all of it turned by `turn` about there. As `shift`, but its speeds turn with it, so it goes on falling and sliding in her as in a ship that stands,
+    /// and one that has come to rest lies on where it lay. The model's frame at death goes along too, so `local_pose` is as it was: gives back that
+    /// frame, where the model's root is to be drawn.
+    pub fn carry(&mut self, turn: Quat, at: impl Fn(Vec3) -> Vec3) -> Transform {
+        let root = self.root();
+        for b in &mut self.bodies {
+            for x in [&mut b.x, &mut b.x0, &mut b.short.0, &mut b.long.0] {
+                *x = at(*x);
+            }
+            for q in [&mut b.q, &mut b.q0, &mut b.short.1, &mut b.long.1] {
+                *q = (turn * *q).normalize();
+            }
+            (b.v, b.w) = (turn * b.v, turn * b.w);
+        }
+        for frame in [&mut self.frame, &mut self.root_frame0] {
+            let (_, q, t) = frame.to_scale_rotation_translation();
+            *frame = Mat4::from_rotation_translation((turn * q).normalize(), at(t));
+        }
+        self.floor += at(root).y - root.y;
+        self.contacts.clear();
+        self.pose();
+        Transform::from_matrix(self.frame)
+    }
+
     /// The root body's place now (the character node's, char+0x500): where the corpse is
     /// (0x1271a0 writes it into the character's node each step), which the death camera, the
     /// blood pool and the memory chip go by.
@@ -1825,6 +1850,42 @@ mod tests {
             r.psi_in(Some(&arena));
             assert!(r.bodies[0].x.x < -0.1, "{:?}", r.bodies[0].x);
         }
+    }
+
+    /// Carried along by a ship that climbs and turns (#1043), a ragdoll falls, slides and comes to rest in her as its twin does in one that stands: each frame
+    /// its bodies are where the twin's are in the ship's frame, its bones are posed alike under the model's root, one with a body, one that hangs from it and a
+    /// root without one, and the model's root is where the ship has it. Asleep by the end, it is still carried.
+    #[test]
+    fn a_carried_body_falls_as_in_a_ship_that_stands() {
+        let made = || {
+            let mut r = test_ragdoll(vec![bar(Vec3::new(0.0, 1.5, 0.0), ROOT_MASS), bar(Vec3::new(0.4, 1.5, 0.0), LIMB_MASS)], vec![bar_joint(0, 1, [(-0.4, 0.4); 3])]);
+            r.bodies[1].v = Vec3::new(1.0, 0.0, 2.0);
+            (r.body_of, r.parent) = (vec![Some((0, 0)), None, None], vec![None, Some(0), None]);
+            r.local = [Vec3::ZERO, Vec3::Y * 0.5, Vec3::X * 0.3].map(Mat4::from_translation).to_vec();
+            (r.posed, r.frame, r.root_frame0) = (vec![Mat4::IDENTITY; 3], Mat4::from_translation(Vec3::Y * 1.4), r.bodies[0].frame());
+            r
+        };
+        let (mut stands, mut flies) = (made(), made());
+        // (the ship's frame at a time: she turns about a place 7 m off, goes along and climbs, level, as the floor under a test's ragdoll is)
+        let ship = |t: f32| Transform::from_xyz(-6.0 + 9.0 * t, 1.3 * t, 4.0 - 3.0 * t).with_rotation(Quat::from_rotation_y(0.6 * t));
+        let (start, dt) = (ship(0.0), 1.0 / 60.0);
+        for k in 0..900 {
+            let (was, now) = (ship(k as f32 * dt), ship((k + 1) as f32 * dt));
+            stands.step(dt);
+            flies.step(dt);
+            let pose = flies.local_pose();
+            let root = flies.carry(now.rotation * was.rotation.inverse(), |p| now.transform_point(was.compute_affine().inverse().transform_point3(p)));
+            let back = |p: Vec3| start.transform_point(now.compute_affine().inverse().transform_point3(p));
+            for (i, (a, b)) in stands.bodies.iter().zip(&flies.bodies).enumerate() {
+                let (apart, turned) = (a.x.distance(back(b.x)), a.q.angle_between(start.rotation * now.rotation.inverse() * b.q));
+                assert!(apart < 0.02 && turned < 0.05, "frame {k}, body {i}: {apart} m and {turned} rad from the twin's");
+            }
+            for (i, ((q, t), (q0, t0))) in flies.local_pose().into_iter().zip(pose).enumerate() {
+                assert!(q.angle_between(q0) < 2e-3 && t.distance(t0) < 2e-3, "frame {k}, bone {i}: {t} under its root, {t0} before");
+            }
+            assert!(back(root.translation).distance(Vec3::Y * 1.4) < 0.01, "frame {k}: its root at {} of the ship", back(root.translation));
+        }
+        assert!(stands.asleep && flies.asleep, "both at rest");
     }
 
     /// A body sliding on the floor stops within a few centimetres (friction 4: 39 m/s^2).

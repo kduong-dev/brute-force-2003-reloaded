@@ -247,9 +247,10 @@ pub(super) fn plugin(app: &mut App) {
         .add_systems(ships::ShipsUpdate, (bridges, coast, hover, fly).chain().after(ships::settle).run_if(in_state(AppState::Playing)));
 }
 
-/// No pilot or pending hold carries into another session.
-fn reset(mut pilot: ResMut<Pilot>) {
+/// No pilot or pending hold carries into another session, nor do the ships' frames (play_ship_cargo.rs).
+fn reset(mut pilot: ResMut<Pilot>, mut frames: ResMut<ship_cargo::Frames>) {
     *pilot = default();
+    frames.forget();
     *PILOT.lock().unwrap() = None;
 }
 
@@ -326,7 +327,7 @@ pub(super) fn shift(a: &world::Arena, object: u32, from: &Transform, to: &Transf
 type Bodies<'w, 's> = Query<'w, 's, &'static mut Transform, (Without<Station>, Without<MainCamera>)>;
 
 /// How far over a deck someone in a jump still goes along with the ship (m): the height of its rooms. Reloaded's own.
-const JUMP_REACH: f32 = 3.;
+pub(super) const JUMP_REACH: f32 = 3.;
 
 /// Take whoever stands on the hull along with its move, before the arena moves it: `Arena::carry` gives them the root's own travel
 /// across the ground on the next step, and this the rest, the height and the swing of a turn or a bank. Without it a deck that sinks

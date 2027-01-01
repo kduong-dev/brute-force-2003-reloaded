@@ -111,7 +111,8 @@ fn phoenix_reach(feet: Vec3) -> Option<Vec3> {
 
 /// Conservative crew envelope from the deck extents in maps/troop-ship.md.
 /// Empty parked ships must be boardable again even if the last occupant respawns.
-fn aboard(model: Model, p: Vec3) -> bool {
+/// What lies in it goes along with a ship that moves (play_ship_cargo.rs).
+pub(crate) fn aboard(model: Model, p: Vec3) -> bool {
     if model == Model::Phoenix {
         // Reloaded margins around the cockpit, deck and hold in maps/phoenix.md.
         return (-3.6..0.5).contains(&p.y) && p.x.abs() < 3. && (-11.0..7.0).contains(&p.z);
@@ -559,7 +560,7 @@ fn motion_cue(last: &mut i8, delta: f32, ramp: bool, distance: f32, game: &Game,
 
 /// Pilot G controls the undercarriage. R and the hold switch can keep a parked ramp closed while occupied.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn animate(mut commands: Commands, pilot: Res<ship_flight::Pilot>, keys: Res<ButtonInput<KeyCode>>,
+pub(crate) fn animate(mut commands: Commands, pilot: Res<ship_flight::Pilot>, keys: Res<ButtonInput<KeyCode>>,
     time: Res<Time>, blocks: driving::Blocks, mut ships: Query<(Entity, &mut Ship, Has<ship_flight::Airborne>)>,
     frames: Query<&Transform>, kits: Query<&Kit>, mut materials: ResMut<Assets<LevelMaterial>>, mut player: ResMut<Player>,
     squad: Res<Squad>, game: Res<GameData>) {

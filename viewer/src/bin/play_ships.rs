@@ -56,7 +56,8 @@ pub(super) mod gear;
 
 /// The way toward the weak light of a ship's rooms (`Indoor::key`), in the ship's frame: from the left over the nose. Reloaded's own.
 const KEY: Vec3 = Vec3::new(-0.35, 0.8, -0.5);
-/// A ship that stands on the map, as the game asks for it.
+/// A ship that stands on the map, as the game asks for it, or one in the air: its place here follows it (`aboard_lights`), and the looks at its faces meet
+/// them where they are (`Arena::ray_of`), so its walls and ceilings hold what moves in its rooms as they do on the ground.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Parked {
     /// its number in the arena (`Arena::stand`)
@@ -336,6 +337,7 @@ pub fn plugin(app: &mut App) {
     ship_seats::plugin(app);
     // (the legs move the whole ship on the ground: those who sit in it go after them)
     app.add_systems(ShipsUpdate, gear::animate.after(ship_flight::fly).before(ship_seats::keep).run_if(in_state(AppState::Playing)));
+    ship_cargo::plugin(app);
     app.add_systems(ShipsUpdate, aboard_lights.after(ship_flight::fly).run_if(in_state(AppState::Playing)));
     ship_jets::plugin(app);
     ship_wreck::plugin(app);
@@ -592,6 +594,9 @@ impl Rooms<'_, '_> {
     }
 }
 
+/// How far up and down a floor and a ceiling of a ship are looked for (m): more than a room is high (the Atlas's engine room, 8.4 m).
+const HIGH: f32 = 15.0;
+
 /// Which room of the ship with the number `ship` a thing at `at` lies in, by the lamps (the place of each and its room): that of the nearest one that
 /// nothing of the ship is in front of, seen from half way up to the ceiling, as what stands beside a thing puts it in the shade and the lamps of
 /// the next deck are no farther; with none in sight that of the nearest one over it. None for what hasn't the ship's floor under it and a
@@ -599,8 +604,6 @@ impl Rooms<'_, '_> {
 fn room_at(a: &world::Arena, ship: u32, lamps: &[(Vec3, usize)], at: Vec3) -> Option<usize> {
     /// How far over the thing's place the looks begin (m): that is often its lowest point, on the floor.
     const OVER: f32 = 0.1;
-    /// How far up and down a floor and a ceiling are looked for (m): more than a room is high (the Atlas's engine room, 8.4 m).
-    const HIGH: f32 = 15.0;
     let meets = |from: Vec3, way: Vec3, far: f32| a.ray_of(from, way, far, ship, world::Body::Thing).map(|m| m.0);
     let from = at + Vec3::Y * OVER;
     meets(from, Vec3::NEG_Y, HIGH)?;
@@ -998,6 +1001,41 @@ pub(super) fn into_ship(from: Vec3, to: Vec3, radius: f32) -> Option<(Vec3, Vec3
 /// corner. `to` itself without a ship.
 pub(super) fn held_in(from: Vec3, to: Vec3, radius: f32) -> Vec3 {
     parked().map_or(to, |(a, ships)| ships.iter().filter(|s| s.near(from, from.distance(to) + radius)).fold(to, |to, s| short_of(&a, s.object, from, to, radius)))
+}
+
+/// The room of a ship that a loose thing is in (`indoors`), as it is round the thing's middle.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Room {
+    /// how high her floor is under the middle
+    pub(super) floor: f32,
+    /// that floor's normal: a ship in the air leans, and her floors with her
+    pub(super) up: Vec3,
+    /// how high the ceiling is over the middle, or what else of hers is there: a seat, a desk
+    pub(super) ceiling: f32,
+}
+
+/// The room of a ship that the middle `at` of a loose thing is in. None outside of her rooms, and without a ship.
+pub(super) fn indoors(at: Vec3) -> Option<Room> {
+    let (a, ships) = parked()?;
+    ships.iter().filter(|s| s.near(at, 0.0)).find_map(|s| room_round(&a, s.object, at))
+}
+
+/// `indoors`, of the ship with the number `ship`. Her floor is looked for from half way up to the ceiling, as `room_at` looks, and beside a wall that leans out
+/// over it (`over_a_floor`): under a middle close to such a wall is the wall. How high the floor is there is its plane's height then.
+pub(super) fn room_round(a: &world::Arena, ship: u32, at: Vec3) -> Option<Room> {
+    /// How far over the middle the look for the ceiling begins (m): a flat thing's is on the floor. Less than it is held off a ceiling (play_pickups.rs
+    /// `Meets::stop`).
+    const OVER: f32 = 0.05;
+    let from = at + Vec3::Y * OVER;
+    let (high, _) = a.ray_of(from, Vec3::Y, HIGH, ship, world::Body::Thing)?;
+    let over = over_a_floor(a, ship, from + Vec3::Y * (high * 0.5));
+    let (down, up) = a.ray_of(over, Vec3::NEG_Y, HIGH, ship, world::Body::Thing).filter(|(_, n)| n.y >= world::FLOOR_NORMAL)?;
+    Some(Room { floor: over.y - down - lower(up, over, at), up, ceiling: from.y + high })
+}
+
+/// How much lower a floor with the normal `up` is under `to` than under `from` (m).
+pub(super) fn lower(up: Vec3, from: Vec3, to: Vec3) -> f32 {
+    (up.x * (to.x - from.x) + up.z * (to.z - from.z)) / up.y
 }
 
 /// How far over a grenade that goes off, a missile's blast or a wound the ground under it is looked for from (m), for the blast's

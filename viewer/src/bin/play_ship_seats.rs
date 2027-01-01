@@ -191,6 +191,19 @@ fn turn_clear(p: &mut Player, game: &Game) {
     p.cam_yaw = clear_follow_yaw(p, game, p.cam_yaw);
 }
 
+/// The least share of its boom that the follow camera keeps with the way he looked in his seat who has just got up (`looks_on`). The wall test leaves it the
+/// whole, three quarters, half, or else 0.4 m, which is in his neck (play_camera.rs `WEDGE_STEPS`, `WEDGE_FLOOR`): only for that last is it turned. Reloaded's
+/// own: at 17 of the 19 seats it has half or more, and he looks on as he did; beside the Atlas's rear gunners' chairs, with the wall at his back, it had the 0.4.
+const CLOSE: f32 = 0.5;
+
+/// Which way the player looks on in the third person who has just got up and looked along `look` in his seat: the same way, or with less than CLOSE of the
+/// camera's boom there the nearest to it that has the whole of it (play.rs `clear_yaw`), as on sitting down (`turn_clear`). `room`: what of its boom the
+/// camera may have at a heading where he stands now, and the boom it wants (play_camera.rs `room_at`).
+fn looks_on(look: f32, room: impl Fn(f32) -> (f32, f32)) -> f32 {
+    let (has, wants) = room(look);
+    if has < CLOSE * wants { clear_yaw(look, room) } else { look }
+}
+
 /// From what height up (the world's) the follow camera of `p`, who sits in a ship, looks for a ceiling over him (play_camera.rs `update`): from over his
 /// chair, which would be one otherwise.
 pub(super) fn over_his_chair(p: &Player) -> Option<f32> {
@@ -210,7 +223,7 @@ pub(super) fn got_up(p: &Player) -> bool {
 }
 
 /// The heading of a ship whose frame is turned `turn` (radians, as a character's), or None with her nose so far up or down that it has none.
-fn heading(turn: Quat) -> Option<f32> {
+pub(super) fn heading(turn: Quat) -> Option<f32> {
     /// The sine of 72 degrees.
     const STEEP: f32 = 0.95;
     let nose = turn * Vec3::NEG_Z;
@@ -523,6 +536,9 @@ pub(super) fn offer(o: Offer, drawn: Ring) {
         match room(&arena, &s, station.object(), &frame, &around(s.who, everybody(&player, &squad))) {
             Some(feet) => {
                 stand(&mut player, feet, s.heading + s.place().facing(), true);
+                if !first.is_on() {
+                    player.cam_yaw = looks_on(player.cam_yaw, |yaw| camera::room_at(&player, &game.0, yaw));
+                }
                 // (the press ends before it can begin anything else)
                 pilot.spend();
                 hold.spend();
@@ -603,7 +619,7 @@ fn look_round(p: &mut Player, (stick, mouse): (Vec2, Vec2), settings: &Settings,
 }
 
 /// The ship's frame in the world as her entities have it now (`Station::frame` is the ship's own, or one right under it).
-fn frame_now(ship: Entity, station: &Station, transforms: &Query<&mut Transform>) -> Option<Transform> {
+pub(super) fn frame_now(ship: Entity, station: &Station, transforms: &Query<&mut Transform>) -> Option<Transform> {
     let root = *transforms.get(ship).ok()?;
     if station.frame() == ship { Some(root) } else { Some(root.mul_transform(*transforms.get(station.frame()).ok()?)) }
 }
@@ -866,6 +882,28 @@ mod tests {
             hold.spend();
             assert!((0..10 * frames).all(|_| !hold.step(at(3), true, dt)), "{fps}: the press that has got him up");
         }
+    }
+
+    /// Who gets up looks on the way he looked in his seat as long as the walls there leave the camera half its boom. With the camera in his neck it is turned to the
+    /// nearest heading where it has all of it, to whichever side that is, and never to one with as little again where there is no such heading.
+    #[test]
+    fn the_camera_of_who_gets_up_is_turned_from_the_wall() {
+        // (a wall at his back over `from` to `to`, with half the boom for a bit on either side of it)
+        let boom = 3.9;
+        let behind = |from: f32, to: f32| move |yaw: f32| {
+            let (yaw, edge) = (wrap_angle(yaw), 0.2);
+            (if (from..=to).contains(&yaw) { 0.4 } else if (from - edge..=to + edge).contains(&yaw) { 0.5 * boom } else { boom }, boom)
+        };
+        for look in [-1.3f32, -0.3, 0.0, 1.2, 1.39] {
+            assert_eq!(looks_on(look, behind(1.5, 3.0)), look, "room behind him at {look}");
+        }
+        for (look, side) in [(1.6, -1.0), (2.9, 1.0)] {
+            let on = looks_on(look, behind(1.5, 3.0));
+            assert_eq!(behind(1.5, 3.0)(on).0, boom, "from {look} to {on}");
+            assert!(wrap_angle(on - look) * side > 0.0 && wrap_angle(on - look).abs() < 0.6, "from {look} to {on}: the nearest");
+        }
+        let narrow = |yaw: f32| (if wrap_angle(yaw).abs() < 2.0 { 0.4 } else { 0.75 * boom }, boom);
+        assert_eq!(narrow(looks_on(0.0, narrow)).0, 0.75 * boom, "the most there is");
     }
 
     /// The player is told how to get up for a while from when he sits down, and again when he is given another who sits.

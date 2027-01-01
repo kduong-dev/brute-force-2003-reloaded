@@ -1251,9 +1251,10 @@ pub(super) fn carry_deck(p: &mut Player, view: &mut Transform, dy: f32) {
     rig.height.outer += dy;
 }
 
-/// Carry the follow camera along with one who sits in a ship (#983) as she goes from `from` to `to`, her heading turned by `turned`
-/// (radians) in that: all that it has of the world goes with her frame, so that it hangs behind him and eases on as if she stood still,
-/// and stays upright when she leans. As `carry_deck` after the frame's camera, and with a view of its own, BF_VIEW_AT's, left alone.
+/// Carry the follow camera along with one who sits in a ship (#983), or lies dead in her (#1043, play_ship_cargo.rs), as she goes from `from` to
+/// `to`, her heading turned by `turned` (radians) in that: all that it has of the world goes with her frame, the death camera's fixed pivot
+/// too, so that it hangs behind him and eases on as if she stood still, and stays upright when she leans. As `carry_deck` after the frame's
+/// camera, and with a view of its own, BF_VIEW_AT's, left alone.
 pub(super) fn carry_seat(p: &mut Player, view: &mut Transform, from: &Transform, to: &Transform, turned: f32) {
     let rig = &mut p.rig;
     let by = to.compute_affine() * from.compute_affine().inverse();
@@ -1264,6 +1265,9 @@ pub(super) fn carry_seat(p: &mut Player, view: &mut Transform, from: &Transform,
     rig.turn = round * rig.turn;
     rig.height.inner += rig.pivot.y - height;
     rig.height.outer += rig.pivot.y - height;
+    if let Some(dead) = rig.dead.as_mut() {
+        (dead.pivot, dead.frame) = (by.transform_point3(dead.pivot), round * dead.frame);
+    }
     if drawn {
         *view = view.with_translation(rig.at).with_rotation(round * view.rotation);
     }
@@ -1513,6 +1517,31 @@ mod tests {
         assert!((turned.to_degrees() + 71.62).abs() < 0.05, "{} degrees a second", turned.to_degrees());
         let rel = p.rig.at - pivot;
         assert!((rel.with_y(0.0).length() - 2.989).abs() < 2e-3 && (rel.y - 0.2618).abs() < 2e-3, "{rel}");
+    }
+
+    /// The death camera of one who lies dead in a large ship goes along with her (#1043, `carry_seat`): its pivot stays where it was in her, and
+    /// it hangs as far out, upright though she banks, and goes on round from where the turn of her heading has brought it.
+    #[test]
+    fn the_orbit_goes_along_with_a_ship() {
+        let was = Transform::from_xyz(-20.0, 30.0, 8.0).with_rotation(Quat::from_rotation_y(0.4));
+        let now = Transform::from_xyz(-19.0, 30.4, 7.2).with_rotation(Quat::from_rotation_y(0.5) * Quat::from_rotation_z(0.2));
+        let lay = Vec3::new(1.0, -2.0, 3.0);
+        let (mut p, mut twin) = (dead_at(was.transform_point(lay), 0.4), dead_at(now.transform_point(lay), 0.5));
+        for p in [&mut p, &mut twin] {
+            update_dead(p, 0.0);
+        }
+        let mut view = Transform::from_translation(p.rig.at).with_rotation(p.rig.turn);
+        carry_seat(&mut p, &mut view, &was, &now, 0.1);
+        assert_eq!((view.translation, view.rotation), (p.rig.at, p.rig.turn), "the picture is the camera's");
+        for dt in [0.0, 1.0 / 30.0, 1.0 / 30.0] {
+            for p in [&mut p, &mut twin] {
+                update_dead(p, dt);
+            }
+            let (pivot, _) = p.rig.dead_pivots().expect("the block stays");
+            assert!(pivot.distance(now.transform_point(lay)) < 1e-4, "{pivot}");
+            assert!(p.rig.turn.angle_between(twin.rig.turn) < 1e-3 && (p.rig.turn * Vec3::X).y.abs() < 1e-5, "as of one who died there, upright");
+            assert!((p.rig.at.distance(pivot) - DEAD_BOOM).abs() < 0.02, "{} m out", p.rig.at.distance(pivot));
+        }
     }
 
     /// Not a cut: a character that dies under a living camera (4.2 m out, the pivot at the head) has the

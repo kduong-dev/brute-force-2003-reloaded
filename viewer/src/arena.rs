@@ -3824,20 +3824,26 @@ impl Arena {
         self.ray_tri(origin, dir, max).map(|(t, i)| (t, i.and_then(|i| i.object.map(|o| o as usize))))
     }
 
-    /// How far along a ray `body` first meets placed object `object` (its number, `Tri::object`; one that doesn't move), if
-    /// within `max`, and that face's normal, turned to face back along the ray; the other objects and the terrain are left
-    /// out. What of a ship with rooms is over a character in them, and what of it a grenade flies into (#983, bf_play's
+    /// How far along a ray `body` first meets placed object `object` (its number, `Tri::object`), if within `max`, and that
+    /// face's normal, turned to face back along the ray; the other objects and the terrain are left out. What of a ship with
+    /// rooms is over a character in them, and what of it a grenade or a gun let go of flies into (#983, bf_play's
     /// play_ships.rs). It is for short looks, as it goes through every cell of the grid under the ray's box: the walk
     /// of the other rays (`ray_tri_where`) looks at a place each metre and can miss a wall in a cell it cuts the corner of.
+    /// One that moves (`movable`) is met where it is now, a ship in the air: its triangles are still in the cells of where the
+    /// arena put it in, so the look is made there, from where its start would be.
     pub fn ray_of(&self, origin: Vec3, dir: Vec3, max: f32, object: u32, body: Body) -> Option<(f32, Vec3)> {
+        // (how it has moved since: nothing while it is where it was put, and it is met exactly as before it could move)
+        let by = self.movers().and_then(|moving| moving.iter().find(|o| o.object == object).map(|o| if o.at == o.rest { Mat4::IDENTITY } else { o.at * o.rest.inverse() }));
+        let (origin, dir) = by.map(|by| by.inverse()).map_or((origin, dir), |back| (back.transform_point3(origin), back.transform_vector3(dir)));
         let end = origin + dir * max;
         let (lo, hi) = (origin.min(end), origin.max(end));
         let (c0, c1) = (cell(lo.x, lo.z), cell(hi.x, hi.z));
         let cells = (c0.0..=c1.0).flat_map(|x| (c0.1..=c1.1).map(move |z| (x, z)));
         cells.filter_map(|c| self.cells.get(&c)).flatten().map(|&i| &self.tris[i as usize])
-            .filter(|t| t.object == Some(object) && body.meets(t) && self.solid(t))
+            .filter(|t| t.object == Some(object) && body.meets(t) && if by.is_some() { self.live(t) } else { self.solid(t) })
             .filter_map(|t| ray_triangle(&t.v, origin, dir).filter(|d| (1e-4..max).contains(d)).map(|d| (d, t.front)))
             .min_by(|a, b| a.0.total_cmp(&b.0)).map(|(d, front)| (d, if front.dot(dir) > 0.0 { -front } else { front }))
+            .map(|(d, n)| (d, by.map_or(n, |by| by.transform_vector3(n))))
     }
 
     /// Distance along a ray to the terrain alone (no objects or blockers), if within `max`: the
@@ -4834,6 +4840,28 @@ mod tests {
         let near = |hit: Option<(f32, Vec3)>, x: f32| hit.is_some_and(|(t, n)| (t - (x - 3.5) * 2f32.sqrt()).abs() < 1e-3 && n.distance(Vec3::NEG_X) < 1e-3);
         assert!(near(look(object, Body::Thing), 3.88), "{:?}", look(object, Body::Thing));
         assert!(near(look(object, Body::Player), 3.7) && near(look(other, Body::Thing), 3.6));
+    }
+
+    /// #1043: such a look meets an object that moves where it is now, turned and tilted as it is, and nothing of it where it was; before its first move it
+    /// gives what it gave while the object couldn't move, to the last digit. One taken out isn't met.
+    #[test]
+    fn a_look_at_one_object_follows_it() {
+        use bevy::math::{EulerRot, Quat};
+        let wall: Vec<([Vec3; 3], u8)> = box_tris(Vec3::new(3.0, 0.0, -2.0), Vec3::new(3.1, 2.0, 2.0)).into_iter().map(|t| (t, 0)).collect();
+        let rest = Mat4::from_rotation_translation(Quat::from_rotation_y(0.7), Vec3::new(30.0, 1.0, -12.0));
+        let (a, object) = Arena::flat(0.0).with_piece(&wall, rest);
+        let look = |at: &Mat4| a.ray_of(at.transform_point3(Vec3::new(0.3, 1.2, 0.4)), at.transform_vector3(Vec3::X), 4.0, object, Body::Thing);
+        let first = look(&rest).unwrap();
+        assert!((first.0 - 2.7).abs() < 1e-4 && first.1.distance(rest.transform_vector3(Vec3::NEG_X)) < 1e-4, "{first:?}");
+        assert_eq!(a.movable(object, rest), Ok(()));
+        assert_eq!(look(&rest), Some(first));
+        let now = Mat4::from_rotation_translation(Quat::from_euler(EulerRot::YXZ, 2.1, 0.3, -0.2), Vec3::new(-410.0, 55.0, 230.0));
+        assert!(a.move_object(object, now));
+        let (far, n) = look(&now).unwrap();
+        assert!((far - 2.7).abs() < 1e-3 && n.distance(now.transform_vector3(Vec3::NEG_X)) < 1e-3, "{far} {n}");
+        assert_eq!(look(&rest), None);
+        assert!(a.take_out(object));
+        assert_eq!((look(&now), look(&rest)), (None, None));
     }
 
     /// #538's review: a placed turret's use check (`Usable::sees`) casts `ray_past_object` from its

@@ -688,9 +688,10 @@ enum LaidOn {
 /// the decal goes when the object does (`untie_decals`). And that model's pose as the decal last
 /// followed it (`untie_decals`: its pose last frame), first where the object stood as the decal
 /// was laid on it, a shot's hole's at the hit (`LaidOn::Struck`): when the object moves (#553,
-/// play_moving.rs) the decal goes with it.
+/// play_moving.rs) the decal goes with it. Of a decal on a large ship (#1043) the ship's own root:
+/// play_ship_cargo.rs takes it along in the frame she moves in, which is after this module's turn.
 #[derive(Component)]
-struct OnObject(Entity, Transform);
+pub(super) struct OnObject(pub(super) Entity, pub(super) Transform);
 
 /// How far in front of a decal's surface (m) `tie_decals` looks back along its normal for the
 /// surface (the demo's: past the decal's own lift, 0.01-0.014 m, well inside any object).
@@ -772,9 +773,10 @@ pub fn plugin(app: &mut App) {
 ///    on what was under it.
 ///
 /// Decals on the world, on the other objects (they never go) and on what a broken object leaves
-/// behind (a game object of its own that stays) are left as they are.
+/// behind (a game object of its own that stays) are left as they are. But for those on a large ship
+/// (#1043), which isn't breakable and flies off with the blood on her deck (`on_a_ship`).
 fn tie_decals(mut commands: Commands, mut state: ResMut<FxState>, laid: Query<(Entity, &LaidOn, &Transform)>, scenery: Res<super::scenery::Scenery>,
-              objects: Query<&Transform, Without<Decal>>) {
+              objects: Query<&Transform, Without<Decal>>, ships: Query<(Entity, &super::ship_flight::Station)>) {
     if laid.is_empty() {
         return;
     }
@@ -791,7 +793,14 @@ fn tie_decals(mut commands: Commands, mut state: ResMut<FxState>, laid: Query<(E
                  None)
             }
         };
-        let Some(b) = on else { continue };
+        let Some(b) = on else {
+            let ship = arena.as_ref().filter(|_| !ships.is_empty()).and_then(|a| on_a_ship(a, laid_at))
+                .and_then(|object| ships.iter().find(|(_, s)| s.object() as usize == object)).map(|(ship, _)| ship);
+            if let Some((ship, pose)) = ship.and_then(|ship| Some((ship, *objects.get(ship).ok()?))) {
+                commands.entity(e).insert(OnObject(ship, pose));
+            }
+            continue;
+        };
         if let Some(model) = scenery.model(b) {
             // (where it stood at the hit, if it moves: `untie_decals` then takes the hole on by
             // its move since, this frame)
@@ -809,6 +818,13 @@ fn tie_decals(mut commands: Commands, mut state: ResMut<FxState>, laid: Query<(E
             goes_with_object(&mut commands, &mut state, e);
         }
     }
+}
+
+/// Which placed object the decal laid at `at` lies on, by its number: what a ray back into it from just in front of it meets (the decal's own up is its
+/// surface's, however it found that).
+fn on_a_ship(a: &world::Arena, at: &Transform) -> Option<usize> {
+    let n = at.rotation * Vec3::Y;
+    a.ray_object(at.translation + n * DECAL_PROBE, -n, 2.0 * DECAL_PROBE)?.1
 }
 
 /// A decal tied to an object (`OnObject`, #301) goes with it: when its model is despawned at the

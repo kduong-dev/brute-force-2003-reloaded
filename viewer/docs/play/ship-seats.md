@@ -48,8 +48,9 @@ No seat but the pilot's has any controls, and the gunner's and the copilot's no 
   one now; the rule is written for more) or from an enemy. Where the pilot has neither a seat nor room to stand he keeps them, and the player reads "No
   room for the pilot to get up." (`gives_way`, `displace`.)
 * **Getting up**: a press of E (X). He stands where he sat down from, or else at the nearest place round the chair where nothing solid is, nobody
-  stands and a way leads on (`ship_rooms::seats` `beside`). With no such place he stays in his seat and reads "No room to get up." How to get up is
-  on the screen for the first 5 s. The press does nothing else, and the one that sat him down neither.
+  stands and a way leads on (`ship_rooms::seats` `beside`). He looks on the way he looked in his seat, unless the wall behind him would put the third
+  person's camera in his neck there (below). With no such place he stays in his seat and reads "No room to get up." How to get up is on the screen for the
+  first 5 s. The press does nothing else, and the one that sat him down neither.
 * **In the seat** he looks round with the mouse or the right stick. He can't shoot, throw, use a skill or an item, or switch guns there, and his hands
   lie on his thighs.
 * **The pilot** sits in his chair, and is drawn there. He flies as before (hold E, G for the legs, R for the ramp). Press E to leave the controls: he
@@ -69,7 +70,10 @@ No seat but the pilot's has any controls, and the gunner's and the copilot's no 
   sees him in his seat and aims at him there, and the hull and the windows stop for him what they stop for the others. Who dies in his seat falls beside it.
   A ship whose pilot dies in the air falls, as when he leaves the controls, until somebody takes his seat. For that the seat's prompt goes before the one of a
   gun that lies there while she falls, as the dead pilot's does (`goes_first`). Everywhere else the gun's goes first. When the ship is shot down he falls with
-  those aboard from where his seat was. A new round, another map and the map editor end it all.
+  those aboard from where his seat was, a squad mate as the player. A new round, another map and the map editor end it all.
+* **The dead stay aboard**: whoever dies in her, in a seat or on his feet, goes along with the ship as she flies, leans and lands, and falls to her deck as in
+  one that stands. So do his gun, his memory chip and whatever else lies loose in her, and the blood and the bullet holes on her. Her walls and her ceilings hold
+  what falls in her rooms, so a gun let go of in a cockpit lies on its deck. What falls out of her is left behind, and when she is shot down all of it falls.
 
 ### How it is drawn
 
@@ -80,7 +84,9 @@ the pedals of the Phoenix's pilots are 0.68 m before the hips, the step before t
 **The third person's camera** turns round a point over his seat, as high as his head is when he stands there, or 0.45 m under a low ceiling
 (`play_ship_seats.rs` `pivot`): round his own head the chair's back would fill the picture. Many of the seats have a wall at their back or beside them,
 so as he sits down the camera turns to the nearest heading with room for the whole of its distance, as it does at a change of character and beside a
-chopper (play.rs `clear_follow_yaw`). He can turn it from there.
+chopper (play.rs `clear_follow_yaw`). He can turn it from there. As he gets up it turns again only where a wall leaves it less than half of that distance, which
+is then the 0.4 m that the game's own test ends at (`looks_on`): beside the rear two chairs of the Atlas's gunner's room, on their side to the tail. At every
+other seat it has half of it or more.
 
 ### The view with his own eyes (#1002)
 
@@ -117,9 +123,19 @@ with it off, and the pilot wasn't drawn.
   hovering (`station`, `hover`).
 * The target ring is moved by the guns' turn (play_weapon_pickups.rs `ring`), before the seats are looked at, so it had closed again there for want of a target
   and was never drawn at a seat. `ring_on` has it go on from how it was drawn last. The ramp's switch has none, as before.
+* `viewer/src/bin/play_ship_cargo.rs` `carry`, in `ShipsUpdate` between the ships' moves and `keep`: what lies in each ship goes along with how far her frame has
+  moved since the last frame, a place and a turn. It has a dead one's body (`Ragdoll::carry`), the camera over him if he is the player, each loose gun and thing with
+  its speed (`Body::carried`) and the marks on her (play_fx.rs `OnObject`). What is in her rooms goes along (play_ship_gear.rs `aboard`), and what lies no more than
+  3 m over a floor of hers, as those in a jump do. Who lives goes along by other ways: on his feet as before, in a seat with the seat.
+* **Loose things in her rooms** (play_pickups.rs `Meets`, play_ships.rs `indoors`): everywhere else a loose thing meets floors only, looked for from 0.5 m over
+  each of its corners. In a cockpit 2.3 m high that found the roof, and the dead pilot's guns lay on it. In a ship's room the look starts no higher than half way
+  up to the ceiling, the thing's middle is stopped by the walls and the ceiling, and past a wall its corners find the deck of this room, not what is behind it.
+* **A ship in the air has walls and ceilings too** (arena.rs `ray_of`). The looks at one ship's faces left out what the arena can move, which she is from when
+  somebody takes her controls until she stands anew after a landing. So there was nothing round those in her meanwhile: they jumped through her ceilings, and a grenade
+  or a muzzle went through her walls. They meet her where she is now, which the light of her rooms on loose things and the camera's look for a low ceiling go by as well.
 * In `Update` there is no system more than before: `offer` and the test hook (`seat_them`) are calls from `station`. With one more there about a third of
   the others changed places with each other, and with the two piped on to it others did. `BF_SCHEDULE_DUMP=1` gives every schedule the systems it had, in
-  their order, but for `ShipsUpdate`, where `hover`, `keep`, `view` and the pilot's HUD are new.
+  their order, but for `ShipsUpdate`, where `hover`, `carry`, `keep`, `view` and the pilot's HUD are new.
 * A sitter counts as a vehicle's rider for the AI, the shots and the HUD (play_vehicle_riders.rs `rides`). The one who flies counts as the one who has the
   controls (play_vehicles.rs `parks`) and isn't passed over by what is fired or spreads (`passed_over`).
 
@@ -127,7 +143,8 @@ with it off, and the pilot wasn't drawn.
 
 `BF_TEST_SHIP_SIT=<seat>[,<seat>...][@<s>]`: 1 s (or `<s>`) after the start the player sits down in the first of these seats of the first ship on the map,
 from wherever he is, and the free members of the squad in the next ones, in the squad's order; a `-` for a seat leaves that one standing. The player in
-seat 0 has the controls. `BF_VEHICLE_LOG=1` says who sits down, gets up and is put out of a seat, and why. To see them:
+seat 0 has the controls. `BF_VEHICLE_LOG=1` says who sits down, gets up and is put out of a seat, and why, and, in each frame in which a ship moves, who and what lies in
+her and where. To see them:
 
 ```sh
 BF_MAP=flat BF_PHOENIX=60,0 BF_TEST_FULL_SQUAD=1 BF_TEST_SHIP_SIT=2,3,4,5 cargo run --bin bf_play

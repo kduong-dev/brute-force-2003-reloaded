@@ -2023,6 +2023,8 @@ mod flight_aim;
 mod ship_flight;
 #[path = "play_ship_seats.rs"]
 mod ship_seats;
+#[path = "play_ship_cargo.rs"]
+mod ship_cargo;
 #[path = "play_ship_kit.rs"]
 mod ship_kit;
 #[path = "play_placed_ships.rs"]
@@ -5663,7 +5665,12 @@ const HANDOVER_YAW_STEP: f32 = 10.0 * std::f32::consts::PI / 180.0;
 /// that does (else the wall's steps would put the camera at the body, see-through); with none, the
 /// one with the most room. The demo's choice (see HANDOVER_YAW_STEP).
 pub(crate) fn clear_follow_yaw(p: &Player, game: &Game, facing: f32) -> f32 {
-    let (room, full) = camera::room_at(p, game, facing);
+    clear_yaw(facing, |yaw| camera::room_at(p, game, yaw))
+}
+
+/// `clear_follow_yaw`'s search, by the room that there is at a heading (`camera::room_at`): what the camera may have of its boom there, and the boom it wants.
+fn clear_yaw(facing: f32, room_at: impl Fn(f32) -> (f32, f32)) -> f32 {
+    let (room, full) = room_at(facing);
     if room >= full {
         return facing;
     }
@@ -5671,7 +5678,7 @@ pub(crate) fn clear_follow_yaw(p: &Player, game: &Game, facing: f32) -> f32 {
     for k in 1..=18 {
         for side in [1.0, -1.0] {
             let yaw = wrap_angle(facing + side * k as f32 * HANDOVER_YAW_STEP);
-            let (r, full) = camera::room_at(p, game, yaw);
+            let (r, full) = room_at(yaw);
             if r >= full {
                 return yaw;
             }
@@ -8180,7 +8187,8 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             if off && editor_edge::put_on_ground(&a, u) {
                 continue;
             }
-            if off || burns || drop || plate {
+            // (#1043: nor do the last three hold one who stands on nothing, whose floor has gone from under it: it falls, below)
+            if off || (burns || drop || plate) && !nothing_under(&a, u, feet, who) {
                 // a drop is a wall to slide along, as a real wall is (`walls`: the game's sweep leaves
                 // a body pressed into one moving along it, FUN_00153810): only the part of the move
                 // that goes over the edge is undone (#539, `ledge_slide`, which sweeps the slid step
@@ -8680,6 +8688,16 @@ fn ledge_slide(a: &world::Arena, at: Vec2, moved: Vec2, feet: f32, who: world::M
 /// m under the deck, where the walls' push held it (`stand_on_side`). Everyone else keeps `ledge_slide`'s own test.
 fn keeps_floor(a: &world::Arena, u: &Player, to: Vec2, feet: f32) -> bool {
     bot_ground(a, to.x, to.y, feet, u.ledge_grace, world::Mover::of(u.controlled)).is_some_and(|f| feet - f.0 <= STEP_UP)
+}
+
+/// Whether `u`, whom the AI steers, has nothing under its feet at `feet` where it stood (`prev_xz`): no floor within a step under them, there or round its
+/// middle (`Player::ledge_grace`), and none in its body's lower part either, where a deathmatch bot may have walked into a floor's side (`bot_lift`,
+/// `stand_on_side`). What it stood on has gone, so the ground loop's holds at an edge don't keep it where it is, as at a hole in the map editor's ground
+/// (#692, play_editor_edge.rs `falls_through`): it falls as the player does. The squad in the seats of a ship that was brought down (#1043) ran on the spot
+/// 25 m over the ground, every move of theirs taken back at "a drop ahead"; one who made no move fell.
+fn nothing_under(a: &world::Arena, u: &Player, feet: f32, who: world::Mover) -> bool {
+    let (x, z, low, top) = (u.prev_xz.x, u.prev_xz.y, feet - STEP_UP, feet + 2.0 * STEP_UP);
+    a.floor_at(x, z, top, who).is_none_or(|f| f.0 < low) && a.floor_around(x, z, u.ledge_grace, low, top, who).is_none()
 }
 
 /// A deathmatch bot `u` that the stop at an edge holds where it stood (`prev_xz`), its feet at `feet`, with its body in the
@@ -14116,6 +14134,29 @@ mod tests {
         let bank = |material: u8| world::Arena::flat(-0.6).with_piece(&[([v(0.0, 2.0), v(0.0, -2.0), v(-2.0, -2.0)], material), ([v(0.0, 2.0), v(-2.0, -2.0), v(-2.0, 2.0)], material)], Mat4::IDENTITY).0;
         assert!(held(&bank(0), 0.2).0 > -0.1, "on the bank");
         assert!(on(held(&bank(bf_viewer::bf::collision::MATERIAL_SLIDE), 0.2), -0.6, 0.2), "not on a slide surface");
+    }
+
+    /// #1043: what somebody stood on has gone from under him, a ship's deck 25 m up. The stop at an edge, which holds whoever the AI steers on that deck, holds
+    /// him over nothing no more (`nothing_under`), so that he falls as the player does; nor does it where the next floor is only a little more than a step
+    /// down. On the deck, at its rim with his middle past it, with the side of a floor in his legs (#943's bots), and on the ground, it is as it was.
+    #[test]
+    fn whoever_s_floor_has_gone_is_held_at_no_edge() {
+        let v = |x: f32, z: f32| Vec3::new(x, 0.0, z);
+        let deck = [([v(-2.0, -2.0), v(-2.0, 2.0), v(2.0, 2.0)], 0u8), ([v(-2.0, -2.0), v(2.0, 2.0), v(2.0, -2.0)], 0u8)];
+        let (a, ship) = world::Arena::flat(0.0).with_piece(&deck, Mat4::from_translation(Vec3::Y * 25.0));
+        let mut u = Player::new(49);
+        u.ledge_grace = LEDGE_GRACE * BODY_RADIUS;
+        let mut over_nothing = |a: &world::Arena, x: f32, feet: f32| {
+            u.prev_xz = Vec2::new(x, 0.0);
+            nothing_under(a, &u, feet, world::Mover::Ai)
+        };
+        let drop = |a: &world::Arena, x: f32| ledge_ahead(a, Vec2::new(x, 0.0), Vec2::X, 25.0);
+        assert!(drop(&a, 1.9) && !over_nothing(&a, 1.9, 25.0), "held at the deck's edge");
+        assert!(!over_nothing(&a, 2.1, 25.0) && over_nothing(&a, 2.6, 25.0), "on its rim, and past it");
+        assert!(!over_nothing(&a, 0.0, 25.4) && !over_nothing(&a, 0.0, 24.1) && over_nothing(&a, 0.0, 25.6), "a step over it, with its side in his legs, and higher");
+        assert!(a.take_out(ship));
+        assert!(drop(&a, 0.0) && over_nothing(&a, 0.0, 25.0), "the deck has gone");
+        assert!(over_nothing(&a, 0.0, 3.4) && !over_nothing(&a, 0.0, 0.0), "a wreck's deck on the ground, and the ground");
     }
 
     /// #942: a slide surface that takes a body down a drop is an edge to a deathmatch bot (`bot_edge`), on mp6's shape: a deck at 0 up to x 0

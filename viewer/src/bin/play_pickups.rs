@@ -368,6 +368,18 @@ impl Body {
         (self.moving, self.rest, self.quiet) = (true, None, 0.0);
     }
 
+    /// What it lies in has turned by `turn` and taken it along (a large ship, play_ship_cargo.rs): so have its speed, its spin and the pose it is settling into.
+    pub(super) fn carried(&mut self, turn: Quat) {
+        (self.velocity, self.spin) = (turn * self.velocity, turn * self.spin);
+        self.rest = self.rest.map(|rest| (turn * rest).normalize());
+    }
+
+    /// Where the middle of its box is as it lies at `tr`.
+    fn middle(&self, tr: &Transform) -> Vec3 {
+        let (lo, hi) = self.corners.iter().flatten().fold((Vec3::MAX, Vec3::MIN), |(l, u), v| (l.min(*v), u.max(*v)));
+        tr.translation + if self.corners.is_some() { tr.rotation * ((lo + hi) * 0.5) } else { Vec3::ZERO }
+    }
+
     /// How high its origin sits above the ground turned `rotation`: its lowest corner's depth.
     fn contact(&self, rotation: Quat) -> f32 {
         match &self.corners {
@@ -1005,26 +1017,79 @@ fn lie(at: Vec3, yaw: f32) -> Quat {
     Quat::from_rotation_arc(Vec3::Y, ground_up(at)) * Quat::from_rotation_y(yaw)
 }
 
-/// The rest pose for something that has tumbled to a stop at `at` turned `now`: on whichever
+/// The rest pose for something that has tumbled to a stop turned `now`: on whichever
 /// face is nearest the ground (its local axis pointing most nearly up), turned the least way
 /// that sits that face on the ground. Its heading and the side it landed on are kept, so it
-/// settles by a few degrees instead of being stood back upright.
-fn settle(at: Vec3, now: Quat) -> Quat {
+/// settles by a few degrees instead of being stood back upright. `ground` is the ground's up there.
+fn settle(ground: Vec3, now: Quat) -> Quat {
     let up = [Vec3::X, Vec3::NEG_X, Vec3::Y, Vec3::NEG_Y, Vec3::Z, Vec3::NEG_Z].into_iter()
         .map(|a| now * a).max_by(|a, b| a.y.total_cmp(&b.y)).unwrap_or(Vec3::Y);
-    (Quat::from_rotation_arc(up, ground_up(at)) * now).normalize()
+    (Quat::from_rotation_arc(up, ground) * now).normalize()
+}
+
+/// What a loose body meets in a frame: the floors of the arena `a`, and in a large ship's rooms (#1043) their walls and ceilings too. The levels' rooms are
+/// higher than hers, and a thing goes through their walls as it always has.
+struct Meets<'a> {
+    a: Option<&'a world::Arena>,
+    /// the room its middle is in as the frame begins (play_ships.rs `indoors`)
+    room: Option<super::ships::Room>,
+    /// where a ball of a radius meets a face of a ship on the way from one place to another, put that radius off it, and the face's normal (play_ships.rs
+    /// `into_ship`, for the grenades)
+    met: &'a dyn Fn(Vec3, Vec3, f32) -> Option<(Vec3, Vec3)>,
+}
+
+impl Meets<'_> {
+    /// How high the floor is that the point `p` of a body whose middle is at `middle` comes down on: looked for from `over` m over it, as one that falls fast has
+    /// gone some way into the ground by then. In a ship's room from no higher than half way up to its ceiling, as what is over that touches no floor: the
+    /// Phoenix's cockpit is 2.3 m high, and a gun that its dead pilot had let go of came within 0.5 m of the roof and was laid on that. And with a wall of the
+    /// room between the two it is as if the floor under the middle went on there: behind the wall is none, or another room's, and a gun with one end there
+    /// tipped over through the deck.
+    fn floor(&self, p: Vec3, middle: Vec3, over: f32) -> f32 {
+        /// How far a point is over the floor of the room, or under that the floor it finds, before a wall is looked for (m): less than a step is high. Our own.
+        const NEAR: f32 = 0.3;
+        /// How far over the edge of a step that the point has found the look for a wall passes (m). Our own.
+        const EDGE: f32 = 0.05;
+        let at = |top: f32| floor_y_on(self.a, p.x, p.z, top, world::Body::Thing);
+        let Some(room) = self.room else { return at(p.y + over) };
+        let own = at((p.y + over).min((room.floor + room.ceiling) * 0.5));
+        let deck = room.floor - super::ships::lower(room.up, middle, p);
+        if own < p.y && (own > deck - NEAR || p.y > deck + NEAR) {
+            return own;
+        }
+        // (the look goes along the deck, which rises or falls before it in a ship that leans)
+        let high = (middle.y - room.floor).max(own - deck + EDGE);
+        let wall = (self.met)(middle.with_y(room.floor + high), p.with_y(deck + high), DROP_RADIUS);
+        if wall.is_some_and(|(_, n)| n.y < world::FLOOR_NORMAL) { deck } else { own }
+    }
+
+    /// The ground's up under a body at `at` (`ground_up`); in a ship's room the floor's under its middle, as beside a wall the slope of what lies behind that
+    /// would count.
+    fn up(&self, at: Vec3) -> Vec3 {
+        self.room.map_or_else(|| ground_up(at), |room| if room.up.angle_between(Vec3::Y) > MAX_TILT { Vec3::Y } else { room.up })
+    }
+
+    /// Where the middle of a body is stopped that goes from `from` to `to`, and the normal of what stops it: DROP_RADIUS off the walls and the ceiling of a
+    /// ship's room. Its floor is for the body's corners, and the middle of a flat thing is as good as on it, so that only keeps it from going through. Nothing
+    /// stops it outside of a ship's rooms.
+    fn stop(&self, from: Vec3, to: Vec3) -> Option<(Vec3, Vec3)> {
+        /// How far off a floor the middle is kept (m): less than half of the flattest thing. Our own.
+        const SKIN: f32 = 0.002;
+        self.room?;
+        let hit = (self.met)(from, to, DROP_RADIUS)?;
+        if hit.1.y < world::FLOOR_NORMAL { Some(hit) } else { (self.met)(from, to, SKIN) }
+    }
 }
 
 /// Whether a still body is only balanced, not resting: the points it touches the ground with (its
 /// outer points within CONTACT_GAP of the lowest) are one point or one line (their narrower
 /// spread under TIP_WIDTH m), like the Garo fruit on its point or a card on its edge. Then
 /// the way it leans (across, from those points toward its middle), to fall over that way.
-fn balanced(b: &Body, tr: &Transform) -> Option<Vec3> {
+fn balanced(b: &Body, tr: &Transform, meets: &Meets) -> Option<Vec3> {
     let points = b.corners.as_ref()?;
     let (lo, hi) = points.iter().fold((Vec3::MAX, Vec3::MIN), |(l, u), v| (l.min(*v), u.max(*v)));
     let middle = tr.transform_point((lo + hi) * 0.5);
     let world: Vec<Vec3> = points.iter().map(|p| tr.transform_point(*p)).collect();
-    let height = |p: &Vec3| p.y - floor_y(p.x, p.z, p.y + 0.5, world::Body::Thing);
+    let height = |p: &Vec3| p.y - meets.floor(*p, middle, 0.5);
     let low = world.iter().map(height).fold(f32::MAX, f32::min);
     let touching: Vec<Vec2> = world.iter().filter(|p| height(p) < low + CONTACT_GAP).map(|p| p.xz()).collect();
     let n = touching.len() as f32;
@@ -1055,9 +1120,9 @@ fn balanced(b: &Body, tr: &Transform) -> Option<Vec3> {
 /// ground's up (only from a real landing, RIGID_BOUNCE) and friction across it (up to
 /// RIGID_FRICTION of the bounce). Because the push lands on a corner, not the middle, it turns
 /// the box too: a box sliding on one edge tips over and rolls, one landing on a corner flips. In
-/// RIGID_STEPS sub-steps a frame, so it holds together at 15 fps. Returns whether it's touching
-/// the ground.
-fn rigid_step(b: &mut Body, tr: &mut Transform, dt: f32) -> bool {
+/// RIGID_STEPS sub-steps a frame, so it holds together at 15 fps. What holds its middle in a ship's
+/// rooms (`Meets::stop`) it bounces off as off the ground. Returns whether it's touching the ground.
+fn rigid_step(b: &mut Body, tr: &mut Transform, dt: f32, meets: &Meets) -> bool {
     let corners = b.corners.clone().unwrap_or_else(|| {
         let r = b.lift.max(0.05);
         box_corners(Vec3::splat(-r), Vec3::splat(r)).to_vec()
@@ -1070,13 +1135,18 @@ fn rigid_step(b: &mut Body, tr: &mut Transform, dt: f32) -> bool {
                                 3.0 / (half.x * half.x + half.y * half.y));
     let mut rot = tr.rotation;
     let mut com = tr.translation + rot * centre;
-    let up = ground_up(com);
+    let up = meets.up(com);
     let steps = ((dt * RIGID_STEPS as f32 * 15.0).ceil() as usize).clamp(1, 4 * RIGID_STEPS);
     let h = dt / steps as f32;
     let mut touching = false;
     for _ in 0..steps {
         b.velocity.y -= DROP_GRAVITY * h;
+        let was = com;
         com += b.velocity * h;
+        if let Some((at, n)) = meets.stop(was, com) {
+            com = at;
+            b.velocity -= n * (b.velocity.dot(n).min(0.0) * (1.0 + RIGID_BOUNCE));
+        }
         if b.spin.length_squared() > 1e-10 {
             rot = (Quat::from_scaled_axis(b.spin * h) * rot).normalize();
         }
@@ -1085,7 +1155,7 @@ fn rigid_step(b: &mut Body, tr: &mut Transform, dt: f32) -> bool {
         for c in &corners {
             let r = rot * (*c - centre);
             let p = com + r;
-            let depth = floor_y(p.x, p.z, p.y + 0.5, world::Body::Thing) - p.y;
+            let depth = meets.floor(p, com, 0.5) - p.y;
             if depth <= 0.0 {
                 continue;
             }
@@ -1114,9 +1184,11 @@ fn rigid_step(b: &mut Body, tr: &mut Transform, dt: f32) -> bool {
                 b.spin -= inv_i(r.cross(t * jt));
             }
         }
-        // out of the ground
+        // out of the ground (in a ship's room not through what is over it)
+        let was = com;
         com += up * deepest;
         if deepest > 0.0 {
+            com = meets.stop(was, com).map_or(com, |(at, _)| at);
             b.spin *= (1.0 - RIGID_ROLL_DRAG * h).max(0.0);
         }
     }
@@ -1212,12 +1284,15 @@ fn physics(time: Res<Time>, player: Res<Player>, squad: Res<Squad>, mut blasts: 
             b.rest = None;
             b.quiet = 0.0;
         }
+        // (in a large ship's room its walls and ceiling too, #1043)
+        let meets = |b: &Body, tr: &Transform| Meets { a: arena.as_deref(), room: super::ships::indoors(b.middle(tr)), met: &super::ships::into_ship };
         if !b.moving {
             // coming to rest: turning into its lying pose, not snapping to it
             if let Some(rest) = b.rest {
+                let meets = meets(&b, &tr);
                 tr.rotation = tr.rotation.slerp(rest, (1.0 - (-SETTLE_TURN * dt).exp()).min(1.0));
                 // (still on the ground as it turns)
-                tr.translation.y = floor_y(at.x, at.z, at.y + 0.3, world::Body::Thing) + b.contact(tr.rotation);
+                tr.translation.y = meets.floor(at, b.middle(&tr), 0.3) + b.contact(tr.rotation);
                 if tr.rotation.angle_between(rest) < 0.01 {
                     tr.rotation = rest;
                     b.rest = None;
@@ -1225,7 +1300,8 @@ fn physics(time: Res<Time>, player: Res<Player>, squad: Res<Squad>, mut blasts: 
             }
             continue;
         }
-        let touching = rigid_step(&mut b, &mut tr, dt);
+        let meets = meets(&b, &tr);
+        let touching = rigid_step(&mut b, &mut tr, dt, &meets);
         // (#674) fallen out of the world past the edge of a map that ends at its ground: taken out (`take_pickups`)
         if super::editor_edge::fallen_out(tr.translation) {
             if !pickups.fallen.contains(&e) {
@@ -1237,7 +1313,7 @@ fn physics(time: Res<Time>, player: Res<Player>, squad: Res<Squad>, mut blasts: 
         b.quiet = if touching && b.velocity.length() < RIGID_STILL && b.spin.length() < RIGID_STILL_SPIN { b.quiet + dt } else { 0.0 };
         // balanced on a point or an edge isn't resting: it falls the way it leans
         if b.quiet >= RIGID_QUIET {
-            if let Some(lean) = balanced(&b, &tr) {
+            if let Some(lean) = balanced(&b, &tr, &meets) {
                 b.spin += Vec3::Y.cross(lean) * TOPPLE_PUSH;
                 b.quiet = 0.0;
             }
@@ -1248,7 +1324,7 @@ fn physics(time: Res<Time>, player: Res<Player>, squad: Res<Squad>, mut blasts: 
             b.spin = Vec3::ZERO;
             b.moving = false;
             b.quiet = 0.0;
-            b.rest = Some(settle(tr.translation, tr.rotation));
+            b.rest = Some(settle(meets.up(tr.translation), tr.rotation));
             if std::env::var("BF_PICKUP_LOG").is_ok() {
                 println!("{e} came to rest at {:.2} at t {:.2}; the player at {:.2}", tr.translation, player.sim_time, player.position + Vec3::Y * GROUND);
             }
@@ -1307,7 +1383,7 @@ fn put_down(mut commands: Commands, mut moved: Query<(Entity, &PutDown, Option<&
             (Some(mut b), air) => {
                 (b.velocity, b.spin, b.rest, b.quiet, b.moving) = (Vec3::ZERO, Vec3::ZERO, None, 0.0, air);
                 if !air {
-                    tr.rotation = settle(tr.translation, tr.rotation);
+                    tr.rotation = settle(ground_up(tr.translation), tr.rotation);
                     tr.translation.y = floor_y(tr.translation.x, tr.translation.z, tr.translation.y + 0.5, world::Body::Thing) + b.contact(tr.rotation);
                 }
             }
@@ -1355,5 +1431,60 @@ fn late_pickups(mut commands: Commands, game: Res<GameData>, mut pickups: ResMut
                          t.translation, if copy { " (a spawn-trigger's copy)" } else { "" });
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bf_viewer::ship_rooms::bounced;
+
+    /// A gun let go of in a room as low as the Phoenix's cockpit (#1043), 2.3 m, comes to rest on its floor and in it, from whatever height, turned whichever way and
+    /// thrown to whichever side, in a ship that stands and in one that leans: under the ceiling, and on this side of the walls, though one end of it may be in one.
+    /// In one that leans by 17 degrees it may go on creeping along the lower wall, but in the room, and so may a flat thing. Let go of in the same way as outside of
+    /// a ship, where a floor is looked for from 0.5 m over each corner, a gun finds the roof and stays up there.
+    #[test]
+    fn a_gun_in_a_low_room_lies_on_its_floor() {
+        const HIGH: f32 = 2.3;
+        // (4 m wide and 5 m long, as one placed object, 3 m over the ground: its six sides seen from within, and the roof's top 0.1 m over the ceiling)
+        let (x, z, up) = (Vec3::X * 2.0, Vec3::Z * 2.5, Vec3::Y * HIGH);
+        // (it faces the way of a x b)
+        let quad = |at: Vec3, a: Vec3, b: Vec3| [([at - a - b, at + a - b, at + a + b], 0u8), ([at - a - b, at + a + b, at - a + b], 0u8)];
+        let half = up * 0.5;
+        let tris = [quad(Vec3::ZERO, z, x), quad(up, x, z), quad(half - x, half, z), quad(half + x, z, half), quad(half - z, x, half), quad(half + z, half, x),
+                    quad(up + Vec3::Y * 0.1, z, x)].concat();
+        let (gun, flat) = ([Vec3::new(-0.05, -0.1, -0.5), Vec3::new(0.05, 0.1, 0.3)], [Vec3::new(-0.05, -0.005, -0.08), Vec3::new(0.05, 0.005, 0.08)]);
+        // (where its middle is in the room when it has come to rest, by the rule of `physics`, or after 8 s, and whether it has)
+        let fall = |thing: [Vec3; 2], lean: f32, high: f32, tilt: Quat, v: Vec3, indoors: bool| {
+            let ship = Mat4::from_rotation_translation(Quat::from_rotation_z(lean), Vec3::Y * 3.0);
+            let (a, room) = world::Arena::flat(0.0).with_piece(&tris, ship);
+            let met = |from: Vec3, to: Vec3, radius: f32| bounced(&a, room, from, to, radius);
+            let corners = box_corners(thing[0], thing[1]).to_vec();
+            let mut b = Body { velocity: v, spin: Vec3::new(1.0, 2.0, 0.5), lift: 0.0, moving: true, rest: None, corners: Some(corners), quiet: 0.0, jitter: 0.0 };
+            let mut tr = Transform::from_translation(ship.transform_point3(Vec3::new(0.2, high, -0.4))).with_rotation(tilt);
+            for _ in 0..120 {
+                let round = indoors.then(|| super::super::ships::room_round(&a, room, b.middle(&tr))).flatten();
+                let touching = rigid_step(&mut b, &mut tr, 1.0 / 15.0, &Meets { a: Some(&a), room: round, met: &met });
+                b.quiet = if touching && b.velocity.length() < RIGID_STILL && b.spin.length() < RIGID_STILL_SPIN { b.quiet + 1.0 / 15.0 } else { 0.0 };
+                if b.quiet >= RIGID_QUIET {
+                    break;
+                }
+            }
+            (ship.inverse().transform_point3(b.middle(&tr)), b.quiet >= RIGID_QUIET)
+        };
+        for (thing, lean, still) in [(gun, 0.0, true), (gun, 0.2, true), (gun, -0.3, false), (flat, 0.0, false), (flat, 0.3, false)] {
+            for high in [0.4, 1.1, 1.6, 2.0] {
+                for turn in 0..6 {
+                    let tilt = Quat::from_rotation_y(turn as f32) * Quat::from_rotation_x(turn as f32 * 0.5);
+                    for v in [Vec3::ZERO, Vec3::new(0.0, 4.0, 0.0), Vec3::new(5.0, 1.5, 0.0), Vec3::new(-3.0, 2.0, 6.0), Vec3::new(1.0, -6.0, -8.0)] {
+                        let (lies, rests) = fall(thing, lean, high, tilt, v, true);
+                        assert!(lies.x.abs() < 2.0 && lies.z.abs() < 2.5 && (0.0..0.6).contains(&lies.y) && (rests || !still),
+                                "{:?} leaning {lean}, from {high} m, turned {turn}, thrown {v}: at {lies}, at rest {rests}", thing[1]);
+                    }
+                }
+            }
+        }
+        let (lies, _) = fall(gun, 0.0, 1.6, Quat::from_rotation_x(1.5), Vec3::ZERO, false);
+        assert!(lies.y > HIGH - 0.5, "as outside of a ship: {lies}");
     }
 }
