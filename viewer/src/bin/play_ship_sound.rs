@@ -173,7 +173,14 @@ fn mix(craft: Craft, v: f32, inside: f32) -> [(f32, f32); 9] {
     ]
 }
 
-/// Only the occupied pilot station starts voices. On exit the playing sounds wind down. On the ground the crew ships idle on the damped engine and rumble.
+/// How far off (m) the engines of a ship that hangs in the air under a pilot who isn't the player's are heard in full, and from where on no more
+/// (`triggers::sounds::distance_gain`): as far as the chopper's engine is, which has them from e16's sound for its dropship
+/// (play_chopper.rs `ENGINE_MIN`, `ENGINE_MAX`). Measured from the ship's middle, so that they are in full all over its decks. Under the player they
+/// always are.
+const HEARD: (f32, f32) = (30., 50.);
+
+/// Only the occupied pilot station starts voices, and a ship left in the air under its pilot keeps them (`Hovering`). On exit the playing sounds wind down.
+/// On the ground the crew ships idle on the damped engine and rumble.
 #[allow(clippy::too_many_arguments)]
 fn engines(
     mut commands: Commands,
@@ -184,7 +191,8 @@ fn engines(
     player: Res<Player>,
     pilot: Res<Pilot>,
     mode: Res<State<editor::EditorMode>>,
-    mut stations: Query<(Entity, &Station, Has<Airborne>, Option<&mut Motor>)>,
+    mut stations: Query<(Entity, &Station, Has<Airborne>, Option<&mut Motor>, Option<&Hovering>, &Transform)>,
+    ears: Query<&Transform, With<MainCamera>>,
     mut jets: Query<(&mut ship_jets::Engines, &mut Flight)>,
     mut voices: Query<(&mut Voice, Option<&AudioSink>)>,
 ) {
@@ -193,7 +201,7 @@ fn engines(
     let quiet = script::in_cutscene() || *mode.get() == editor::EditorMode::Edit;
     let log = std::env::var_os("BF_SOUND_LOG").is_some();
     let mute = std::env::var_os("BF_MUTE").is_some();
-    for (root, s, up, motor) in &mut stations {
+    for (root, s, up, motor, hovering, at) in &mut stations {
         let shrike = s.craft.shrike();
         let bank = &mut banks.0[shrike as usize];
         bank.prepare(shrike, &game.0, &mut sources);
@@ -201,7 +209,11 @@ fn engines(
             commands.entity(root).insert(Motor::default());
             continue;
         };
-        let ride = pilot.ride.as_ref().filter(|r| r.root == root);
+        let ride = pilot.ride.as_ref().filter(|r| r.root == root).or(hovering.map(|h| &h.0));
+        let heard = match (hovering, ears.single()) {
+            (Some(_), Ok(ears)) => triggers::sounds::distance_gain(ears.translation.distance(at.translation), HEARD.0, HEARD.1),
+            _ => 1.,
+        };
         let cut = quiet || s.lost(&arena);
         let running = ride.is_some() && !cut;
         let boarding = running && !m.running;
@@ -291,7 +303,7 @@ fn engines(
                 (layers[i].0 * (1. + 0.05 * boost), layers[i].1 * (1. + 0.45 * boost))
             };
             // Leave headroom beneath the long take-off and landing recordings.
-            let own = level
+            let own = heard * level
                 * if once {
                     1.
                 } else if shrike {

@@ -223,7 +223,7 @@ pub fn hit(u: &mut Player, game: &Game, cause: &chatter::Cause) {
         if log {
             // (#561: held in a hummer's seat, play_vehicle_riders.rs, lying limp thrown out of one, #668, play_vehicle_seated.rs, or by a
             // script or a test hook: the log says which)
-            let by = if super::vehicle_riders::aboard(u) { "in a hummer's seat" }
+            let by = if super::vehicle_riders::aboard(u) { "in a vehicle's seat" }
                 else if super::vehicle_seated::lying(u) { "lying limp, thrown out of a hummer" }
                 else { "a script's or a test hook's" };
             println!("t={:.2} hit reaction {}: held in place ({by}): no goal runs, nothing", u.sim_time, unit_name(u));

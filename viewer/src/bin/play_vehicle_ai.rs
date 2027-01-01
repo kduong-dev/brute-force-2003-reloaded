@@ -251,7 +251,8 @@ impl SeatPoints {
 /// under the hips). Where the AI sees each one sitting (a rider drawn seated, #668, by its posed pelvis and head instead:
 /// play_vehicle_seated.rs `points`), where play_vehicle_riders.rs puts a rider's pelvis (#561) and where play_vehicle_seated.rs seats it.
 /// A chopper's pilot's (#985) is its cockpit's own (play_cockpit_design.rs `HIPS`), whatever the hull and the doors; no AI sees him there.
-/// A transport's cabin chair's (#973) is its chair's (play_chopper_board.rs `CHAIRS`, `CHAIR_HIPS`), on the cabin floor.
+/// A transport's cabin chair's (#973) is its chair's (play_chopper_board.rs `CHAIRS`, `CHAIR_HIPS`), on the cabin floor, and one of a ship's
+/// (#982, #983) its chair's there (`bf_viewer::ship_rooms::seats`), in the ship's frame.
 pub(super) fn seat_points(seat: Seat, place: Mat4, lo: Vec3, hi: Vec3, door_z: f32) -> SeatPoints {
     let l = seat_local(seat, lo, hi, door_z);
     SeatPoints { hips: place.transform_point3(l.hips), head: place.transform_point3(l.head), feet: place.transform_point3(l.feet) }
@@ -278,28 +279,38 @@ pub(super) fn seat_local(seat: Seat, lo: Vec3, hi: Vec3, door_z: f32) -> SeatPoi
             let floor = super::chopper_move::CF;
             (x, z, (floor, floor + super::chopper_board::CHAIR_HIPS, floor + super::chopper_board::CHAIR_HIPS + SEAT_HEAD - SEAT_HIPS), 0.0)
         }
+        Seat::Ship(model, i) => {
+            // (the deck under his hips; a number past the ship's seats is no seat: the ship's middle)
+            let at = model.seats().get(i).map_or(Vec3::ZERO, |s| s.place().translation);
+            let hips = at.y + bf_viewer::ship_rooms::seats::HIPS.0;
+            (at.x, at.z, (at.y, hips, hips + SEAT_HEAD - SEAT_HIPS), 0.0)
+        }
     };
     SeatPoints { hips: Vec3::new(x, hips, z), head: Vec3::new(x, head, z), feet: Vec3::new(x + feet, floor, z) }
 }
 
 /// Where a kneeling rider's feet are in `seat` (#668, play_vehicle_seated.rs: a model with digitigrade legs, the Shrikes'), in the hummer's
 /// own frame: in the back on the bed's floor `BED_KNEEL_SIDE` from the middle line on the seat's side. Nobody kneels in the cab since its
-/// seats are there (#984), nor in a chopper; its feet there are the seat's own.
+/// seats are there (#984), nor in a chopper or a ship; its feet there are the seat's own.
 pub(super) fn kneel_local(seat: Seat, lo: Vec3, hi: Vec3, door_z: f32) -> Vec3 {
     let middle = (lo.x + hi.x) * 0.5;
     match seat {
-        Seat::Driver | Seat::Front | Seat::Pilot | Seat::Chair(_) => seat_local(seat, lo, hi, door_z).feet,
+        Seat::Driver | Seat::Front | Seat::Pilot | Seat::Chair(_) | Seat::Ship(..) => seat_local(seat, lo, hi, door_z).feet,
         Seat::BackLeft => Vec3::new(middle - BED_KNEEL_SIDE, BED_FLOOR, BED_Z),
         Seat::BackRight => Vec3::new(middle + BED_KNEEL_SIDE, BED_FLOOR, BED_Z),
     }
 }
 
 /// Where the AI sees `u`, if `u` sits in the player's hummer (play_vehicle_riders.rs `aboard`: the driver, the body parked in the ride,
-/// or a rider, #561), whose seats `watch` has placed: its seat's points. None for anyone else, and for one aboard before the ride's first
-/// `watch`.
+/// or a rider, #561), whose seats `watch` has placed, or in a large ship (play_ship_seats.rs `points`, where its seat last was): its seat's
+/// points. None for anyone else, one who flies a ship among them (he is safe in there, and nobody's target), and for one aboard before the
+/// ride's first `watch`.
 pub(super) fn seat_of(u: &Player) -> Option<SeatPoints> {
     if !vehicle_riders::aboard(u) {
         return None;
+    }
+    if let Some(points) = super::ship_seats::points(u) {
+        return Some(points);
     }
     let who = u.who();
     SEATS.lock().ok()?.as_ref()?.list.iter().find(|s| s.0 == who).map(|s| s.2)

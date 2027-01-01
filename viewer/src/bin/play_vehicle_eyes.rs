@@ -41,6 +41,7 @@
 
 use std::f32::consts::PI;
 
+use super::ship_kit::Model;
 use super::vehicle_camera::{heading_of, lag_share, spring_back, STICK_TURN};
 use super::vehicle_gunners;
 use super::vehicle_riders::{self, Seat};
@@ -74,6 +75,13 @@ struct Room {
 const CAB: Room = Room { up: (2.0, 2.08), along: (-0.5, -0.3) };
 /// The cockpit's: **a fit**. Everybody's own are near it; the canopy's glass is 0.45 m over it, and the gun sight's pane 1.25 ahead.
 const COCKPIT: Room = Room { up: (3.88, 4.02), along: (-5.46, -5.05) };
+/// A ship's seat's, in the seat's own frame (`bf_viewer::ship_rooms::seats`: over its deck, and ahead of the hips): **a fit**. Nothing but the
+/// chair is near a sitter's head there, so it is what keeps the eyes off the chair's back and short of the desks.
+const SHIP: Room = Room { up: (1.3, 1.6), along: (-0.4, -0.1) };
+/// The same of the seats right at a ship's windscreen, the two pilots' of the Phoenix and the Atlas's pilot's: **a fit**, for the ground to be seen
+/// over its foot and the sky under its top by everybody. Hawk's own eyes, 1.3 up, had the Phoenix's wall before the ground. In the Phoenix one sees from
+/// 13 degrees under the horizon to 11 over it at the lower end and from 16 to 8 at the upper; in the Atlas, over her nose, from 9 to 16 and from 10 to 12.
+const WINDSCREEN: Room = Room { up: (1.45, 1.52), along: (-0.4, -0.1) };
 
 /// The room the eyes have in `seat`; None in the hummer's bed, which is open, and on the transport's cabin chairs, which only the squad's
 /// mates ever sit in (the player never does, #973).
@@ -81,6 +89,8 @@ fn room(seat: Seat) -> Option<Room> {
     match seat {
         Seat::Driver | Seat::Front => Some(CAB),
         Seat::Pilot => Some(COCKPIT),
+        Seat::Ship(Model::Phoenix, 0 | 1) | Seat::Ship(Model::Atlas, 0) => Some(WINDSCREEN),
+        Seat::Ship(..) => Some(SHIP),
         Seat::BackLeft | Seat::BackRight | Seat::Chair(_) => None,
     }
 }
@@ -104,7 +114,7 @@ fn limits(seat: Seat, leant: f32) -> Option<Limits> {
     const ROUND: f32 = 1.75;
     const OUT: f32 = 2.97;
     match seat {
-        Seat::Driver | Seat::Pilot => Some(Limits { left: ROUND, right: ROUND, down: 1.1, up: 0.9 }),
+        Seat::Driver | Seat::Pilot | Seat::Ship(..) => Some(Limits { left: ROUND, right: ROUND, down: 1.1, up: 0.9 }),
         Seat::Front => Some(Limits { left: ROUND, right: ROUND + (OUT - ROUND) * leant, down: 1.1, up: 0.9 }),
         Seat::BackLeft | Seat::BackRight | Seat::Chair(_) => None,
     }
@@ -187,6 +197,22 @@ pub(super) fn placed((hips, over): (Vec3, Vec3), seat: Seat, neck: Option<Vec3>,
 /// `placed` for `p` in `seat` of `v`.
 fn local(p: &Player, v: &Vehicle, seat: Seat, turn: f32) -> Vec3 {
     placed(vehicle_seated::eyes(p, v, seat), seat, vehicle_seated::neck(p, v, seat), vehicle_seated::leant(p), turn)
+}
+
+/// Where the eyes of `p` are (m, the ship's frame) in seat `i` of a ship of `model`, its head turned `turn` from the way the chair faces (radians,
+/// + to the left): as `placed`, in the seat's own frame. None for a number past the ship's seats.
+pub(super) fn in_ship(p: &Player, model: Model, i: usize, turn: f32) -> Option<Vec3> {
+    let (seat, place) = (Seat::Ship(model, i), model.seats().get(i)?.place());
+    let (hips, over) = vehicle_seated::eyes(p, vehicle_seated::Hull::default(), seat);
+    let hips = place.compute_affine().inverse().transform_point3(hips);
+    Some(place.transform_point(placed((hips, over), seat, None, 0.0, turn)))
+}
+
+/// How far round from the way its chair faces, and how far up, one may look from a ship's seat (`limits`): `look` (yaw + to the left, pitch + up;
+/// radians) held within that, at the nearer end past it.
+pub(super) fn held(look: Vec2) -> Vec2 {
+    let Some(l) = limits(Seat::Ship(Model::Atlas, 0), 0.0) else { return look };
+    Vec2::new(wrap_angle(look.x).clamp(-l.right, l.left), look.y.clamp(-l.down, l.up))
 }
 
 /// The aim `yaw` (radians) of one who shoots from its seat, a frame on: turned with its vehicle, whose heading was `was` and is `heading`,
@@ -278,6 +304,11 @@ impl Eyes {
         let at = local(p, v, seat, self.look.x);
         (self.turn, self.last) = (Some(base), Some(at));
         (place.transform_point3(at), base * Quat::from_euler(EulerRot::YXZ, self.look.x, self.look.y, 0.0))
+    }
+
+    /// How far round he looks, and up, as `swing` has left it (radians): a ship's pilot's, whose view is placed elsewhere (play_ship_seats.rs).
+    pub(super) fn look(&self) -> Vec2 {
+        self.look
     }
 
     /// Whether the frame's picture is from these eyes (the pilot's HUD has one for them, #1036: play_flight_hud.rs).
@@ -415,7 +446,7 @@ mod tests {
     fn the_eyes_are_within_their_seats_room() {
         let near = |seat: Seat, r: &Room, at: Vec3| at.y >= r.up.0 - 1e-5 && at.y <= r.up.1 + 1e-5 && at.z >= r.along.0 - 1e-5 && at.z <= r.along.1 + 1e-5
             || panic!("{seat:?}: {at}");
-        for seat in [Seat::Driver, Seat::Front, Seat::Pilot] {
+        for seat in [Seat::Driver, Seat::Front, Seat::Pilot, Seat::Ship(Model::Phoenix, 1), Seat::Ship(Model::Atlas, 1)] {
             let r = room(seat).unwrap();
             for (up, along) in [(-0.5, -0.5), (0.0, 0.0), (0.5, 0.5)] {
                 let hips = Vec3::new(0.5, r.up.0 - 0.8, r.along.0 + 0.2);

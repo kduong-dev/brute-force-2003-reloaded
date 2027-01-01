@@ -9,13 +9,13 @@ use bevy::math::{Mat4, Quat, Vec2, Vec3Swizzles};
 
 use super::front::{BED, BELLY, JOINT, OPENING};
 use super::hull::{GROUND, SOLES};
-use super::props::{furnish, props};
+use super::props::{furnish, props, SEATS};
 use super::rooms::{COCKPIT, DECK, HOLD, REAR, REAR_BAY, SCREENS, SHELF, STANDING, WAY_IN};
 use super::*;
 use crate::arena::{Arena, Mover};
 use crate::bf::character::Game;
 use crate::ship_rooms::body::{HEIGHT, RADIUS, STEP_UP};
-use crate::ship_rooms::checks::{by_square, eight_ways, geoset, grenades_stay_in, leaning, leap, meet, plate, searched, side_by_side, step, stride, walk, ways, windows_are_glass, Jumps, Search, Site, EVERY, SOME,
+use crate::ship_rooms::checks::{by_square, eight_ways, every_chair_is_a_seat, geoset, grenades_stay_in, leaning, leap, meet, plate, searched, seats_are_right, side_by_side, step, stride, walk, ways, windows_are_glass, Jumps, Search, Site, EVERY, SOME,
                                 SOME_ON_A_SLOPE, STRIDE};
 use crate::ship_rooms::clip::{area, fan};
 use crate::ship_rooms::furniture::{kinds, Furniture, Stock};
@@ -805,6 +805,18 @@ fn a_body_is_right_after_every_jump() {
         right_everywhere(&parked, Search { jumps: Some(EVERY), ..SEARCHES[0] });
     }
     right_on_slopes(&[2.0, 4.0, MOST_LEAN], Jumps { apart: 1, ..SOME_ON_A_SLOPE });
+}
+
+/// Every chair in the ship is a seat, and each can be got to, sat down in and left again (`seats_are_right`), on level ground and in a ship that
+/// leans as far as one may.
+#[test]
+fn each_seat_can_be_taken_and_left() {
+    every_chair_is_a_seat("the Phoenix", &props(), &SEATS);
+    let Some(parked) = real() else { return };
+    seats_are_right(&parked, &SEATS, SEARCHES[0]);
+    for down in [Vec3::NEG_Z, Vec3::Z, Vec3::X] {
+        seats_are_right(&parked, &SEATS, Search { lean: leaning(down, MOST_LEAN), from: Vec3::new(0.0, DECK, -6.6), ..SEARCHES[0] });
+    }
 }
 
 /// How high the rooms are over whoever walks in them, for the tall ones: over every place a body gets to on foot nothing drawn is lower than

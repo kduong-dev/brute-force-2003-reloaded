@@ -20,6 +20,7 @@ use crate::ship_rooms::furniture::{Furniture, Kind, Prop, Stock};
 use crate::ship_rooms::kinds::{
     consoles, section, BARREL, BUNKS, CABINET, CABINETS_END, CHAIR, CONSOLE, CRATE, DESKS_END, FUEL_CAN, GAS_CYLINDER, LAMP, LOCKERS, OPEN_PANEL, WALL_PANEL,
 };
+use crate::ship_rooms::seats::Seat;
 use crate::ship_rooms::skin::Stretches;
 use crate::ship_rooms::walls::{CLEAR, OUT_OF_REACH, OVER_A_JUMP};
 use crate::ship_rooms::Lamp;
@@ -87,6 +88,22 @@ const BUNKS_OUT: f32 = 0.435;
 /// How far (m) a flat piece is in front of the board it is on.
 const HAIR: f32 = 0.004;
 
+/// The ship's seats, all its chairs: the pilot's first, in the cockpit's middle, and two rows of two behind it; the gunner's at his desk across the
+/// nose, and two a side behind him, that face each other; and the one in the crew room, at the stations to starboard.
+pub const SEATS: [Seat; 11] = [
+    Seat::new("pilot", (0.0, COCKPIT_DECK, -10.7), 90.0),
+    Seat::new("cockpit, front left", (-1.4, COCKPIT_DECK, -9.15), 90.0),
+    Seat::new("cockpit, front right", (1.4, COCKPIT_DECK, -9.15), 90.0),
+    Seat::new("cockpit, rear left", (-1.4, COCKPIT_DECK, -7.9), 90.0),
+    Seat::new("cockpit, rear right", (1.4, COCKPIT_DECK, -7.9), 90.0),
+    Seat::new("gunner", (0.0, MAIN_DECK, -17.4), 90.0),
+    Seat::new("gunner's room, front left", (-3.27, MAIN_DECK, -16.15), 0.0),
+    Seat::new("gunner's room, rear left", (-3.27, MAIN_DECK, -14.95), 0.0),
+    Seat::new("gunner's room, front right", (3.27, MAIN_DECK, -16.15), 180.0),
+    Seat::new("gunner's room, rear right", (3.27, MAIN_DECK, -14.95), 180.0),
+    Seat::new("crew room", (1.15, UPPER_DECK, 4.5), 0.0),
+];
+
 /// The rows of `props` as they are written down.
 struct Rows(Vec<Prop<Room>>);
 
@@ -121,6 +138,10 @@ impl Rows {
 pub fn props() -> Vec<Prop<Room>> {
     let mut r = Rows(vec![]);
     let (deck, up) = (MAIN_DECK, UPPER_DECK);
+    // the seats, each lit by the lamps of the room it is in
+    for s in &SEATS {
+        r.put(CHAIR, if s.at.y < up { Room::Main } else { Room::Upper }, s.at.into(), s.turn, 1.0);
+    }
     // the galleries: lockers with a cabinet of the console wall between them, a crate with a panel on the wall over it, stores before the well
     // (what has a wall behind it stands at that: the two in front as far as their tops let them, `LOCKERS_BACK`)
     for s in [-1.0, 1.0] {
@@ -135,13 +156,8 @@ pub fn props() -> Vec<Prop<Room>> {
     r.put(GAS_CYLINDER, Room::Main, (4.2, deck, -5.3), 0.0, 1.0);
     r.put(BARREL, Room::Main, (2.35, deck, -4.3), 0.0, 1.0);
     r.put(BARREL, Room::Main, (2.35, deck, -3.75), 50.0, 1.0);
-    // the gunner's room: two seats a side, the gunner's, the long desk across the nose with a console on each side of him, and behind it two
-    // cabinets against the wall
-    for z in [-14.95, -16.15] {
-        r.put(CHAIR, Room::Main, (-3.27, deck, z), 0.0, 1.0);
-        r.put(CHAIR, Room::Main, (3.27, deck, z), 180.0, 1.0);
-    }
-    r.put(CHAIR, Room::Main, (0.0, deck, -17.4), 90.0, 1.0);
+    // the gunner's room: the long desk across the nose before his seat with a console on each side of him, and behind it two cabinets against
+    // the wall
     r.put(DESK, Room::Main, (0.0, deck, -18.62), 90.0, 1.0);
     for s in [-1.0, 1.0] {
         r.put(CONSOLE, Room::Main, (s * 2.45, deck, -17.8), 90.0 - 75.0 * s, 0.8);
@@ -177,13 +193,8 @@ pub fn props() -> Vec<Prop<Room>> {
         r.along(cabinet(s, CABINET), Room::Main, s, &engine_room::SIDE_CABINET, (CABINETS_END - DESKS_END, CABINET));
         r.sized(console, Room::Main, (s * (from + to) / 2.0, up + CABINET / 2.0, engine_room::WALL - DESK_OUT.1 * deep), 180.0, Vec3::new((to - from) / DESKS_END, 1.0, deep));
     }
-    // the cockpit: the pilot's seat and two rows of two behind it, five consoles under the windscreen, two more along each side, and a
-    // cabinet on each side of the doorway behind them
+    // the cockpit: five consoles under the windscreen, two more along each side, and a cabinet on each side of the doorway behind the seats
     let front = COCKPIT_DECK;
-    r.put(CHAIR, Room::Upper, (0.0, front, -10.7), 90.0, 1.0);
-    for (s, z) in [(-1.4, -9.15), (1.4, -9.15), (-1.4, -7.9), (1.4, -7.9)] {
-        r.put(CHAIR, Room::Upper, (s, front, z), 90.0, 1.0);
-    }
     for x in [-1.18, -0.59, 0.0, 0.59, 1.18] {
         r.put(CONSOLE, Room::Upper, (x, front + 0.02, -11.72), 90.0 - 6.0 * x, 0.62);
     }
@@ -202,7 +213,6 @@ pub fn props() -> Vec<Prop<Room>> {
     for z in [3.3, 4.5, 5.7] {
         r.put(CONSOLE, Room::Upper, (2.35, up, z), 0.0, 0.92);
     }
-    r.put(CHAIR, Room::Upper, (1.15, up, 4.5), 0.0, 1.0);
     r.put(TABLE, Room::Upper, (TABLE_AT.x, up, TABLE_AT.y), 90.0, 0.72);
     r.put(LOCKERS, Room::Upper, (-3.34, up, 6.455), 0.0, 0.74);
     // (their stretch along the ship, or across it: what they are in the game, 4.38 m)

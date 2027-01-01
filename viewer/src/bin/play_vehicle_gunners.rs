@@ -95,10 +95,11 @@ const PIVOT_OVER: f32 = 0.6;
 static SAID: Mutex<Vec<(Who, String)>> = Mutex::new(Vec::new());
 
 /// Whether `p` is the controlled character (`Player::controlled`) in a passenger's seat it aims and fires from (see the module notes),
-/// whether or not anything holds its controls just now (`gunner`): it rides in one (play_vehicle_riders.rs `rides`), is drawn there
-/// (play_vehicle_seated.rs `shown`) and lives. The driver, and a rider that rides hidden, have the ride's view (#561).
+/// whether or not anything holds its controls just now (`gunner`): it rides in one (play_vehicle_riders.rs `in_ride`), is drawn there
+/// (play_vehicle_seated.rs `shown`) and lives. The driver, and a rider that rides hidden, have the ride's view (#561). None of a large ship's
+/// seats is one, its gunner's neither: nobody fires from there (play_ship_seats.rs).
 pub(super) fn gunners_seat(p: &Player) -> bool {
-    p.controlled && vehicle_riders::rides(p) && super::vehicle_seated::shown(p) && !p.dead
+    p.controlled && vehicle_riders::in_ride(p) && super::vehicle_seated::shown(p) && !p.dead
 }
 
 /// Whether `p` aims and fires from a passenger's seat (`gunners_seat`): nothing else holds its controls (a cutscene, a squad deathmatch's
@@ -118,9 +119,10 @@ pub(super) fn own_view(p: &Player) -> bool {
 }
 
 /// Whether the ride's chase view is `p`'s picture (play_vehicle_camera.rs `place_view`): aboard the player's hummer (play_vehicle_riders.rs
-/// `aboard`) and without a view of its own from its seat (`own_view`).
+/// `aboard`) and without a view of its own from its seat (`own_view`). So is it for whoever flies a ship (play_ship_flight.rs `fly`); one who
+/// only sits in it has his own follow camera there (play_ship_seats.rs).
 pub(super) fn chase_view(p: &Player) -> bool {
-    vehicle_riders::aboard(p) && !own_view(p)
+    vehicle_riders::aboard(p) && !own_view(p) && !super::ship_seats::sits(p)
 }
 
 /// Whether `p` may use its gun's scope where it is (play.rs `scope_levels`): not as the gunner in the hummer's front passenger's seat
@@ -135,7 +137,7 @@ pub(super) fn scopes(p: &Player) -> bool {
 /// The placed objects a rider's own aim and shots pass (`step_player`'s crosshair ray and `past`, play_brain.rs's aim helper): the
 /// hummer it rides and its cargo (play_vehicle_ai.rs `ride_objects`) while `p` rides in a passenger's seat; none for anyone else.
 pub(super) fn ride_past(p: &Player) -> Vec<u32> {
-    if vehicle_riders::rides(p) { vehicle_ai::ride_objects() } else { vec![] }
+    if vehicle_riders::in_ride(p) { vehicle_ai::ride_objects() } else { vec![] }
 }
 
 /// The test of whether a shot fired by `owner` passes a body (play.rs `update_player`'s bodies hit, play_bolts.rs `units_met`): one fired
@@ -144,7 +146,7 @@ pub(super) fn ride_past(p: &Player) -> Vec<u32> {
 /// or a bolt's sweep, not again for each body.
 pub(super) fn spares(owner: Option<Who>) -> impl Fn(&Player) -> bool {
     let from_a_seat = owner.is_some_and(|w| vehicle_riders::riders().iter().any(|&(r, _)| r == w));
-    move |u: &Player| from_a_seat && vehicle_riders::aboard(u)
+    move |u: &Player| from_a_seat && vehicle_riders::aboard(u) && !super::ship_seats::sits(u)
 }
 
 /// A ride's end and the map's (play_vehicle_riders.rs `all_out`, `forget`): the log's last lines (`SAID`) are let go, so each rider's
@@ -160,16 +162,16 @@ pub(super) fn forget() {
 /// `sight`. A bed rider fires at the first of the hostiles it may fire at (`candidates`: its target first, else the nearest) whose line
 /// from its gun is clear (`line_from_gun`); with none it turns its gun up onto the target, or onto `toward`, and holds its fire. The
 /// front passenger leans out of its window only for a clear shot (`think_front`). The driver, a rider not drawn in its seat, a transport's
-/// cabin-chair sitter (#973) and a friendly NPC that doesn't fight are only held still; so is one with nothing to fire at or turn to, as
-/// #561 left it.
+/// cabin-chair sitter (#973), one who sits in a ship and a friendly NPC that doesn't fight are only held still; so is one with nothing to fire
+/// at or turn to, as #561 left it.
 pub(super) fn think(m: &mut Player, me: usize, sight: &[Seen], target: Option<Vec3>, toward: Option<Vec3>, game: &Game, dt: f32) {
     // (last frame's aim: a fight that ends lets the gun go, `ai_fire`; the front passenger keeps its gun on it while it holds out)
     let was_at = m.ai_target;
     vehicle_riders::still(m);
     let Some(seat) = vehicle_riders::riding_in(m) else { return };
     // (#973: a transport's cabin chair is no gunner's seat: its guns are down and its model is posed sitting for the chair alone; it is held
-    // still, as the driver is)
-    if matches!(seat, Seat::Chair(_)) || !super::vehicle_seated::shown(m) || m.npc.is_some_and(|n| !n.fight) {
+    // still, as the driver is. Nor is any of a large ship's)
+    if matches!(seat, Seat::Chair(_) | Seat::Ship(..)) || !super::vehicle_seated::shown(m) || m.npc.is_some_and(|n| !n.fight) {
         return;
     }
     // (its target as its gates left it: the one they let through, else the one the muzzle corridor or its orders refused it)
@@ -549,7 +551,7 @@ pub(super) fn gate(p: &mut Player, point: Vec3) {
 /// meets the hummer it rides (`meets_own`) or another body in it (`crosses_aboard`), as a burst's next round can after the aim's check
 /// (`think`, `gate`) let its first go. None held for anyone not in a passenger's seat.
 pub(super) fn holds_shot(p: &Player, origin: Vec3, target: Vec3) -> bool {
-    if !vehicle_riders::rides(p) {
+    if !vehicle_riders::in_ride(p) {
         return false;
     }
     let held = meets_own(origin, target) || crosses_aboard(origin, target, p.who()).is_some();

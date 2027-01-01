@@ -498,9 +498,10 @@ fn boom_of(game: &Game, p: &Player) -> (f32, Vec3) {
 /// height (char+0x48c), x CROUCH_PIVOT kneeling or going down to it (the motion state 6 or 7, or 6
 /// queued: take07's pivot goes down with the crouch's transition and up with the stand's). The
 /// player in a hummer's front passenger's seat has the demo's own over the cab's roof (#679,
-/// play_vehicle_gunners.rs `pivot`), its seat's being inside the cab.
+/// play_vehicle_gunners.rs `pivot`), its seat's being inside the cab, and one who sits in a ship his
+/// own over his chair (#983, play_ship_seats.rs `pivot`).
 fn wanted_pivot(p: &Player) -> Vec3 {
-    if let Some(at) = super::vehicle_gunners::pivot(p) {
+    if let Some(at) = super::vehicle_gunners::pivot(p).or_else(|| super::ship_seats::pivot(p)) {
         return at;
     }
     pivot_with(p, if crouched(p) { CROUCH_PIVOT } else { 1.0 })
@@ -916,6 +917,8 @@ pub fn update(p: &mut Player, game: &Game, dt: f32, eye: Option<Eye>) -> (Vec3, 
     // (#714) in the third person, the eye is held under the rock of the map editor's volume ground, its ceiling looked for
     // from the character's middle (`under_rock`): on a cut's frame too
     let middle = p.position.y + GROUND + p.height.max(0.0) + super::BODY_HEIGHT * 0.5;
+    // (#983: and from over the back of the chair, for one who sits in a ship)
+    let middle = super::ship_seats::over_his_chair(p).unwrap_or(middle);
     let mid = eye.is_none().then_some(middle);
     let held = |at: Vec3| mid.map_or(at, |m| under_rock(at, m));
     let rig = &mut p.rig;
@@ -1247,6 +1250,24 @@ pub(super) fn carry_deck(p: &mut Player, view: &mut Transform, dy: f32) {
     rig.pivot.y += dy;
     rig.height.inner += dy;
     rig.height.outer += dy;
+}
+
+/// Carry the follow camera along with one who sits in a ship (#983) as she goes from `from` to `to`, her heading turned by `turned`
+/// (radians) in that: all that it has of the world goes with her frame, so that it hangs behind him and eases on as if she stood still,
+/// and stays upright when she leans. As `carry_deck` after the frame's camera, and with a view of its own, BF_VIEW_AT's, left alone.
+pub(super) fn carry_seat(p: &mut Player, view: &mut Transform, from: &Transform, to: &Transform, turned: f32) {
+    let rig = &mut p.rig;
+    let by = to.compute_affine() * from.compute_affine().inverse();
+    let (round, drawn, height) = (Quat::from_rotation_y(turned), view.translation == rig.at, rig.pivot.y);
+    for at in [&mut rig.at, &mut rig.pivot, &mut rig.leash.inner, &mut rig.leash.outer] {
+        *at = by.transform_point3(*at);
+    }
+    rig.turn = round * rig.turn;
+    rig.height.inner += rig.pivot.y - height;
+    rig.height.outer += rig.pivot.y - height;
+    if drawn {
+        *view = view.with_translation(rig.at).with_rotation(round * view.rotation);
+    }
 }
 
 /// The view to draw: the camera's, turned BF_VIEW_YAW about the pivot (a test hook: the aim and the

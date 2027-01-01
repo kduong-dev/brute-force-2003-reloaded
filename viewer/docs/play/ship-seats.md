@@ -1,0 +1,151 @@
+*Part of [play/](README.md).*
+
+## Sitting in the large ships (#982, #983)
+
+Every chair that stands in the Atlas ([troop-ship.md](../maps/troop-ship.md)) and in the Phoenix ([phoenix.md](../maps/phoenix.md)) is a seat. The
+player sits down in it with the use button and gets up with it, on the ground and in the air, and goes along with the ship meanwhile. With the
+first-person view on (P, [first-person.md](first-person.md)) he sees from his own eyes there, at the controls too. **Reloaded's own**, all of it:
+nobody sits down in the game. Flying the ships is on [vehicles.md](vehicles.md#large-aircraft), and the seats of the hummer and the choppers are on
+[squad/riding.md](../squad/riding.md).
+
+### The seats
+
+Nineteen: the lists are `phoenix::props::SEATS` and `troop_ship::props::SEATS`, and the furniture is put down by them, so that a chair that is moved
+there takes its seat along. The places are the middle of the chair's foot in the ship's own frame (x to the right, the nose at -z; m). Bunks aren't
+seats.
+
+| The Phoenix | Seat | x, z | Faces |
+|---|---|---|---|
+| 0 | the pilot's: the controls | -0.95, -8.7 | the nose |
+| 1 | the copilot's | 0.95, -8.7 | the nose |
+| 2, 3 | cabin, front left and right | -2.2 and 2.2, -6.1 | the nose |
+| 4, 5 | cabin, middle left and right | -2.2 and 2.2, -4.65 | the nose |
+| 6, 7 | cabin, rear left and right | -2.2 and 2.2, -3.2 | the nose |
+
+| The Atlas | Seat | x, z | Faces |
+|---|---|---|---|
+| 0 | the pilot's: the controls | 0, -10.7 | the nose |
+| 1, 2 | cockpit, front left and right | -1.4 and 1.4, -9.15 | the nose |
+| 3, 4 | cockpit, rear left and right | -1.4 and 1.4, -7.9 | the nose |
+| 5 | the gunner's, in the room in the nose | 0, -17.4 | the nose |
+| 6, 7 | gunner's room, front and rear left | -3.27, -16.15 and -14.95 | to the right |
+| 8, 9 | gunner's room, front and rear right | 3.27, -16.15 and -14.95 | to the left |
+| 10 | crew room, at the stations | 1.15, 4.5 | to the right |
+
+No seat but the pilot's has any controls, and the gunner's and the copilot's no guns.
+
+### The rules
+
+* **Sitting down**: E (the pad's X) held for 0.3 s at a free seat, with the prompt "Hold [X] to sit down." and its ring. It is the nearest free seat
+  he can get to (`play_ship_seats.rs` `pick`): up to 1.25 m from the middle of its chair, on its deck or a step under it, with no wall and nothing
+  higher than a chair in between. The pilot's seat is offered up to 1.9 m off, as before, and only while no other seat is nearer, so beside the
+  copilot's seat it is that one.
+* **A seat that is taken** has no prompt. Somebody at the pilot's seat who isn't the player keeps everybody else from flying.
+* **Getting up**: a press of E (X). He stands where he sat down from, or else at the nearest place round the chair where nothing solid is, nobody
+  stands and a way leads on (`ship_rooms::seats` `beside`). With no such place he stays in his seat and reads "No room to get up." How to get up is
+  on the screen for the first 5 s. The press does nothing else, and the one that sat him down neither.
+* **In the seat** he looks round with the mouse or the right stick. He can't shoot, throw, use a skill or an item, or switch guns there, and his hands
+  lie on his thighs.
+* **The pilot** sits in his chair, and is drawn there. He flies as before (hold E, G for the legs, R for the ramp). Press E to leave the controls: he
+  stands beside his chair, looking ahead. In the air the ship falls then, as before.
+* **A change of character** leaves the other one sitting. A passenger just stays. The pilot stays at the controls too: on the ground nothing happens,
+  and in the air the ship slows down and hovers where she is with her engines on. As soon as the player is him again he has the controls.
+* **Orders**: a squad mate who is told to move somewhere gets up first, and in the air only once the ship stands on the ground. Nobody sits down by
+  himself, and nobody finds his own way aboard.
+* **Who can't**: the hounds and the Shadoon have no seated pose. They get no prompt at a passenger's seat.
+* **Harm**: whoever sits can be seen, shot and hurt as those who stand aboard; the one who flies can't, as before. Who dies in his seat falls beside it.
+  When the ship is shot down he falls with those aboard from where his seat was. A new round, another map and the map editor end it all.
+
+### How it is drawn
+
+A sitter is posed as the riders of the choppers are (play_vehicle_seated.rs, play_vehicle_cab_pose.rs): by the body's own hips, knees and feet, on the
+chair of the chopper's cockpit, which is the ships' too. His feet stand on the deck as far ahead as the seat has room for his toes (`Seat::toes`:
+the pedals of the Phoenix's pilots are 0.68 m before the hips, the step before the front two in the cabin 0.78).
+
+**The third person's camera** turns round a point over his seat, as high as his head is when he stands there, or 0.45 m under a low ceiling
+(`play_ship_seats.rs` `pivot`): round his own head the chair's back would fill the picture. Many of the seats have a wall at their back or beside them,
+so as he sits down the camera turns to the nearest heading with room for the whole of its distance, as it does at a change of character and beside a
+chopper (play.rs `clear_follow_yaw`). He can turn it from there.
+
+### The view with his own eyes (#1002)
+
+* **The same view as in the hummer and the chopper** ([there](vehicles.md#vehicles-the-view-from-the-seats-1002)), by the same code
+  (play_vehicle_eyes.rs, play_first_person.rs): the eyes at a fixed place over the seat, the head cut out of the body and the rest left as it sits, the
+  look up to 100 degrees to either side, 63 down and 52 up from the way the chair faces. P switches it in the seat. What P last said holds on: who
+  walked aboard in first person sits down in it and gets up in it, looking the way he looked.
+* **It is fixed to the ship**, as in the chopper: the cabin stands still, and the horizon tilts. In the third person the follow camera stays upright,
+  turns with the ship's heading and moves with her.
+* **Where the eyes are**: a body's own, measured on its pose, within 1.3 to 1.6 m over the deck. At the windscreens (the Phoenix's two front seats, the
+  Atlas's pilot) it is 1.45 to 1.52, a fit: lower, and the sill hides the ground from Hawk; higher, and the roof hides the sky. In the Phoenix a pilot
+  sees from 13 to 16 degrees under the horizon to 11 to 8 over it, in the Atlas, over her nose, from 9 to 10 under it to 16 to 12 over it.
+* **Nobody fades before him.** On foot a squad mate nearer to the camera than the player's own body is see-through (play_camera.rs `body_alpha`). That goes by
+  the follow camera, which stays at the pilot's back, so for whoever flies a ship it is off (play_stealth.rs `fade_bodies`), as in a vehicle: without that
+  the copilot was half gone.
+* **The pilot's look**: with the modern controls the mouse and the right stick aim the ship, so he looks round while he holds the free look (V, or the
+  right stick pressed), as from outside, but no further than his neck turns (`Pilot::hold_look`). With Classic Flight, where neither does anything
+  else, they look round at once, and the look comes back to the front as in the chopper.
+* **No crosshair** in any seat. The chopper's HUD on the glass (#1036) isn't in the ships: their pilot has the lines and keys he has from outside.
+
+Until then the pilots' seats had no view of their own: with the first-person view on, the picture was the chase view from behind the ship, the same as
+with it off, and the pilot wasn't drawn.
+
+### Where it runs
+
+* `viewer/src/ship_rooms/seats.rs`: where a seat is, who can sit down there and where he stands who gets up. `viewer/src/bin/play_ship_seats.rs`: who sits
+  where, the prompt and the button (`offer`, in `Update` before the characters step), keeping each in his seat after the ship has moved (`keep`) and the
+  picture from his eyes (`view`), both in `ShipsUpdate`. `play_ship_flight.rs`: the pilot's seat and the hovering (`station`, `hover`).
+* A sitter counts as a vehicle's rider for the AI, the shots and the HUD (play_vehicle_riders.rs `rides`).
+
+### Test hook
+
+`BF_TEST_SHIP_SIT=<seat>[,<seat>...][@<s>]`: 1 s (or `<s>`) after the start the player sits down in the first of these seats of the first ship on the map,
+from wherever he is, and the free members of the squad in the next ones, in the squad's order; a `-` for a seat leaves that one standing. The player in
+seat 0 has the controls. `BF_VEHICLE_LOG=1` says who sits down, gets up and is put out of a seat, and why. To see them:
+
+```sh
+BF_MAP=flat BF_PHOENIX=60,0 BF_TEST_FULL_SQUAD=1 BF_TEST_SHIP_SIT=2,3,4,5 cargo run --bin bf_play
+BF_MAP=flat BF_TROOP_SHIP=60,0 BF_FIRST_PERSON=1 BF_TEST_SHIP_SIT=0 cargo run --bin bf_play
+```
+
+Looking round from the pilot's eyes with the modern controls takes V, which only the test tools' keys hold: `BF_TEST_KEYS="4,v,3"
+BF_TEST_MOUSE="4.2,-40,10,1.5"` with `-- --test`.
+
+### Verified
+
+At 15 frames a second in captures (`BF_CAPTURE`), on flat with `BF_PHOENIX=60,0` or `BF_TROOP_SHIP=60,0` but where another map is named.
+
+* **Each seat with the button** (`BF_TEST_SHIP_WALK=<x>,<z>,<y>` beside it, `"BF_TEST_USE=2.5,0.6;6,0.3"`; the pilots' also `BF_TEST_VB=6,6`): all nineteen
+  have their prompt, he sits at 2.80 s, is up again at 6.07 s on the spot he sat down from, and has the prompt again. In the third person he is in
+  the picture as he sits, from a clear place, in every one.
+* **The places** (`cargo test --lib each_seat_can_be_taken_and_left`, with the player's files), in both ships on level ground and leaning as far as one may
+  to the front, the back and a side: each seat can be got to on foot; from every place one can sit down from he gets up there again; with others
+  standing there and all round the chair he gets a place of his own that one gets to on foot too and can walk on from, until there is none
+  left. Every chair is in the lists, and the room for the toes is the one drawn.
+* **People in them**: Hawk, Flint, Tex and Brutus with their backs at the chairs' and their feet on the floor. In the Phoenix's two front seats Tex's and
+  Brutus's knees are in the edge of the keyboard before them, as the consoles stand where the accepted design has them.
+* **A flight with four aboard** the Phoenix over sdm_e40 (`BF_PHOENIX=-8,148,180`, `BF_TEST_PILOT`): in the turn the pilot has his copilot and the one
+  behind him in their seats. Handed on at speed to the one in the cabin's rear seat (`BF_TEST_COMMAND`), the player has the others before him, who stay
+  in theirs as the ship slows down, levels and hovers.
+* **The view ahead** by Hawk, Tex and Brutus from the seats at the windscreens, in the cabin, the cockpit, the gunner's room and the crew room, straight
+  ahead, down, up and at 100 degrees to both sides: nothing of a body or the ship fills or cuts it. At the ends Brutus's shoulder armour takes
+  about a fifth, as in the hummer.
+* **Flown and landed in first person** over sdm_e40: the ground, the horizon and the rocks are in the windscreen at take-off, in the turn, which tilts
+  the horizon, and down to the landing, in both ships. Over the Atlas's nose the ground comes in sight some way ahead only, and nothing of it
+  right under her.
+* **Leaving the controls** in the air at 10.75 m/s, in both views: he stands behind his seat looking ahead, falls with the ship and is aboard when she
+  touches down.
+* **A change of character** in the air: the ship stops within 26 m and hovers at the height she had, and has her pilot back at once when the player is
+  him again. An order to Move To gets a mate up, in the air after the landing. A wreck in the air and a death in the seat put them out of it.
+* **The round's end** of a squad deathmatch (`BF_MATCH=5,3,0,0,1 BF_MATCH_ROUND=6`) with the player at the controls in the air and three mates seated: he is
+  released as before, and all four stand at their start points in the next round.
+* **Placed by the map editor** turned 30 degrees: the same.
+* **Unit tests** in play_ship_seats.rs: the hold and the press, the nearest free seat, a pilot left in his seat and taken up again, his place in a turned
+  ship, the hook; in play_ship_flight.rs the free look's ends.
+
+### Guessed, not done, found
+
+* **Reloaded's own**, all of it, and the product owner's to change: the rules above, the reach, the height of the eyes at the windscreens (a fit by eye).
+* **Not done**: keys to change seats and a diagram of them (#1040), mates who find their own way aboard, anything to do at the gunner's, the copilot's
+  and the crew's seats.
+* **Known**: in a ship that comes down fast those who stand aboard are taken along a frame late (`Arena::carry`), so at 15 frames a second one who stands
+  on the step behind the Phoenix's pilots can end with his feet in it. It was so before, and a step at 60 frames a second is a quarter of that.

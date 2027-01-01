@@ -5957,7 +5957,8 @@ so a chopper drawn, or drawn again, in a frame has its cockpit in that frame, an
 With the first-person view on (P, or OPTIONS' First-Person View: [first-person.md](first-person.md)) the player sees from the eyes of his
 body in its seat: the hummer's driver's, its front passenger's and its two bed riders', and the chopper's pilot's. Getting in goes straight
 to those eyes, getting out straight back to the ones on foot, and P switches between them and the third person's view from any seat. What P
-last said holds through getting in and out, as it does through a hand-over. **Reloaded's own**, all of it.
+last said holds through getting in and out, as it does through a hand-over. **Reloaded's own**, all of it. The seats of the two large ships,
+the Atlas and the Phoenix, have the same view: [ship-seats.md](ship-seats.md#the-view-with-his-own-eyes-1002).
 
 #### What the real game does
 
@@ -6117,7 +6118,7 @@ At 15 frames a second in captures (`BF_CAPTURE`), on sdm_e10 but where another m
   them, the limits, how much of the hummer's tilt the view takes and how soon, the clear glass.
 * **The horizon** is the product owner's to settle ("What Reloaded does").
 * **Not done** (other tickets'): a wheel and sticks that turn, gauges and screens that show something true; the getting in and out itself
-  (#877); the troop ship and the big ships (#983, #988, #989) and the Grav Rider (#971).
+  (#877); the two Shrike ships (#988, #989), whose bridge has a fixed view from eye height, and the Grav Rider (#971).
 * **Known**: at the look's limit a big body's own shoulder takes up to a fifth of the picture. A bed rider who looks straight ahead sees the
   back of the cab, which is higher than a sitting body's eyes; it can't fire over it either, in either view.
 
@@ -6329,12 +6330,13 @@ station, release, then hold again to fly. A tap at the station returns to the pa
 the bridge coordinates from #988 and #989. Full walkable Shrike interiors are separate work.
 
 See [Rifle aim and Classic flight](#rifle-aim-and-classic-flight-1006) for the two layouts.
-Press E or X to leave the controls. A crew ship returns the player to the deck beside the seat.
+Press E or X to leave the controls. In the Atlas and the Phoenix the pilot sits in his chair, and gets up beside it.
+Their other seats can be sat in too, and each has the first-person view: [ship-seats.md](ship-seats.md).
 A Shrike pilot returns to the boarding pad. The editor keeps the original placements. Campaign scenery ships stay scripted.
 
 ### Leaving the controls in flight (#1006)
 
-In either layout an unpiloted aircraft keeps its world velocity. A hover turns into a vertical drop. A climb
+In either layout an aircraft with nobody at the controls keeps its world velocity. A hover turns into a vertical drop. A climb
 continues to its apex, and forward or sideways motion carries through the fall. Gravity is 9.81 m/s squared,
 Reloaded's choice to match its shells. No throttle or hover assist remains. A Shrike loses its powered 3 m
 clearance too. Merely visiting the bridge of a parked Shrike does not release it. Taking control again during
@@ -6350,7 +6352,9 @@ Atlas held height after the second hold. Unit tests cover chopper drift and ship
 **Whoever is aboard goes along.** Each step of a ship, flown or falling, takes the player and the squad standing on its
 decks by the same height and swing (`lift`), on top of the travel across the ground that `Arena::carry` gives them, and
 someone in a jump by all of it, so they land with the ship and aren't hurt by its fall. A deck too steep to stand on, in a
-steep dive, still lets them go. After a change of character it is the old pilot who is set down beside the seat.
+steep dive, still lets them go. After a change of character the old pilot of the Atlas or the Phoenix stays in his seat, and she slows down
+and hovers until he has the controls again or gets up ([ship-seats.md](ship-seats.md#the-rules)). A Shrike's is set down at the boarding pad,
+and his ship falls.
 
 If a wing or nose hits an obstacle first, the unpowered ship stops just short of the contact
 and checks for support again each frame. This prevents the ground fitting from pulling a cockpit
@@ -6371,8 +6375,7 @@ The dropship and Atlas cruise at 7 m/s (the e40 reference in #974). Reloaded giv
 turn rates of 0.65 rather than 0.4 radians per second. The climb rate is the chopper's 8 m/s. The 90 m ceiling
 above the starting height, the Shrike hover gap of 3 m and the chase view are Reloaded's choices. Five moving
 points check the centre, nose, tail and wing tips for obstacles. They can miss narrow obstructions between samples.
-The ship's collision moves with its hull. Ramps and legs keep their parked pose. No guns, crew AI or passenger
-transport are added here.
+The ship's collision moves with its hull. Ramps and legs keep their parked pose. No guns or crew AI are added here.
 
 Checked the seat prompts, movement and exit with BF_VEHICLE_LOG and captures at 15 fps. For the flat floor, use
 `BF_TROOP_SHIP=60,0 BF_TEST_SHIP_WALK=0,-9.5,8.8` or `BF_PHOENIX=60,0 BF_TEST_SHIP_WALK=-0.95,-7.65,-2.3`.
@@ -6498,7 +6501,8 @@ The hovering Shrike Dropship and Ship-X share the e40 campaign dropship's attach
 (h_1f936150, also in e34 and e16). Only the Dropship has a confirmed attachment in e40.
 The first hold at a boarding pad starts the loop. Full speed uses the library's 0.9 volume. The second hold
 takes flight control. Returning to the pad starts the same two-second loop fade.
-Unoccupied ships are silent. The Sound Effects slider covers all four. The campaign's own triggers
+An Atlas or a Phoenix that hovers under a pilot who isn't the player's any more keeps her engines, in full up to 30 m from her middle and gone
+at 50, the distances of the chopper's (`HEARD`). Ships with nobody at the controls are silent. The Sound Effects slider covers all four. The campaign's own triggers
 are unchanged.
 
 `play_ship_sound.rs` starts a worker per family when its first station appears. Each family shares

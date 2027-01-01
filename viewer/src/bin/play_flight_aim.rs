@@ -50,6 +50,11 @@ impl Push {
         Self { lift, manual_pitch: true, delta: Vec2::Y * 0.1, ..default() }
     }
 
+    /// The free look pushed `by` radians to the right in this frame, for the test of a pilot's look from his seat.
+    pub(super) fn look_test(by: f32) -> Self {
+        Self { look: true, delta: Vec2::X * by, ..default() }
+    }
+
     /// Exercise the pilot hook and the independent slide axis together.
     pub(super) fn test(lift: f32, forward: f32, slide: f32) -> Self {
         Self { slide, hook: Controls { climb: lift, forward, turn: 0. }, ..default() }
@@ -57,6 +62,13 @@ impl Push {
 }
 
 impl Input<'_, '_> {
+    /// The right stick and the mouse's move (pixels), and the hooks for them, as `Pad::look` has them: `read`'s, or for a look round that steers
+    /// nothing, from a ship's seat (#983). Once per frame.
+    pub(super) fn look(&self, pad: &mut turret_gun::Pad, keys: &ButtonInput<KeyCode>, pads: &Query<&Gamepad>, now: f32) -> (Vec2, Vec2) {
+        let captured = self.windows.single().is_ok_and(|w| w.cursor_options.grab_mode != CursorGrabMode::None);
+        pad.look(now, keys, &self.buttons, &self.motion, captured, pads)
+    }
+
     /// Pad::look also supplies the existing mouse and right-stick test hooks. Read them once per frame.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn read(&self, pad: &mut turret_gun::Pad, keys: &ButtonInput<KeyCode>, pads: &Query<&Gamepad>,
@@ -70,8 +82,7 @@ impl Input<'_, '_> {
         let mut mouse_x = 0.;
         // The helicopter camera reads free look itself. Ships have their own chase view.
         if !look || ship {
-            let captured = self.windows.single().is_ok_and(|w| w.cursor_options.grab_mode != CursorGrabMode::None);
-            let (stick, mouse) = pad.look(now, keys, &self.buttons, &self.motion, captured, pads);
+            let (stick, mouse) = self.look(pad, keys, pads, now);
             let mouse = mouse * self.settings.mouse_turn();
             mouse_x = mouse.x;
             let stick = stick * stick * stick * (2.0 * self.settings.pad_look() * dt);

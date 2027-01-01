@@ -18,6 +18,7 @@ use super::rooms::{floor_at, Room, COCKPIT_DECK, DECK, DOOR, HOLD, PILOTS, REAR_
 use super::Ship;
 use crate::ship_rooms::furniture::{Furniture, Kind, Prop, Stock};
 use crate::ship_rooms::kinds::{consoles, BARREL, BUNKS, CHAIR, CONSOLE, CRATE, DESKS_END, FUEL_CAN, GAS_CYLINDER, LAMP, LOCKERS, OPEN_PANEL, WALL_PANEL};
+use crate::ship_rooms::seats::Seat;
 use crate::ship_rooms::walls::OVER_A_JUMP;
 use crate::ship_rooms::Lamp;
 
@@ -45,6 +46,20 @@ const SHALLOW: f32 = 0.6;
 /// How far (m) the middle of their depth is behind the front of the wall then.
 const BEHIND: f32 = (4.56 - 4.46) * SHALLOW;
 
+/// The ship's seats, all its chairs: the pilot's first, the left one of the two in the cockpit, and the copilot's beside it; then three a side in
+/// the cabin, one behind the other. They all face the nose, 1.45 m from back to back in the cabin, for the knees. The pilots have their pedals
+/// before their toes, and the front two in the cabin the step up to the cockpit.
+pub const SEATS: [Seat; 8] = [
+    Seat::new("pilot", (-PILOTS.0, COCKPIT_DECK, PILOTS.1), 90.0).toes(0.68),
+    Seat::new("copilot", (PILOTS.0, COCKPIT_DECK, PILOTS.1), 90.0).toes(0.68),
+    Seat::new("cabin, front left", (-2.2, DECK, -6.1), 90.0).toes(0.78),
+    Seat::new("cabin, front right", (2.2, DECK, -6.1), 90.0).toes(0.78),
+    Seat::new("cabin, middle left", (-2.2, DECK, -4.65), 90.0),
+    Seat::new("cabin, middle right", (2.2, DECK, -4.65), 90.0),
+    Seat::new("cabin, rear left", (-2.2, DECK, -3.2), 90.0),
+    Seat::new("cabin, rear right", (2.2, DECK, -3.2), 90.0),
+];
+
 /// The rows of `props` as they are written down.
 struct Rows(Vec<Prop<Room>>);
 
@@ -66,19 +81,18 @@ impl Rows {
 /// hold the floor is free from wall to wall.
 pub fn props() -> Vec<Prop<Room>> {
     let mut r = Rows(vec![]);
-    // the cabin: three seats a side, one behind the other, facing the nose like the pilots' (1.45 m from back to back, for the knees of
-    // whoever will sit there), and behind them lockers and a crate; a fuel can between the lockers and the last seat on the right
+    // the seats
+    for s in &SEATS {
+        r.put(CHAIR, s.at.into(), s.turn, 1.0);
+    }
+    // the cabin: behind the seats lockers and a crate; a fuel can between the lockers and the last seat on the right
     for s in [1.0, -1.0] {
-        for z in [-6.1, -4.65, -3.2] {
-            r.put(CHAIR, (s * 2.2, DECK, z), 90.0, 1.0);
-        }
         r.put(LOCKERS, (s * 2.14, DECK, -1.85), 0.0, 0.62);
         r.put(CRATE, (s * 2.14, DECK, -0.75), 0.0, 0.44);
     }
     r.put(FUEL_CAN, (2.25, DECK, -2.47), 0.0, 0.9);
-    // the cockpit: the pilots' seats, and six consoles in front of them, the outer ones turned in
+    // the cockpit: six consoles in front of the pilots' seats, the outer ones turned in
     for s in [1.0, -1.0] {
-        r.put(CHAIR, (s * PILOTS.0, COCKPIT_DECK, PILOTS.1), 90.0, 1.0);
         for (x, z, turn) in [(PILOTS.0, -9.62, 0.0), (0.31, -9.66, 0.0), (1.57, -9.62, 12.0)] {
             r.put(CONSOLE, (s * x, COCKPIT_DECK, z), 90.0 - s * turn, 0.62);
         }

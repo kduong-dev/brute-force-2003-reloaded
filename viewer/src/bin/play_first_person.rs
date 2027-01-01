@@ -619,16 +619,23 @@ impl FirstPerson {
     /// `begin` for the controlled character aboard the vehicle of `ride` (#1002, play_vehicle_eyes.rs): its eyes in its seat, where the last
     /// frame's drive left the vehicle, which the view goes to at once (play_vehicles.rs `control` cuts the camera on every frame of a ride).
     /// None as `begin`'s is, and for one in no seat. For one that only looks round, it is where its follow camera is kept: the picture is
-    /// play_vehicle_camera.rs `place_view`'s, after the drive. Sets `Player::fp_seat`.
+    /// play_vehicle_camera.rs `place_view`'s, after the drive. In a seat of a ship (#983), which is no vehicle's ride, they are what
+    /// play_ship_seats.rs `seen` has, and the picture its `view`'s. Sets `Player::fp_seat`.
     pub(super) fn begin_seat(&mut self, p: &mut Player, ride: Option<&vehicles::Session>, blocked: bool) -> Option<camera::Eye> {
         let was = self.seat.take().map(|(_, heading)| heading);
         (self.seen, self.sat, self.leaving, p.fp_seat) = (false, None, false, false);
         if !self.on || suspended(p, blocked).is_some() {
             return None;
         }
-        let ride = ride.filter(|s| !s.ending)?;
-        let (eye, heading) = vehicle_eyes::seated(ride, p, was)?;
-        (self.seen, self.seat, self.sat) = (true, Some((eye, heading)), Some((p.who(), vehicle_eyes::looking(ride, p, heading))));
+        let (eye, heading, look) = match ship_seats::seen(p) {
+            Some(seen) => seen,
+            None => {
+                let ride = ride.filter(|s| !s.ending)?;
+                let (eye, heading) = vehicle_eyes::seated(ride, p, was)?;
+                (eye, heading, vehicle_eyes::looking(ride, p, heading))
+            }
+        };
+        (self.seen, self.seat, self.sat) = (true, Some((eye, heading)), Some((p.who(), look)));
         p.fp_seat = true;
         Some(camera::Eye { at: eye + camera::aim_turn(p) * self.out })
     }
@@ -638,10 +645,11 @@ impl FirstPerson {
     /// the vehicle, which is for the follow camera's picture: from the eyes that was the hull close up, with the gun swinging past for three
     /// frames as the body came round to it. Nothing for one that isn't seen from its eyes on foot (`suspended`: it is dead), nor for a new body
     /// in its place, which faces as its start point has it: that one's ride went with the old map or round (None), or has ended because the
-    /// body is another (`Session::same_body`).
+    /// body is another (`Session::same_body`). One who gets up from a seat in a ship has had no ride (play_ship_seats.rs `got_up`).
     pub(super) fn step_out(&mut self, p: &mut Player, ride: Option<&vehicles::Session>, blocked: bool) {
         p.fp_seat = false;
-        let look = self.sat.take().filter(|s| s.0 == p.who() && ride.is_some_and(vehicles::Session::same_body));
+        let up = ship_seats::got_up(p);
+        let look = self.sat.take().filter(|s| s.0 == p.who() && (up || ride.is_some_and(vehicles::Session::same_body)));
         let Some((_, look)) = look.filter(|_| self.on && suspended(p, blocked).is_none()) else { return };
         (p.cam_yaw, p.cam_pitch) = (look.x, look.y);
         if let Some(yaw) = p.loaded.as_ref().map(|l| eye_heading(p, l, turn_yaw(p))) {

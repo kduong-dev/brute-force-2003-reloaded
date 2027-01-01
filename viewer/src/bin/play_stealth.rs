@@ -413,8 +413,9 @@ fn fade_bodies(mut commands: Commands, player: Res<Player>, squad: Res<Squad>, c
     let log = std::env::var("BF_SKILL_LOG").is_ok();
     // (a cutscene's camera is the picture: no follow camera, so no body fades by it, `camera::body_alpha`; nor does a turret's view
     // or the hummer ride's, follow cameras whose target is no character: FUN_00116340, #648; the player aiming from a passenger's
-    // seat has its own follow camera, #679: play_vehicle_gunners.rs `chase_view`)
-    let follow_view = !cutscenes.camera_shown(player.sim_time) && !turret_control::connected()
+    // seat has its own follow camera, #679: play_vehicle_gunners.rs `chase_view`; nor does the view of a ship's pilot, from behind her or with
+    // his own eyes, where the follow camera stays at his back and a mate in the next seat was half see-through: play_ship_seats.rs `view`)
+    let follow_view = !cutscenes.camera_shown(player.sim_time) && !turret_control::connected() && !super::ship_flight::piloting(&player)
         && !(super::vehicle_gunners::chase_view(&player) && super::vehicle_camera::picture_shown(&ride));
     let Faded { own, made, foreign, textures, prepared, .. } = &mut *faded;
     // which bodies' depth copies are drawn this frame, and which are partly or wholly gone

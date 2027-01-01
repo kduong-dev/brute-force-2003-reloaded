@@ -333,7 +333,9 @@ pub fn plugin(app: &mut App) {
     app.add_systems(ShipsUpdate, (settle, follow_the_suns).chain().run_if(in_state(AppState::Playing).and(any_with_component::<Ship>)));
     placed_ships::plugin(app);
     ship_flight::plugin(app);
-    app.add_systems(ShipsUpdate, gear::animate.after(ship_flight::fly).run_if(in_state(AppState::Playing)));
+    ship_seats::plugin(app);
+    // (the legs move the whole ship on the ground: those who sit in it go after them)
+    app.add_systems(ShipsUpdate, gear::animate.after(ship_flight::fly).before(ship_seats::keep).run_if(in_state(AppState::Playing)));
     app.add_systems(ShipsUpdate, aboard_lights.after(ship_flight::fly).run_if(in_state(AppState::Playing)));
     ship_jets::plugin(app);
     ship_wreck::plugin(app);
@@ -1048,8 +1050,13 @@ const PIVOT_ROOM: f32 = 0.15;
 /// that over the troop ship's upper deck's ceiling: the Seer Priest (2.74 m) had the camera on the ship's roof there. `at` itself
 /// without a ship.
 pub(super) fn under_ceiling(at: Vec3, from: f32) -> Vec3 {
-    let over = parked().and_then(|(a, ships)| lowest(&a, &ships, at.xz(), at.xz(), 0.0, from, at.y + PIVOT_ROOM - from));
-    over.map_or(at, |c| at.with_y(at.y.min(c - PIVOT_ROOM)))
+    under_ceiling_by(at, from, PIVOT_ROOM)
+}
+
+/// `under_ceiling` with `room` (m) under the ceiling in place of PIVOT_ROOM: for one who sits (play_ship_seats.rs `pivot`).
+pub(super) fn under_ceiling_by(at: Vec3, from: f32, room: f32) -> Vec3 {
+    let over = parked().and_then(|(a, ships)| lowest(&a, &ships, at.xz(), at.xz(), 0.0, from, at.y + room - from));
+    over.map_or(at, |c| at.with_y(at.y.min(c - room)))
 }
 
 /// The eyes `at` of the first-person view (play_first_person.rs `place_eyes`), held that view's OVERHEAD_CLEAR under a ship's

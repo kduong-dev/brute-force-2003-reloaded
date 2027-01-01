@@ -115,6 +115,7 @@
 use std::sync::Mutex;
 
 use super::driving::Controls;
+use super::ship_kit::Model;
 use super::vehicles::{End, Vehicle, VehicleControl};
 use super::weapon_pickups::HEIGHT;
 use super::*;
@@ -126,10 +127,11 @@ use brain::Mode;
 /// still running after him from farther doesn't (since #678 that one runs to a door and gets in there: play_vehicle_boarding.rs).
 pub(super) const BOARD_RANGE: f32 = 12.0;
 
-/// A seat in the hummer, a chopper pilot's, or one of the transport's cabin chairs. **The product owner's layout** (#561, 2026-12-10): the
-/// driver front left, one passenger front right in the cab (it has two doors), two in the back; a chopper's pilot alone in his (#985); and
-/// the transport's four cabin chairs (#973), its squad's passengers, boarded and kept by play_chopper_board.rs (`board_chairs`,
-/// `chair_seats`), not by the hummer's `seat` loop, which leaves them to it. Where each is: play_vehicle_ai.rs `seat_points`.
+/// A seat in the hummer, a chopper pilot's, one of the transport's cabin chairs, or one of a large ship's. **The product owner's layout**
+/// (#561, 2026-12-10): the driver front left, one passenger front right in the cab (it has two doors), two in the back; a chopper's pilot alone
+/// in his (#985); the transport's four cabin chairs (#973), its squad's passengers, boarded and kept by play_chopper_board.rs (`board_chairs`,
+/// `chair_seats`), not by the hummer's `seat` loop, which leaves them to it; and every chair of the Atlas and the Phoenix (#982, #983), each
+/// taken and left on its own, with no ride (play_ship_seats.rs). Where each is: play_vehicle_ai.rs `seat_points`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Seat {
     /// the driver's, front left (#554's guess of left-hand drive): the body parked in the ride sits here as the AI sees it
@@ -147,6 +149,9 @@ pub(super) enum Seat {
     /// drawn sitting on them while the player flies it (`play_chopper_board.rs` `board_chairs`, `chair_seats`), put out through
     /// `out_of_turn`
     Chair(usize),
+    /// one of the seats of the Atlas or the Phoenix, by its place in its ship's list (play_ship_kit.rs `Model::seats`), the pilot's first. Who
+    /// sits in one isn't in `RIDERS`: play_ship_seats.rs keeps them, the one who flies among them
+    Ship(Model, usize),
 }
 
 impl Seat {
@@ -162,6 +167,7 @@ impl Seat {
             Seat::BackRight => "back right",
             Seat::Pilot => "pilot's",
             Seat::Chair(_) => "cabin",
+            Seat::Ship(model, i) => model.seats().get(i).map_or("ship's", |s| s.name),
         }
     }
 }
@@ -205,33 +211,46 @@ fn seats_left(list: &[(Who, Seat)]) -> Vec<Seat> {
     Seat::PASSENGERS.into_iter().filter(|s| !list.iter().any(|(_, t)| t == s)).collect()
 }
 
-/// Whether `p` rides in a passenger's seat of the player's hummer (`RIDERS`): not the driver, who is `vehicles::parks`.
-pub fn rides(p: &Player) -> bool {
+/// Whether `p` rides in a passenger's seat of the player's hummer or transport (`RIDERS`): what goes by the ride asks it, its start and end,
+/// the riders' fire. Not the driver, who is `vehicles::parks`, nor one who sits in a ship (`rides` is both).
+pub(super) fn in_ride(p: &Player) -> bool {
     RIDERS.lock().is_ok_and(|r| r.iter().any(|(w, _)| *w == p.who()))
 }
 
-/// The passenger's seat `p` rides in (`RIDERS`), if it rides: what its step draws it in (#668, play_vehicle_seated.rs `before_step`).
-pub(super) fn riding_in(p: &Player) -> Option<Seat> {
-    RIDERS.lock().ok()?.iter().find(|(w, _)| *w == p.who()).map(|&(_, s)| s)
+/// Whether `p` sits in a passenger's seat: of the player's hummer or transport (`in_ride`), or of a large ship (play_ship_seats.rs `sits`),
+/// where whoever sits at the controls and isn't the player's counts as one too. Such a one stands on no floor, meets nobody and is placed by
+/// its seat.
+pub fn rides(p: &Player) -> bool {
+    in_ride(p) || super::ship_seats::sits(p)
 }
 
-/// The seat `p` has in the player's vehicle: a passenger's in the hummer (`riding_in`), or for the body parked in it (play_vehicles.rs
-/// `drives`, `flies`) the driver's, who is drawn at the wheel (#984), or in a chopper the pilot's, who is at its sticks (#985). What its step
-/// draws it in (play_vehicle_seated.rs `before_step`).
+/// The passenger's seat `p` rides in (`rides`), if it rides: what its step draws it in (#668, play_vehicle_seated.rs `before_step`).
+pub(super) fn riding_in(p: &Player) -> Option<Seat> {
+    let who = p.who();
+    let ride = RIDERS.lock().ok().and_then(|r| r.iter().find(|(w, _)| *w == who).map(|&(_, s)| s));
+    ride.or_else(|| super::ship_seats::seat_of(p))
+}
+
+/// The seat `p` has in the player's vehicle or in a ship: a passenger's (`riding_in`), or for the body parked in it (play_vehicles.rs
+/// `drives`, `flies`) the driver's, who is drawn at the wheel (#984), or in a chopper the pilot's, who is at its sticks (#985); and the one's
+/// who flies the Atlas or the Phoenix (play_ship_seats.rs `flies`). What its step draws it in (play_vehicle_seated.rs `before_step`).
 pub(super) fn in_seat(p: &Player) -> Option<Seat> {
     riding_in(p).or_else(|| super::vehicles::drives(p).then_some(Seat::Driver)).or_else(|| super::vehicles::flies(p).then_some(Seat::Pilot))
+        .or_else(|| super::ship_seats::flies(p).map(|model| Seat::Ship(model, 0)))
 }
 
-/// Whether `p` is in the player's hummer at all: its driver (the body parked beside it, `vehicles::parks`) or a rider (`rides`). What
+/// Whether `p` is in the player's hummer or in a seat of a ship at all: its driver or pilot (`vehicles::parks`) or a rider (`rides`). What
 /// cuts a body's controls, hides its crosshair and item box, and hands the view to the ride's camera, whichever seat the player is in.
 pub fn aboard(p: &Player) -> bool {
     super::vehicles::parks(p) || rides(p)
 }
 
-/// Leaving the map (play_vehicles.rs `leave_map`): no one rides into the next one, the riders' fire log starts afresh
-/// (play_vehicle_gunners.rs `forget`), and no one is on its way to a door (#678, play_vehicle_boarding.rs `forget`).
+/// Leaving the map (play_vehicles.rs `leave_map`): no one rides into the next one or sits in a ship of it (play_ship_seats.rs `forget`), the
+/// riders' fire log starts afresh (play_vehicle_gunners.rs `forget`), and no one is on its way to a door (#678, play_vehicle_boarding.rs
+/// `forget`).
 pub(super) fn forget() {
     set_riders(vec![]);
+    super::ship_seats::forget();
     super::vehicle_gunners::forget();
     super::vehicle_boarding::forget();
 }
@@ -749,7 +768,7 @@ pub(super) fn at_controls(v: &Vehicle, seat: Seat, player: &mut Player, squad: &
 }
 
 /// Puts `m`'s model at `root` (the world's), where its seat draws it (play_vehicle_seated.rs `place`).
-fn root_at(m: &Player, root: Mat4, transforms: &mut Query<&mut Transform>) {
+pub(super) fn root_at(m: &Player, root: Mat4, transforms: &mut Query<&mut Transform>) {
     if let Some(Ok(mut tr)) = m.loaded.as_ref().map(|l| transforms.get_mut(l.root)) {
         let (_, turn, at) = root.to_scale_rotation_translation();
         (tr.translation, tr.rotation) = (at, turn);

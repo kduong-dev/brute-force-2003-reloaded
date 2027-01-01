@@ -600,9 +600,10 @@ pub(super) fn animate(mut commands: Commands, pilot: Res<ship_flight::Pilot>, ke
         gear.blocked = false;
         {
             let inv = place.compute_affine().inverse();
+            // (who sits is where the deck is under his seat: his own place is his hips', lower than a standing man's)
             let crew = std::iter::once(&*player).chain(&squad.0)
                 .filter(|p| !p.dead && !p.absent && p.loaded.is_some() && !(piloted && ship_flight::piloting(p)))
-                .map(|p| inv.transform_point3(p.position + Vec3::Y * (GROUND + p.height)));
+                .map(|p| ship_seats::deck_in(p, root).unwrap_or_else(|| inv.transform_point3(p.position + Vec3::Y * (GROUND + p.height))));
             // An empty ship opens its ramp again. Its legs stay as the pilot left them (the product owner's choice): only G moves
             // them, so a ship left on its belly can't be boarded again.
             if gear.panel_closed && !piloted && !airborne && !crew.clone().any(|p| aboard(ship.model, p)) {

@@ -32,6 +32,7 @@
 //! "The chopper's cockpit (#985)", has what is left of each in what.
 
 use bf_viewer::bf::hash::h;
+use bf_viewer::ship_rooms::seats as ship;
 
 use super::cockpit_design as cockpit;
 use super::reach::{self, Bones};
@@ -149,7 +150,7 @@ enum Holds {
 }
 
 /// What a chair asks of who sits in it: the room it has, and what the hands hold there (m, its vehicle's frame; a transport's cabin chair's
-/// in the chair's own frame, play_vehicle_seated.rs `facing` turning the model to it).
+/// and a ship's seat's in the chair's own frame, play_vehicle_seated.rs `facing` turning the model to it).
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Chair {
     /// how high its floor is
@@ -174,7 +175,8 @@ pub(super) struct Chair {
 
 impl Chair {
     /// The chair of `seat`; None for the hummer's bed, whose riders sit on its side boxes. The transport's four cabin chairs (#973) share one
-    /// plain chair: a back behind the sitter, the feet on the floor ahead, the hands on the thighs.
+    /// plain chair: a back behind the sitter, the feet on the floor ahead, the hands on the thighs. A ship's seats (#982, #983) are the chopper
+    /// pilot's chair, sat on as that is, but with the hands on the thighs, its pilots' too.
     pub(super) fn of(seat: Seat) -> Option<Chair> {
         let driver = Chair {
             floor: SEAT_FLOOR, head_up: HEAD_UP, head_ahead: HEAD_AHEAD, feet: DRIVER_FEET, knees: DRIVER_KNEES, toes: TOE_BOARD,
@@ -195,6 +197,12 @@ impl Chair {
                 // and `play_vehicle_ai.rs` `seat_local` gives its place in the transport; nothing before its toes or beside it)
                 floor: 0.0, head_up: PILOT_HEAD_UP, head_ahead: PILOT_HEAD_AHEAD, feet: CHAIR_FEET, knees: FRONT_KNEES, toes: -10.0, console: 10.0,
                 back: (Vec3::new(0.0, 0.45, 0.18), Vec3::NEG_Z), hands: Holds::Thighs, elbows: FRONT_ELBOWS, before: None,
+            }),
+            // (a number past the ship's seats is no seat: nothing before its toes)
+            Seat::Ship(model, i) => Some(Chair {
+                floor: 0.0, head_up: PILOT_HEAD_UP, head_ahead: PILOT_HEAD_AHEAD, feet: PILOT_FEET, knees: FRONT_KNEES,
+                toes: -model.seats().get(i).map_or(ship::OPEN, |s| s.toes), console: 10.0, back: ship::BACK, hands: Holds::Thighs,
+                elbows: FRONT_ELBOWS, before: None,
             }),
             Seat::BackLeft | Seat::BackRight => None,
         }

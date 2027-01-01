@@ -2006,6 +2006,8 @@ mod ships;
 mod flight_aim;
 #[path = "play_ship_flight.rs"]
 mod ship_flight;
+#[path = "play_ship_seats.rs"]
+mod ship_seats;
 #[path = "play_ship_kit.rs"]
 mod ship_kit;
 #[path = "play_placed_ships.rs"]

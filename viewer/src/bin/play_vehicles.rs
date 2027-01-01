@@ -1618,8 +1618,9 @@ pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::
     }
     // the ride's checks
     if let Some(s) = ctl.session.as_mut() {
-        // (#561: the controlled character in a passenger's seat, after a hand-over to a rider: aboard all the same, so the ride goes on)
-        let rider = super::vehicle_riders::rides(&player);
+        // (#561: the controlled character in a passenger's seat, after a hand-over to a rider: aboard all the same, so the ride goes on; not
+        // one who sits in a ship)
+        let rider = super::vehicle_riders::in_ride(&player);
         let frame = Frame {
             body_gone: body != s.body && !rider,
             gone: s.vehicle.gone(),

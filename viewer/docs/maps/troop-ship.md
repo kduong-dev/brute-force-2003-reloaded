@@ -31,8 +31,9 @@ The pilot presses G to toggle the nose wheels and skids. R operates the ramp and
 door independently, using the same sequence as the wall panel. Both keys work in flight
 and on the ground. See [pilot gear](../play/vehicles.md#pilot-ramp-and-landing-gear-1043)
 for the timing and flight checks. The inner door has its own panel sequence (#1043).
-Nobody sits in its
-seats and the AI knows no way through it: "Not done", below.
+People sit in its
+eleven seats, the gunner's and the crew's among them, and go along in the air: [ship-seats.md](../play/ship-seats.md).
+The AI knows no way through it: "Not done", below.
 
 ### Ramp panel (#1043)
 
@@ -685,7 +686,7 @@ the walls for people at the walkway's ends and the tall console's turn to the ro
 
 ### Not done
 
-* The rest of #983: floors that move with whoever stands on them (#978), sitting in the seats, the gunner's guns, damage.
+* The rest of #983: floors that move with whoever stands on them (#978), the gunner's guns, damage.
 * **The ship's lamps light a character outside it too**, one who stands close to the hull: he takes the light of every lamp in whose range he
   is, and a lamp knows no walls.
 * **The walkway's steps at few frames a second.** What holds a body there is a slope of 42 degrees. At 15 frames a second, a

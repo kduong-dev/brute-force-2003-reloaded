@@ -5,9 +5,13 @@
 use std::collections::{HashMap, HashSet};
 
 use bevy::math::{Quat, Vec2, Vec3, Vec3Swizzles};
+use bevy::transform::components::Transform;
 
 use super::body::{GRAVITY, HEAD_ROOM, HEIGHT, LEDGE, LEDGE_DROP, RADIUS, STEP_UP, TAKE_OFF};
 use super::clip::{area, fan, Vertex};
+use super::furniture::Prop;
+use super::kinds::CHAIR;
+use super::seats::{Seat, OPEN, REACH};
 use super::{bounced, ceiling, over_a_floor, short_of, HOLLOW_METAL, WINDOW_GLASS};
 use crate::arena::{Arena, Body, Mover};
 use crate::bf::character::Geoset;
@@ -413,6 +417,67 @@ pub fn searched(site: &impl Site, how: Search) -> (String, Vec<Vec3>) {
     println!("{which}: {} places in the ship, {} wrong", reached.len(), wrong.len());
     assert!(wrong.is_empty(), "{which}: {} wrong, the first {}", wrong.len(), wrong[0]);
     (which, reached)
+}
+
+/// Every chair among a ship's `props` is one of its `seats`, and each of those has its chair, as large as the game's: who sits there is posed on
+/// it as it is.
+pub fn every_chair_is_a_seat<R>(name: &str, props: &[Prop<R>], seats: &[Seat]) {
+    let chairs: Vec<_> = props.iter().filter(|p| p.kind == CHAIR).collect();
+    for p in &chairs {
+        assert!(seats.iter().any(|s| s.at == p.at && s.turn == p.turn) && p.scale == Vec3::ONE && p.roll == 0.0, "{name}: the chair at {:.2} is no seat", p.at);
+    }
+    assert_eq!(chairs.len(), seats.len(), "{name}: its chairs and its seats");
+    for (k, s) in seats.iter().enumerate() {
+        assert!(!seats[..k].iter().any(|t| t.name == s.name), "{name}: two seats are called {}", s.name);
+    }
+}
+
+/// Each of a ship's `seats` can be got to on foot, sat down in and left again. Of the places a body gets to in the search `how`, one at least is near
+/// enough to sit down from, and from each of those one gets up to where he was. Where others stand there and all round the seat, one after the other
+/// as they get up, each is set down at a place of his own that a body gets to on foot as well, so none is held between things, and none where
+/// another is (`Seat::beside`); and when there is no place left, he is told so. And what is drawn before the seat is as far from the hips as the
+/// seat says (`Seat::toes`).
+pub fn seats_are_right(site: &impl Site, seats: &[Seat], how: Search) {
+    let (which, reached) = searched(site, how);
+    let ((a, ship), frame) = (site.leaning(how.lean), Transform::from_rotation(how.lean));
+    let world = |p: Vec3| frame.transform_point(p);
+    let over_ground = by_square(site.drawn().into_iter());
+    for s in seats {
+        let near: Vec<Vec3> = reached.iter().copied().filter(|p| s.from(*p, REACH).is_some() && s.open(&a, &frame, p.xz())).collect();
+        assert!(!near.is_empty(), "{which}: nobody gets to the seat {} at {:.2}", s.name, s.at);
+        for p in &near {
+            let up = s.beside(&a, ship, &frame, Some(*p), |_| false).unwrap_or_else(|| panic!("{which}: who sat down in {} from {p:.2} can't get up", s.name));
+            // (right at a wall's corner he is put a step beside it)
+            assert!(up.distance(world(*p)) < 0.5 || s.from(ours(&frame, up), REACH).is_some(), "{which}: who sat down in {} from {p:.2} gets up at {:.2}", s.name, ours(&frame, up));
+        }
+        let mut stood: Vec<Vec3> = vec![];
+        while let Some(up) = s.beside(&a, ship, &frame, None, |p| stood.iter().any(|q| q.distance(p) < 2.0 * RADIUS)) {
+            let here = ours(&frame, up);
+            let nearest = reached.iter().map(|p| p.distance(here)).fold(f32::MAX, f32::min);
+            assert!(nearest < 0.25, "{which}: who gets up from {} is put at {here:.2}, {nearest:.2} m from where anybody gets to on foot", s.name);
+            assert!(eight_ways().any(|d| step(&a, up, up.xz() + d).is_ok_and(|p| p.distance(up) > STRIDE * 0.5)), "{which}: who gets up from {} is held at {here:.2}", s.name);
+            stood.push(up);
+            assert!(stood.len() < 40, "{which}: no end to the places round {}", s.name);
+        }
+        assert!(stood.len() > 1, "{which}: only {} can get up from {}", stood.len(), s.name);
+        // (the first thing drawn ahead of the hips past the chair's own foot, as high as toes are and where the feet are: a stick between the
+        // knees is in nobody's way)
+        let place = s.place();
+        let ahead = place.rotation * Vec3::NEG_Z;
+        let feet = [-1.0, 1.0].into_iter().flat_map(|side| (2..=6).flat_map(move |i| (0..=6).map(move |k| (side * i as f32 * 0.05, 0.02 + k as f32 * 0.03))));
+        let toes = feet.map(|(x, y)| {
+            let from = place.transform_point(Vec3::new(x, y, 0.0)) + ahead * 0.35;
+            let to = from + ahead * (OPEN - 0.35);
+            squares(from.min(to), from.max(to)).filter_map(|q| over_ground.get(&q)).flatten().filter_map(|t| meet(t, from, ahead)).map(|m| m.0 + 0.35).fold(OPEN, f32::min)
+        }).fold(OPEN, f32::min);
+        println!("{which}: {}: {} places to sit down from; {} can get up one after the other, the first at {:.2}; {toes:.2} m before the toes, {:.2} said", s.name, near.len(), stood.len(), ours(&frame, stood[0]), s.toes);
+        assert!(toes > s.toes - 0.001 && toes < s.toes + 0.03, "{which}: {toes:.2} m before the seat {} something is drawn, not {:.2}", s.name, s.toes);
+    }
+}
+
+/// A place of the world's in the frame of a ship at `frame`.
+fn ours(frame: &Transform, p: Vec3) -> Vec3 {
+    frame.compute_affine().inverse().transform_point3(p)
 }
 
 /// How many steps a second a grenade is flown in: a capture's, the longest there are, and a usual screen's.

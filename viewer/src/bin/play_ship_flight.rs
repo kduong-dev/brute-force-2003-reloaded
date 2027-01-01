@@ -1,6 +1,8 @@
 //! Large-ship pilot stations (#974, #975, #982). The two crewed ships use their cockpit furniture.
 //! A Shrike pad takes the player straight to its bridge console (#988, #989). Hold use again to fly.
 //! Controls are the chopper's. The hull moves as one arena object, with a chase view outside it.
+//! The pilot of the two crewed ships sits in his chair as their passengers do, and sees from it in first person
+//! (play_ship_seats.rs, #983). A change of character leaves him there and his ship hanging in the air (`hover`).
 use super::*;
 use super::ship_kit::Model;
 use bf_viewer::ship_rooms::jets::Flight;
@@ -14,15 +16,23 @@ mod sound;
 enum Craft { Atlas, Phoenix, Dropship, ShipX }
 
 impl Craft {
-    /// Feet of the pilot, in the ship's frame. The chairs are from troop_ship/props.rs and phoenix/props.rs.
+    /// Feet of the pilot, in the ship's frame. The chairs are from troop_ship/props.rs and phoenix/props.rs, the first of each ship's seats.
     /// The two Shrike console locations come from #988 and #989.
     fn seat(self) -> Vec3 {
-        use bf_viewer::phoenix::rooms::{COCKPIT_DECK, PILOTS};
         match self {
-            Self::Atlas => Vec3::new(0.0, bf_viewer::troop_ship::rooms::COCKPIT_DECK, -10.7),
-            Self::Phoenix => Vec3::new(-PILOTS.0, COCKPIT_DECK, PILOTS.1),
+            Self::Atlas => Model::Atlas.seats()[0].at,
+            Self::Phoenix => Model::Phoenix.seats()[0].at,
             Self::Dropship => Vec3::new(0.0, -4.72, -17.95),
             Self::ShipX => Vec3::new(0.0, -0.82, -9.35),
+        }
+    }
+
+    /// The crewed ship it is; None for the Shrikes', which have no seats.
+    fn model(self) -> Option<Model> {
+        match self {
+            Self::Atlas => Some(Model::Atlas),
+            Self::Phoenix => Some(Model::Phoenix),
+            Self::Dropship | Self::ShipX => None,
         }
     }
 
@@ -74,9 +84,18 @@ impl Station {
     }
 
     /// A shot-down ship loses its boarding pad and its controls.
-    fn lost(&self, a: &world::Arena) -> bool {
+    pub(super) fn lost(&self, a: &world::Arena) -> bool {
         a.breakable(self.object as usize).is_some_and(|b| a.is_dead(b) || a.is_broken(b) || a.is_gone(b))
     }
+
+    /// Which of the two ships with seats it is (`Craft::model`).
+    pub(super) fn model(&self) -> Option<Model> { self.craft.model() }
+
+    /// Its number in the arena.
+    pub(super) fn object(&self) -> u32 { self.object }
+
+    /// The entity of its own frame: its root, or a child right under that.
+    pub(super) fn frame(&self) -> Entity { self.frame }
 }
 
 /// Keep the editor's terrain fitting from putting a flying ship back on its legs.
@@ -114,9 +133,12 @@ fn jet_load(wing: f32, forward: f32, drive: f32, vy: f32, vertical: f32, dive: f
     JetLoad { main: drive.clamp(0., 1.25), lift: lift.min(1.) * (1. - dive) + 0.018 * dive }
 }
 
-/// A ride keeps the walkable spot where the player took control, in the ship's frame or at the fixed ground pad.
+/// The player's time at a ship's controls.
+#[derive(Clone)]
 struct Ride {
     root: Entity,
+    /// The fixed ground pad where he boarded a Shrike, to return to, and the way he faced there. The two crewed ships keep the spot
+    /// with his seat (play_ship_seats.rs).
     back: Vec3,
     yaw: f32,
     flying: bool,
@@ -133,6 +155,18 @@ struct Ride {
     /// Rotation before applying pitch and bank, kept so a pilot can walk on the deck after leaving.
     level: Option<Quat>,
 }
+
+impl Ride {
+    /// At the controls of the ship `root`, which stands still at height `home_y`, with the use button still down.
+    fn new(root: Entity, home_y: f32) -> Self {
+        Self { root, back: Vec3::ZERO, yaw: 0., flying: true, released: false, space: false, velocity: Vec3::ZERO, home_y, throttle: 0., aim: default(),
+               jets: default(), level: None }
+    }
+}
+
+/// A ship in the air whose pilot sits in his seat and is no longer the player's (a change of character), with the controls as he has them.
+#[derive(Component)]
+pub(super) struct Hovering(Ride);
 
 /// The controlled ship and the use hold, cleared between maps.
 #[derive(Resource, Default)]
@@ -156,6 +190,23 @@ impl Pilot {
 
     /// A Shrike bridge visitor still has a boarding prompt until taking the controls.
     pub(super) fn flying(&self) -> bool { self.ride.as_ref().is_some_and(|r| r.flying) }
+
+    /// How far round he looks while he holds the free look, from the nose to the left and up (radians): what swings the chase view, and what
+    /// he sees from his seat (play_ship_seats.rs `view`).
+    pub(super) fn look(&self) -> Vec2 { self.ride.as_ref().map_or(Vec2::ZERO, |r| Vec2::new(r.aim.orbit.x, -r.aim.orbit.y)) }
+
+    /// That look held as `within` has it: with his own eyes it ends where his neck does. The chase view's goes all the way round, and pushed on past his
+    /// shoulder it would come in again over the other one.
+    pub(super) fn hold_look(&mut self, within: impl FnOnce(Vec2) -> Vec2) {
+        let look = within(self.look());
+        if let Some(r) = self.ride.as_mut() { r.aim.orbit = Vec2::new(look.x, -look.y); }
+    }
+
+    /// The use button's press has done something, here or at another seat of a ship (play_ship_seats.rs `offer`): it must end before a hold begins.
+    pub(super) fn spend(&mut self) { self.wait_release = true; }
+
+    /// Whether that press still goes on.
+    pub(super) fn spent(&self) -> bool { self.wait_release }
 }
 
 /// A ground pad follows its ship's lifetime but stays at the base.
@@ -169,7 +220,7 @@ pub(super) fn plugin(app: &mut App) {
         .add_systems(OnExit(AppState::Playing), reset)
         .add_systems(Update, station.after(weapon_pickups::use_target).before(triggers::hints::prompt_set)
             .run_if(in_state(AppState::Playing)))
-        .add_systems(ships::ShipsUpdate, (bridges, coast, fly).chain().after(ships::settle).run_if(in_state(AppState::Playing)));
+        .add_systems(ships::ShipsUpdate, (bridges, coast, hover, fly).chain().after(ships::settle).run_if(in_state(AppState::Playing)));
 }
 
 /// No pilot or pending hold carries into another session.
@@ -261,7 +312,8 @@ fn lift<'a>(a: &world::Arena, object: u32, from: &Transform, to: &Transform, uni
     if from == to { return; }
     let back = from.compute_affine().inverse();
     for u in units {
-        if u.dead || u.absent || piloting(u) { continue; }
+        // (who sits in the ship goes with his seat: play_ship_seats.rs `keep`)
+        if u.dead || u.absent || piloting(u) || ship_seats::sits(u) { continue; }
         let (feet, who) = (u.position.y + GROUND + u.height.max(0.), world::Mover::of(u.controlled));
         let top = feet + STEP_UP;
         if a.floor_kind(u.position.x, u.position.z, top, who).is_none_or(|f| f.2 != Some(object))
@@ -282,17 +334,24 @@ fn ride_along(back: &bevy::math::Affine3A, to: &Transform, p: Vec3) -> Vec3 { to
 fn log() -> bool { std::env::var_os("BF_VEHICLE_LOG").is_some() }
 
 /// The actual point of use. Reloaded allows room to stand behind a fixed cockpit chair.
-fn near(feet: Vec3, target: Vec3) -> bool {
+pub(super) fn near(feet: Vec3, target: Vec3) -> bool {
     feet.xz().distance(target.xz()) <= 1.9 && (feet.y - target.y).abs() <= 1.0
 }
 
-/// Offer the normal use hold beside the seat. The pad and its bridge take separate holds, with a release in between.
+/// The ship's frame in the world with its root at `at`: the root itself, or a child that has kept its place under it since the last frame was drawn.
+fn frame_of(root: Entity, s: &Station, at: &Transform, drawn: &Query<&GlobalTransform>) -> Transform {
+    let under = || Some(drawn.get(s.frame).ok()?.reparented_to(drawn.get(root).ok()?));
+    if root == s.frame { *at } else { under().map_or(*at, |local| at.mul_transform(local)) }
+}
+
+/// Offer the normal use hold beside the seat. The pad and its bridge take separate holds, with a release in between. In the two crewed ships it is the
+/// pilot's seat as long as no other is nearer (play_ship_seats.rs `pick`), and the one who was left at the controls has them again as soon as he is the player.
 #[allow(clippy::too_many_arguments)]
-fn station(mut commands: Commands, mut pilot: ResMut<Pilot>, (mut player, mut squad): (ResMut<Player>, ResMut<Squad>), mut panel: ResMut<UsePanel>, time: Res<Time>,
+pub(super) fn station(mut commands: Commands, mut pilot: ResMut<Pilot>, (mut player, mut squad): (ResMut<Player>, ResMut<Squad>), mut panel: ResMut<UsePanel>, time: Res<Time>,
            mut stations: Query<(Entity, &Station, &mut Transform)>, frames: Query<&GlobalTransform>,
            keys: Res<ButtonInput<KeyCode>>, tr: Option<Res<triggers::Triggers>>, blocks: driving::Blocks,
-           mut exit: vehicles::GetOut, ctl: Res<vehicles::VehicleControl>, mut targets: Option<ResMut<usables::Usables>>,
-           mut ships: Query<&mut ships::Ship>, mut was_down: Local<bool>, airborne: Query<(), With<Airborne>>) {
+           mut exit: vehicles::GetOut, (ctl, first): (Res<vehicles::VehicleControl>, Res<first_person::FirstPerson>), mut targets: Option<ResMut<usables::Usables>>,
+           mut ships: Query<&mut ships::Ship>, mut was_down: Local<bool>, (airborne, hovering): (Query<(), With<Airborne>>, Query<&Hovering>)) {
     let dt = frame_dt(&time);
     let pressed = exit.key(paused()) || (!exit.cursor_up() && tr.as_ref().is_some_and(|t| t.pad_press(vehicles::VB_X)));
     let down = keys.pressed(KeyCode::KeyE) || tr.as_ref().is_some_and(|t| t.button(vehicles::VB_X)) || test_use(player.sim_time);
@@ -303,7 +362,19 @@ fn station(mut commands: Commands, mut pilot: ResMut<Pilot>, (mut player, mut sq
     if let Some(mut r) = pilot.ride.take() {
         let ship = stations.get(r.root).ok();
         let lost = ship.is_none_or(|(_, s, _)| s.lost(&arena));
-        let ended = lost || player.dead || player.absent || !piloting(&player) || script::in_cutscene();
+        if !lost && !piloting(&player) && !script::in_cutscene() && ship_seats::relieve(&squad) {
+            if log() { println!("ship: the pilot is left at the controls at {:.2}", ship.map_or(Vec3::ZERO, |s| s.2.translation)); }
+            if airborne.contains(r.root) {
+                r.throttle = 0.;
+                commands.entity(r.root).insert(Hovering(r));
+            }
+            *PILOT.lock().unwrap() = None;
+            *pilot = Pilot { wait_release: down, ..default() };
+            return;
+        }
+        // (a new round's body has his name and sits nowhere)
+        let crewed = ship.is_some_and(|(_, s, _)| !s.craft.shrike());
+        let ended = lost || player.dead || player.absent || !piloting(&player) || script::in_cutscene() || (crewed && ship_seats::flies(&player).is_none());
         let mut leave = ended;
         if active && !ended {
             if r.flying {
@@ -338,18 +409,28 @@ fn station(mut commands: Commands, mut pilot: ResMut<Pilot>, (mut player, mut sq
             lift(&arena, s.object, &from, &at, std::iter::once(&mut *player).chain(squad.0.iter_mut()), None);
             shift(&arena, s.object, &from, &at);
         }
+        // (beside his chair, in a ship that is level now. With no room there he keeps the controls, and the next frame of flight leans her again)
+        let who = PILOT.lock().unwrap().unwrap_or(player.who());
+        let place = stations.get(r.root).ok().filter(|_| crewed && !lost)
+            .and_then(|(_, s, at)| ship_seats::way_out(&arena, who, s.object, &frame_of(r.root, s, at, &frames), &player, &squad));
+        if crewed && !ended && place.is_none() {
+            panel.message = Some((ship_seats::NO_ROOM.into(), 2.0));
+            pilot.ride = Some(r);
+            return;
+        }
         // Shrikes can be exactly at their powered hover floor with no Airborne marker.
         if !lost && r.flying && (airborne.contains(r.root) || stations.get(r.root).is_ok_and(|(_, s, _)| s.craft.shrike())) {
             commands.entity(r.root).insert((Airborne, Falling(r.velocity)));
             if log() { println!("ship: released with velocity {:.2}", r.velocity); }
         }
-        // (the body in the seat, which isn't the player's any more after a change of character)
-        if let Some(body) = std::iter::once(&mut *player).chain(squad.0.iter_mut()).find(|u| piloting(u) && !u.absent) {
-            let (to, yaw) = match stations.get(r.root).ok() {
-                Some((_, s, at)) if !s.craft.shrike() => (at.transform_point(r.back), heading(at) + r.yaw),
-                _ => (r.back, r.yaw),
-            };
-            if !body.dead { testtools::teleport(body, to, yaw); }
+        // (the body in the seat, which isn't the player's any more after a change of character. A dead pilot's is put out of it by
+        // play_ship_seats.rs `keep`)
+        if let Some(body) = std::iter::once(&mut *player).chain(squad.0.iter_mut()).find(|u| piloting(u) && !u.absent && !u.dead) {
+            if ship_seats::flies(body).is_some() {
+                ship_seats::leave_the_controls(body, place);
+            } else if !crewed {
+                testtools::teleport(body, r.back, r.yaw);
+            }
         }
         if let Some(u) = targets.as_mut() { u.hold_over(); }
         *PILOT.lock().unwrap() = None;
@@ -357,12 +438,28 @@ fn station(mut commands: Commands, mut pilot: ResMut<Pilot>, (mut player, mut sq
         if log() { println!("ship: pilot released at {:.2}", player.position); }
         return;
     }
+    // Who was left at the controls has them as soon as the player is him.
+    if let Some(root) = ship_seats::at_the_controls(&player).filter(|_| !player.dead && !player.absent && !script::in_cutscene()) {
+        if let Some((_, s, at)) = stations.get(root).ok().filter(|(_, s, at)| !s.lost(&arena) && arena.movable(s.object, at.compute_matrix()).is_ok()) {
+            let ride = hovering.get(root).map_or_else(|_| Ride::new(root, at.translation.y), |h| Ride { released: false, ..h.0.clone() });
+            commands.entity(root).remove::<Hovering>();
+            *pilot = Pilot { ride: Some(ride), ..default() };
+            *PILOT.lock().unwrap() = Some(player.who());
+            ship_seats::take_over(&player);
+            player.use_held = false;
+            player.leave_scope();
+            player.rig.cut = true;
+            if log() { println!("ship: {:?} has its pilot back at {:.2}", s.craft, at.translation); }
+        }
+        return;
+    }
     // The E/X that released the controls must come up before a new boarding hold can start.
     pilot.wait_release &= down;
     if pilot.wait_release || stations.is_empty() { return; }
     let feet = player.position + Vec3::Y * GROUND;
     let offer = active && !player.dead && !player.absent && player.loaded.is_some() && !script::blocks_input(&player)
-        && player.scope < 0.5 && player.special.is_none() && ctl.driver().is_none() && panel.prompt.is_none() && panel.target.is_none();
+        && player.scope < 0.5 && player.special.is_none() && ctl.driver().is_none() && panel.prompt.is_none() && panel.target.is_none()
+        && !ship_seats::sits(&player);
     if offer && !score_board::is_open() && skills::lets_act(&player) {
         for (root, s, _) in stations.iter() {
             if s.craft.shrike() || s.lost(&arena) { continue; }
@@ -381,8 +478,13 @@ fn station(mut commands: Commands, mut pilot: ResMut<Pilot>, (mut player, mut sq
         }
     }
     let candidate = offer.then(|| stations.iter().find_map(|(e, s, at)| {
-        let point = if s.craft.shrike() { s.pad? } else { frames.get(s.frame).ok()?.transform_point(s.craft.seat()) };
-        (near(feet, point) && !s.lost(&arena)).then_some((e, s, at, point))
+        let point = if let Some(model) = s.model() {
+            let frame = frames.get(s.frame).ok()?.compute_transform();
+            (ship_seats::pick(&arena, e, model, &frame, &player) == Some(0)).then(|| frame.transform_point(s.craft.seat()))?
+        } else {
+            s.pad.filter(|&pad| near(feet, pad))?
+        };
+        (!s.lost(&arena)).then_some((e, s, at, point))
     })).flatten();
     let Some((root, s, at, point)) = candidate else {
         pilot.target = None;
@@ -412,9 +514,13 @@ fn station(mut commands: Commands, mut pilot: ResMut<Pilot>, (mut player, mut sq
         warn!("ship: can't fly {:?}: {why:?}", s.craft);
         return;
     }
-    let (back, yaw) = if bridge { (feet, player.yaw) } else { (at.compute_matrix().inverse().transform_point3(feet), player.yaw - heading(at)) };
-    pilot.ride = Some(Ride { root, back, yaw, flying: !bridge, released: false, velocity: Vec3::ZERO, space: false, home_y: at.translation.y, throttle: 0., aim: default(), jets: default(), level: None });
+    pilot.ride = Some(Ride { back: feet, yaw: player.yaw, flying: !bridge, ..Ride::new(root, at.translation.y) });
     *PILOT.lock().unwrap() = Some(player.who());
+    if let Some(model) = s.model() {
+        let frame = frame_of(root, s, at, &frames);
+        let from = frame.compute_affine().inverse().transform_point3(feet + Vec3::Y * player.height);
+        ship_seats::sit(&mut player, (root, model), 0, frame, Some(from), true, first.is_on());
+    }
     player.use_held = false;
     player.leave_scope();
     player.rig.cut = true;
@@ -595,6 +701,74 @@ fn coast(mut commands: Commands, time: Res<Time>, mut pilot: ResMut<Pilot>, mut 
     }
 }
 
+/// The ships whose pilot the player has left in his seat (`Hovering`): with his hands off the controls each slows down and hangs in the air, as it
+/// does under the player. Whoever is aboard goes with it. It falls once nobody is at the controls any more, and is the player's own again once
+/// he is him.
+#[allow(clippy::too_many_arguments)]
+fn hover(mut commands: Commands, time: Res<Time>, pilot: Res<Pilot>, mut player: ResMut<Player>, mut squad: ResMut<Squad>,
+         mut ships: Query<(Entity, &Station, &mut Transform, &mut Hovering, Option<&ships::Ship>), Without<MainCamera>>,
+         mut cameras: Query<&mut Transform, With<MainCamera>>, mut engines: Query<&mut Flight>, mut bodies: Bodies) {
+    let dt = frame_dt(&time);
+    if dt <= 0. || ships.is_empty() { return; }
+    let Some(a) = world::arena() else { return };
+    for (root, s, mut at, mut held, hull) in &mut ships {
+        if s.lost(&a) || pilot.ride.as_ref().is_some_and(|r| r.root == root) {
+            commands.entity(root).remove::<Hovering>();
+            continue;
+        }
+        if !ship_seats::manned(root) {
+            commands.entity(root).remove::<Hovering>().insert((Airborne, Falling(held.0.velocity)));
+            if log() { println!("ship: {:?} has nobody at the controls at {:.2}", s.craft, at.translation); }
+            continue;
+        }
+        let (before, lean) = (*at, hull.map_or((0., 0.), ships::Ship::landing));
+        let floor = floor_under(&a, s, &before, lean.0, held.0.home_y);
+        let next = flown(&a, s, &mut held.0, &before, lean, floor, |at, r| vtol(at, r, s.craft, default(), dt, floor));
+        if let Ok(mut engine) = engines.get_mut(s.frame) { engine.height = (next.translation.y - floor).max(0.); }
+        if next == before { continue; }
+        let height = player.position.y;
+        lift(&a, s.object, &before, &next, std::iter::once(&mut *player).chain(squad.0.iter_mut()), Some(&mut bodies));
+        shift(&a, s.object, &before, &next);
+        let dy = player.position.y - height;
+        if let Some(mut view) = cameras.single_mut().ok().filter(|_| dy != 0.) { camera::carry_deck(&mut player, &mut view, dy); }
+        *at = next;
+        if next.translation.y <= floor + 0.01 {
+            commands.entity(root).remove::<(Airborne, Hovering)>();
+            if log() { println!("ship: {:?} stands under its pilot at {:.2}", s.craft, next.translation); }
+        }
+    }
+}
+
+/// The lowest that the root of `s` at `at` may go with its gear folded by `drop`: where it stands on the ground under it, or with none 30 m under `home_y`.
+/// The Shrikes keep 3 m over that.
+fn floor_under(a: &world::Arena, s: &Station, at: &Transform, drop: f32, home_y: f32) -> f32 {
+    let p = at.translation;
+    let ground = a.floor_below_except(p.x, p.z, p.y + drop + 0.5, world::Body::Player, &[s.object]).map(|a| a.0);
+    ground.map_or(home_y - 30.0, |y| y + s.bottom - drop + if s.craft.shrike() { 3.0 } else { 0.0 })
+}
+
+/// Where a frame's flight takes the ship `s` from `before`, by `step`, the handling (`vtol`, `steer`), over `floor` (`floor_under`). Its gear's landing lean
+/// (drop, pitch) is out of the way of that. A move that meets an obstacle isn't made, and stops it.
+fn flown(a: &world::Arena, s: &Station, r: &mut Ride, before: &Transform, (drop, pitch): (f32, f32), floor: f32, step: impl FnOnce(&mut Transform, &mut Ride)) -> Transform {
+    let mut next = *before;
+    // Remove the landing lean before integrating flight. The flight spring and
+    // Classic yaw must never accumulate the hull's ground angle.
+    if drop > 0. {
+        next.rotation = r.level.unwrap_or_else(|| Quat::from_rotation_y(heading(before)));
+    }
+    let level = r.level;
+    step(&mut next, r);
+    if drop > 0. {
+        // Settle onto both supports over the last four metres (Reloaded tuning).
+        let t = (1. - (next.translation.y - floor) / 4.).clamp(0., 1.);
+        next.rotate_local_x(pitch * t * t * (3. - 2. * t));
+    }
+    if !blocked(a, s, *before, next, drop) { return next; }
+    r.level = level;
+    r.velocity = Vec3::ZERO;
+    *before
+}
+
 /// A piloted move is refused if any part of its sweep meets an obstacle.
 fn blocked(a: &world::Arena, s: &Station, from: Transform, to: Transform, drop: f32) -> bool {
     sweep(a, s, from, to, drop, 0.).is_some()
@@ -636,47 +810,27 @@ pub(super) fn fly(aim_input: flight_aim::Input, mut commands: Commands, mut pilo
     let dt = frame_dt(&time);
     let held = blocks.held();
     let now = player.sim_time;
-    let before = *at;
-    let p = at.translation;
-    let (drop, pitch) = hull.map_or((0., 0.), ships::Ship::landing);
-    let ground = arena.floor_below_except(p.x, p.z, p.y + drop + 0.5, world::Body::Player, &[s.object]).map(|a| a.0);
-    let floor = ground.map_or(r.home_y - 30.0, |y| y + s.bottom - drop + if s.craft.shrike() { 3.0 } else { 0.0 });
+    let (before, lean) = (*at, hull.map_or((0., 0.), ships::Ship::landing));
+    let floor = floor_under(&arena, s, &before, lean.0, r.home_y);
     if r.flying && dt > 0.0 && held == driving::Held::None {
         r.space = chopper::space_climbs(r.space, &keys, true);
         let schedule = hook.get_or_insert_with(|| chopper::parse_fly(&std::env::var("BF_TEST_PILOT").unwrap_or_default()));
         let hook = chopper::fly_hook(schedule, now);
-        let mut next = before;
-        // Remove the landing lean before integrating flight. The flight spring and
-        // Classic yaw must never accumulate the hull's ground angle.
-        if drop > 0. {
-            next.rotation = r.level.unwrap_or_else(|| Quat::from_rotation_y(heading(&before)));
-        }
-        let level = r.level;
-        if aim_input.settings.classic_flight {
+        let next = flown(&arena, s, r, &before, lean, floor, |next, r| if aim_input.settings.classic_flight {
             let c = chopper::controls(&mut pad, now, &keys, &pads, hook, held, r.space);
             if let Some(level) = r.level.take() { next.rotation = level; }
             r.aim = default();
             r.throttle = 0.;
-            steer(&mut next, r, s.craft, c, dt, floor);
+            steer(next, r, s.craft, c, dt, floor);
         } else {
             if !score_board::is_open() {
                 r.throttle = throttle_input(r.throttle, aim_input.items.ship_wheel, &keys, dt);
             }
             let input = aim_input.read(&mut pad, &keys, &pads, now, dt, held, hook, true);
-            vtol(&mut next, r, s.craft, input, dt, floor);
-        }
-        if drop > 0. {
-            // Settle onto both supports over the last four metres (Reloaded tuning).
-            let t = (1. - (next.translation.y - floor) / 4.).clamp(0., 1.);
-            next.rotate_local_x(pitch * t * t * (3. - 2. * t));
-        }
-        if blocked(&arena, s, before, next, drop) {
-            r.level = level;
-            r.velocity = Vec3::ZERO;
-        } else if next != before {
+            vtol(next, r, s.craft, input, dt, floor);
+        });
+        if next != before {
             *at = next;
-        }
-        if *at != before {
             lift(&arena, s.object, &before, &at, squad.0.iter_mut(), Some(&mut bodies));
             shift(&arena, s.object, &before, &at);
             let up = at.translation.y > floor + 0.01;
@@ -724,6 +878,23 @@ pub(super) fn fly(aim_input: flight_aim::Input, mut commands: Commands, mut pilo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The free look with his own eyes ends at his shoulder however long he pushes on, and comes away from it at the first push back (`hold_look`).
+    #[test]
+    fn a_held_look_ends_at_his_shoulder() {
+        for side in [-1., 1.] {
+            let mut pilot = Pilot { ride: Some(Ride::new(Entity::PLACEHOLDER, 0.)), ..default() };
+            let mut push = |by: f32| {
+                pilot.ride.as_mut().unwrap().aim.step(flight_aim::Push::look_test(by), 1. / 15., 0.);
+                pilot.hold_look(vehicle_eyes::held);
+                pilot.look().x
+            };
+            let end = (0..40).fold(0., |_, _| push(side * 0.2));
+            // (1.75 radians: play_vehicle_eyes.rs `limits`)
+            assert!((end + side * 1.75).abs() < 0.001, "{end}");
+            assert!((push(side * -0.2) - end - side * 0.2).abs() < 0.001);
+        }
+    }
 
     /// One second of free flight preserves lateral drift and integrates the climb through its apex.
     #[test]

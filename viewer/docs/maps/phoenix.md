@@ -34,8 +34,8 @@ Checked on the flat map from the front, side, rear and above. With `BF_PHOENIX=6
 `BF_TEST_KEYS="3,w,3;4,v,14;8,g;13,g"` and `BF_TEST_MOUSE="4.5,26,-6,1"`, the side
 view showed a clear roof throughout retraction. Comparing with the previous build, the
 deployed frames matched before and after the cycle in all four views. See [pilot gear](../play/vehicles.md#pilot-ramp-and-landing-gear-1043).
-Its guns and its rockets are there and don't fire,
-nobody sits in its seats, and the AI knows no way through it: "Not done", below.
+People sit in its eight seats, the pilots' two and the cabin's six, and go along in the air: [ship-seats.md](../play/ship-seats.md).
+Its guns and its rockets are there and don't fire, and the AI knows no way through it: "Not done", below.
 
 It is built with what was made for the troop ship's rooms (#983, [troop-ship.md](troop-ship.md)), so it can't be released before that.
 What is the same for both is told there: the light, what stops what, the cameras, the way the AI goes round a ramp.
@@ -442,12 +442,12 @@ ship was compared by ([editor.md](../editor.md), "Verified", "Ships").
 
 ### Not done
 
-* The rest of #982: sitting in the seats, guns that turn and fire, rockets that fly,
+* The rest of #982: guns that turn and fire, rockets that fly,
   damage and the crash, sounds, lights outside.
 * **The wreck** just takes the ship's place: the blast that is to hide that, the fall, and what becomes of those aboard aren't there (they
   drop to the ground), and shots' holes in the hull stay in the air.
-* **Seats**: placed for people who sit: their feet reach the floor and there are 0.9 m from a seat's front to the back of the next. No
-  seated pose has been tried.
+* **The pilots' seats are tight for the biggest**: Tex's and Brutus's knees are in the edge of the keyboard before them, as the consoles stand
+  where the accepted design has them. In the cabin's seats everybody has room ([ship-seats.md](../play/ship-seats.md)).
 * **The door, the consoles, the panels, the bunks** are scenery: no prompt, nothing opens.
 * **The AI knows no way through it**, as through the troop ship: a squad waits beside the ramp.
 * What the troop ship's page has under "Not done" about lamps that light a character outside, slow corpses and the way round the ramp on uneven

@@ -6,12 +6,12 @@ use std::path::PathBuf;
 
 use bevy::math::{Mat4, Quat, Vec3Swizzles};
 
-use super::props::{furnish, props};
+use super::props::{furnish, props, SEATS};
 use super::rooms::{Room, COCKPIT_DECK, LOWER_DECK, MAIN_DECK, OVER_WELL, UPPER_DECK};
 use super::*;
 use crate::arena::{Arena, Mover};
 use crate::ship_rooms::body::{HEIGHT, RADIUS, STEP_UP};
-use crate::ship_rooms::checks::{by_square, geoset, grenades_stay_in, leaning, leap, meet, pipe, plate, searched, side_by_side, step, stride, twinned, walk, ways, windows_are_glass, Jumps, Search, Site,
+use crate::ship_rooms::checks::{by_square, every_chair_is_a_seat, geoset, grenades_stay_in, leaning, leap, meet, pipe, plate, searched, seats_are_right, side_by_side, step, stride, twinned, walk, ways, windows_are_glass, Jumps, Search, Site,
                                 DASH, EVERY, RUN, SOME, SOME_ON_A_SLOPE, STRIDE};
 use crate::ship_rooms::clip::area;
 use crate::ship_rooms::furniture::{kinds, Furniture, Stock};
@@ -767,6 +767,18 @@ fn right_on_slopes(degrees: &[f32], jumps: Jumps) {
 #[test]
 fn a_body_is_right_on_a_slope() {
     right_on_slopes(&[MOST_LEAN], SOME_ON_A_SLOPE);
+}
+
+/// Every chair in the ship is a seat, and each can be got to, sat down in and left again (`seats_are_right`), on level ground and in a ship that
+/// leans as far as one may.
+#[test]
+fn each_seat_can_be_taken_and_left() {
+    every_chair_is_a_seat("the Atlas", &props(), &SEATS);
+    let Some(parked) = real() else { return };
+    seats_are_right(&parked, &SEATS, SEARCHES[0]);
+    for down in [Vec3::NEG_Z, Vec3::Z, Vec3::X] {
+        seats_are_right(&parked, &SEATS, Search { lean: leaning(down, MOST_LEAN), from: Vec3::new(0.0, 3.85, 0.0), ..SEARCHES[0] });
+    }
 }
 
 /// Whoever jumps about on the ledge under the stairs comes to rest, in a ship that leans as well: with its tail down a body that was

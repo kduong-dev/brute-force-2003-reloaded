@@ -214,7 +214,7 @@ pub(super) enum Posture {
     Sit([Leg; 2]),
     /// kneeling on the bed's floor, its crouch idle played (`before_step`); sat as the others are on a chair (`on_chair`)
     Kneel,
-    /// sat at a chopper's sticks, as a kneeler is on a chair, and not drawn in any seat of a hummer (`PILOT_SETS`)
+    /// sat at a chopper's sticks or in a ship, as a kneeler is on a chair, and not drawn in any seat of a hummer (`PILOT_SETS`)
     Pilot,
     /// not drawn: standing in the seat, hidden (#561's state)
     Hidden,
@@ -280,7 +280,7 @@ impl Body {
     pub(super) fn drawn_in(&self, seat: Seat) -> bool {
         match self.posture {
             Posture::Sit(_) | Posture::Kneel => true,
-            Posture::Pilot => seat == Seat::Pilot,
+            Posture::Pilot => matches!(seat, Seat::Pilot | Seat::Ship(..)),
             Posture::Hidden => false,
         }
     }
@@ -305,15 +305,15 @@ impl Body {
     }
 }
 
-/// Whether `seat` is a chair with a back: the cab's two, the chopper pilot's and the transport's cabin chairs (`Seat::Chair`), not the bed's
-/// side boxes.
+/// Whether `seat` is a chair with a back: the cab's two, the chopper pilot's, the transport's cabin chairs (`Seat::Chair`) and every seat of a
+/// ship (`Seat::Ship`), not the bed's side boxes.
 fn on_chair(seat: Seat) -> bool {
     !matches!(seat, Seat::BackLeft | Seat::BackRight)
 }
 
-/// Where the hips of `seat` are in its vehicle's frame (a transport cabin chair's in the chair's own frame, `CHAIR_HIPS` over its floor;
-/// play_vehicle_ai.rs `seat_local`); None for a hummer's until its ride's first `watch` has its hull's box (`ride_frame`), which the
-/// pilot's doesn't depend on.
+/// Where the hips of `seat` are in its vehicle's frame (a transport cabin chair's in the chair's own frame, `CHAIR_HIPS` over its floor, and
+/// a ship's seat's in the seat's own, `bf_viewer::ship_rooms::seats`; play_vehicle_ai.rs `seat_local`); None for a hummer's until its ride's
+/// first `watch` has its hull's box (`ride_frame`), which the pilot's doesn't depend on.
 fn hips_of(seat: Seat) -> Option<Vec3> {
     if seat == Seat::Pilot {
         return Some(super::cockpit_design::HIPS);
@@ -321,6 +321,9 @@ fn hips_of(seat: Seat) -> Option<Vec3> {
     if let Seat::Chair(_) = seat {
         // (#973: in the chair's own frame, as its `Chair` is: over its floor, `CHAIR_HIPS`)
         return Some(Vec3::new(0.0, super::chopper_board::CHAIR_HIPS, 0.0));
+    }
+    if let Seat::Ship(..) = seat {
+        return Some(Vec3::Y * bf_viewer::ship_rooms::seats::HIPS.0);
     }
     vehicle_ai::ride_frame().map(|f| vehicle_ai::seat_local(seat, f.lo, f.hi, f.door_z).hips)
 }
@@ -659,13 +662,14 @@ pub(super) fn drawn_as(m: &Player, seat: Seat) -> &'static str {
 
 /// The turn of a sitter's model in its vehicle's frame for `seat`: the cab's and the chopper's pilot face the front (the frame's -z, the
 /// model's own forward), a transport cabin chair its own way in the cabin (#973, `CHAIRS`' yaw in the transport: `seat_local` puts it
-/// there, and its own frame faces the way the chair does), the bed's left one turned to face +x (the middle line, from its side box at
-/// -x) and the right one -x (the product owner's troop-truck seats, #668).
+/// there, and its own frame faces the way the chair does), and so does a ship's seat (#982, #983), the bed's left one turned to face +x (the
+/// middle line, from its side box at -x) and the right one -x (the product owner's troop-truck seats, #668).
 fn facing(seat: Seat) -> Quat {
     match seat {
         Seat::Driver | Seat::Front | Seat::Pilot => Quat::IDENTITY,
         // (an index past the design's chairs is no chair: straight ahead)
         Seat::Chair(i) => Quat::from_rotation_y(super::chopper_board::CHAIRS.get(i).map_or(0.0, |c| c.2).to_radians()),
+        Seat::Ship(model, i) => Quat::from_rotation_y(model.seats().get(i).map_or(0.0, |s| s.facing())),
         Seat::BackLeft => Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2),
         Seat::BackRight => Quat::from_rotation_y(std::f32::consts::FRAC_PI_2),
     }
@@ -765,6 +769,22 @@ fn bend(model: &Character, pelvis: usize, legs: &[Leg; 2], drop: f32, ahead: f32
     }
 }
 
+/// The hull that a hummer's seats are measured in (play_vehicle_ai.rs `seat_local`): its box and its doors' middle along it. A seat with a place
+/// of its own, a chopper's or a ship's, asks nothing of it: `Hull::default()`.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Hull {
+    lo: Vec3,
+    hi: Vec3,
+    door_z: f32,
+}
+
+impl From<&Vehicle> for Hull {
+    /// `v`'s.
+    fn from(v: &Vehicle) -> Hull {
+        Hull { lo: v.hull.lo, hi: v.hull.hi, door_z: v.door_z }
+    }
+}
+
 /// Where a seated rider is put (`place`): its model's root (the world's), its feet (`Player::position` is `GROUND` over them) and its
 /// heading.
 #[derive(Clone, Copy, Debug)]
@@ -785,11 +805,11 @@ fn hips_at(body: &Body, seat: Seat, lo: Vec3, hi: Vec3, door_z: f32, w: f32) -> 
     sat.lerp(at_window(lo, hi, door_z) + body.lean_fit + Vec3::new(LEAN_OUT, LEAN_RISE, 0.0), w)
 }
 
-/// Where `p`'s hips are in `seat` of `v` (m, the vehicle's frame: `hips_at`; a kneeler's its kneel's own, over the floor it kneels on), and
-/// where its eyes are from them as it looks ahead of itself (m, its own frame: as measured, play_vehicle_cab_pose.rs `Sitter::eyes`, or
-/// `UNSEEN_EYES` for a body that isn't): for the first-person view (#1002, play_vehicle_eyes.rs).
-pub(super) fn eyes(p: &Player, v: &Vehicle, seat: Seat) -> (Vec3, Vec3) {
-    let (lo, hi, door_z) = (v.hull.lo, v.hull.hi, v.door_z);
+/// Where `p`'s hips are in `seat` of the vehicle with `hull` (m, the vehicle's frame: `hips_at`; a kneeler's its kneel's own, over the floor it
+/// kneels on), and where its eyes are from them as it looks ahead of itself (m, its own frame: as measured, play_vehicle_cab_pose.rs
+/// `Sitter::eyes`, or `UNSEEN_EYES` for a body that isn't): for the first-person view (#1002, play_vehicle_eyes.rs).
+pub(super) fn eyes(p: &Player, hull: impl Into<Hull>, seat: Seat) -> (Vec3, Vec3) {
+    let Hull { lo, hi, door_z } = hull.into();
     let body = p.loaded.as_ref().map(|l| &l.seated).filter(|b| b.drawn_in(seat));
     let kneels = body.is_some_and(|b| b.kneels(seat));
     let hips = match body {
@@ -821,24 +841,25 @@ pub(super) fn neck(p: &Player, v: &Vehicle, seat: Seat) -> Option<Vec3> {
     Some(hips_at(&l.seated, seat, lo, hi, door_z, w) + turn * (head - joint(l.seated.pelvis)?) + up)
 }
 
-/// Puts rider `m`, drawn seated in `seat` of hummer or chopper `v` placed at `place` (play_vehicle_riders.rs `seat`, after the drive;
-/// play_cockpit.rs `seat_pilot`, after the flight; play_chopper_board.rs `chair_seats` for a transport's cabin chair), where it is now:
-/// the model turned with the whole of it (its pitch and roll too) and the
+/// Puts rider `m`, drawn seated in `seat` of the hummer, chopper or ship with `hull` placed at `place` (play_vehicle_riders.rs `seat`, after the
+/// drive; play_cockpit.rs `seat_pilot`, after the flight; play_chopper_board.rs `chair_seats` for a transport's cabin chair; play_ship_seats.rs
+/// `keep` for a ship's), where it is now: the model turned with the whole of it (its pitch and roll too) and the
 /// seat's way, a sitter's posed pelvis bone (`Player::last_world`, this frame's step) on its hips' point there (`hips_at`), a kneeler's floor
 /// on the kneel's point (play_vehicle_ai.rs `kneel_local`: its root `GROUND` less its lift over it, along the hummer's up). Its feet: under
 /// its hips (`GROUND`, straight down, as #561's `body_feet`), or the kneel's point. Its heading: the way it faces, across the ground.
 /// `Player::seated`'s root is set. None for one not drawn seated in that seat (hidden, or its boarding frame: #561's place stands). A front
 /// passenger leaning out of its window (#679, `leant`) is swivelled to face it (the hummer's +x) by how far it has leant.
-pub(super) fn place(m: &mut Player, v: &Vehicle, seat: Seat, place: Mat4) -> Option<Spot> {
+pub(super) fn place(m: &mut Player, hull: impl Into<Hull>, seat: Seat, place: Mat4) -> Option<Spot> {
+    let Hull { lo, hi, door_z } = hull.into();
     let kneels = m.seated.as_ref().filter(|s| s.seat == seat)?.kneels;
     let w = leant(m);
     let l = m.loaded.as_ref()?;
     let turn = place.to_scale_rotation_translation().1;
     let (root, feet, faces) = if kneels {
-        let at = place.transform_point3(vehicle_ai::kneel_local(seat, v.hull.lo, v.hull.hi, v.door_z));
+        let at = place.transform_point3(vehicle_ai::kneel_local(seat, lo, hi, door_z));
         (Mat4::from_rotation_translation(turn, at + turn * Vec3::Y * (m.lift_now - GROUND)), at, turn)
     } else {
-        let hips = place.transform_point3(hips_at(&l.seated, seat, v.hull.lo, v.hull.hi, v.door_z, w));
+        let hips = place.transform_point3(hips_at(&l.seated, seat, lo, hi, door_z, w));
         let swivel = Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2 * w);
         let r = (turn * facing(seat) * swivel).normalize();
         let pelvis = m.last_world.get(l.seated.pelvis)?.w_axis.truncate();
@@ -852,13 +873,13 @@ pub(super) fn place(m: &mut Player, v: &Vehicle, seat: Seat, place: Mat4) -> Opt
 
 /// Where `u`'s model is drawn while it sits in a hummer's seat (`drawn`): play_damage.rs `model_root` takes it over the standing
 /// frame, so a shot finds its part on the body as drawn (`struck_bone`'s surfaces and nearest part), and the head's node is where it is
-/// drawn (play_reticle.rs `head_point`). None for anyone else, a chopper's pilot among them (#985): nobody sees or hits him in there
-/// (#562), so what asks this of him has him standing where he got in, his place, as it did before he was drawn.
+/// drawn (play_reticle.rs `head_point`). None for anyone else, a chopper's pilot among them (#985) and whoever flies a ship (#974): nobody sees
+/// or hits him in there (#562), so what asks this of him has him standing where he got in, his place, as it did before he was drawn.
 pub(super) fn root(u: &Player) -> Option<Mat4> {
-    u.seated.as_ref().filter(|s| s.seat != Seat::Pilot).and_then(|s| s.root)
+    u.seated.as_ref().filter(|s| s.seat != Seat::Pilot && super::ship_seats::flies(u).is_none()).and_then(|s| s.root)
 }
 
-/// Where `u`'s model is drawn while it sits in any seat, a chopper's pilot's too (`Seated::root`, as `place` last put it).
+/// Where `u`'s model is drawn while it sits in any seat, a pilot's too (`Seated::root`, as `place` last put it).
 pub(super) fn drawn(u: &Player) -> Option<Mat4> {
     u.seated.as_ref().and_then(|s| s.root)
 }

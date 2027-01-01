@@ -102,6 +102,14 @@ impl Model {
         Model::ALL.into_iter().find(|m| m.key() == key)
     }
 
+    /// The seats in it, the pilot's first (the library's list, which its chairs are put down by): who sits in them is play_ship_seats.rs's.
+    pub(super) fn seats(self) -> &'static [bf_viewer::ship_rooms::seats::Seat] {
+        match self {
+            Model::Atlas => &bf_viewer::troop_ship::props::SEATS,
+            Model::Phoenix => &bf_viewer::phoenix::props::SEATS,
+        }
+    }
+
     /// How long it is from nose to tail (m), for the editor's list; what the editor keeps a copy clear of it by, and what of a map file it takes
     /// for being in it or by it.
     pub(super) fn long(self) -> f32 {
