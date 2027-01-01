@@ -769,7 +769,9 @@ mod tests {
     fn what_is_kept_and_for_how_long() {
         let s = scratch("keeping");
         let (share, exe) = (s.0.join("share"), s.0.join("rel"));
-        let lookup = Lookup { hook: None, game: None, chosen: Some(share.clone()), exe_dir: Some(exe.clone()), manifest: None, work: None };
+        // (a working folder of the test's own: the tests run in viewer/, beside the developers' copy of the game)
+        let lookup = Lookup { hook: None, game: None, chosen: Some(share.clone()), exe_dir: Some(exe.clone()), manifest: None,
+                              work: Some(s.0.join("cwd")) };
         let (choice, store) = (RwLock::new(Some(share.clone())), RwLock::new(None));
         // (the run starts with no copy in the chosen folder, and takes the older one beside the exe)
         touch(&exe.join("game/data").join(KEY));

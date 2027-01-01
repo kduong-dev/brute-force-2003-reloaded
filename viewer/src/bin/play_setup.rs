@@ -3573,7 +3573,8 @@ mod tests {
         assert_eq!(within(Duration::from_secs(10), || 7), Some(7));
         let (go, held) = std::sync::mpsc::channel::<()>();
         let started = Instant::now();
-        assert_eq!(within(Duration::from_millis(20), move || held.recv().is_err()), None);
+        // (held for 10 s at most, so that a wait without its limit fails here and doesn't hang)
+        assert_eq!(within(Duration::from_millis(20), move || held.recv_timeout(Duration::from_secs(10)).is_err()), None);
         assert!(started.elapsed() < Duration::from_secs(10), "waited for it");
         drop(go);
     }
@@ -3585,8 +3586,9 @@ mod tests {
     fn a_late_disc_is_filled_in() {
         let late = || {
             let (go, held) = std::sync::mpsc::channel::<()>();
+            // (held for 10 s at most, as above)
             let job = Job::start(move || {
-                let _ = held.recv();
+                let _ = held.recv_timeout(Duration::from_secs(10));
                 Some(PathBuf::from("late.iso"))
             });
             (go, job)
