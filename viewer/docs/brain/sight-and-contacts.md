@@ -142,8 +142,20 @@ ray's, that the demo didn't have:
   filter: the sight ray's kinds 0x58 but the object-type mask **0x415a1010**, the sight ray's
   0x415a1018 with the characters' bit clear. So it meets the terrain, the placed objects'
   collision and **a third character** (anyone but the shooter and the target), and still not the
-  blockers, hinters or projectiles. The demo's third character is the cylinder its shots hit
-  (`ray_cylinder`, 0.4 m across the radius, 1.9 m high; a body lying down isn't met).
+  blockers, hinters or projectiles.
+* **What a third character is to it** (#923): its hit parts as they are posed, **whoever controls it**.
+  The query walks the objects near the line (FUN_000df0a0) and asks each character for its own ray test (its
+  vtable's +0x104, 0x1148f0): its bounding sphere first, then each hit part's body, against a line with no
+  thickness. Neither reads who drives the character, so the player's in an AI member's line holds its fire as
+  anyone else's does. Reloaded asks the same of the parts (`Seen::parts`; play_damage.rs `HeldParts`: every
+  body's as its last step posed them, held for the frame, in the sphere of its model as it is posed, where the game
+  keeps the one of the pose of its first use, FUN_00236670), **and** of the cylinder its shots hit (`ray_cylinder`,
+  0.4 m radius, 1.9 m high), since a round stops on that on its way past the parts; the game's strikes the
+  parts themselves. Until #923 it was the cylinder alone, and a line over its 1.9 m was clear through a head:
+  Tex's reaches 2.23 m over his feet, the Shrike Heavy's 2.17 and Brutus's 1.97, his arms 1.45 m out. So Hawk,
+  8 m behind Tex with her target up a slope, shot him in the neck: her line to its head went through his at
+  2.12 m, the one to its hips, where her rounds go, through his chest at 1.94. A body lying down isn't met (the
+  game's is: its test takes a ragdoll's bodies, char+0x7d8 & 3).
 * **The muzzle's point** (#548; `play_reticle.rs` `muzzle`, `gun_muzzle`) is the gun in hand as it is
   drawn: the model's root where it is drawn (`damage::model_root`: the character's place raised by its
   height **and the model's lift**, `Player::lift_now`) times the hand bone's posed frame, the gun's mount and
@@ -191,6 +203,24 @@ ray's, that the demo didn't have:
   holds fire. A brain's target pick reads the bit too since #547 (FUN_0004ab70's scorers take a
   contact only with it set); the squad's AI (`glance`) and the sighting log keep their target
   unfiltered.
+* **Where the gun of a refused target points** (#923; `gun_stays`, `Player::ai_held`): at that target still, while the
+  goal keeps the gun up and looks within the check's 25 degrees of it. In the game the refusal leaves the character
+  its old aim point (0x250a1-0x250c2), so its gun stays there for 0.2 s (char+0x594, FUN_0011afa0 at 0x11b0ff) and then
+  sinks to the way the character looks, 8.6 degrees down for an AI that moves (-0.15 rad, 0x1b43f); ATTACK_COVER's
+  update puts it back on the target before each check (0x30210). It never rises, so a line that somebody's shoulders
+  block stays blocked until one of the two moves. **Reloaded's own** is leaving it on the target past the 0.2 s: the spine here takes
+  an aim in one frame, where the game's arm turns 0.31 of what is left in each (FUN_00266bf0), so a gun that sank
+  would be back up in the frame it fires, the line tested from one place and the round gone from another. That
+  was the fault here until #923, the other way up: a refused gun went to the ray through a follow camera's crosshair, which passes
+  5 degrees over an AI's target, so its muzzle rose (Hawk's by 7.7 cm), read a clear line from there the next frame,
+  and the round left from the aimed pose into whoever stood in it, each time the gun was ready. (A gun refused for
+  another reason, no leave to fire or a pause, still goes to that ray: "The gun's pose in a pause",
+  [burst-gate.md](burst-gate.md).)
+* **A round can still strike the one in between**, as the game's can (#923): the corridor is clear when **either** of its
+  lines is, and the round goes at the hips whichever it was (0x25391). With Tex lower than his member's target on a slope, the line to
+  its head passes beside his head while the one to its hips goes through his back. The game's answer is the
+  shooter's own, EVT_SHOT_BLOCKED_BY_FRIEND ([alert-and-the-fight.md](alert-and-the-fight.md)), which the squad here doesn't have yet
+  ([not-done.md](not-done.md)).
 * **What it changes in practice**: with the gun up the muzzle is at about head height, so the
   corridor to the head is the sight ray's twin and is rarely cut once the target is seen. Reason 4
   holds fire mainly for **a third character in the line** (a friend, a dummy, the controlled

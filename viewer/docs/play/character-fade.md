@@ -33,7 +33,7 @@ Who sets it:
 | the character's set-up FUN_00110d30 (0x111c3f-0x111c6d) | shown, alpha 1, no length | `CharFade::default`, at the spawn and at a respawn (play.rs, where the body is loaded) |
 | the Phase's start FUN_0013eb20 | the fade-out over the `<phase>` block's fade-out (+0x73c, then +0x734 = 1) | `CharFade::fade_out` (play_phase.rs) |
 | the Phase's move FUN_0013eb70 | gone at once (+0x734 = 3, +0x73c = 0, +0x738 = 0), then the fade-in over its length (state 0) | `CharFade::fade_in_from_nothing` (play_phase.rs) |
-| a warp FUN_00200480 (a living character) and a spawn-trigger's copy (FUN_00209620, its h_eeae96e7: the tutorial's 2 s farcast fade-in) | a fade-in from nothing | **not wired**: play_triggers.rs `warp` and `spawn_copy` still draw them whole |
+| a warp FUN_00200480 (a living character; the arenas' teleporter pads too, 2 s, #944: nothing there fades the screen) and a spawn-trigger's copy (FUN_00209620, its h_eeae96e7: the tutorial's 2 s farcast fade-in) | a fade-in from nothing | **not wired**: play_triggers.rs `warp` and `spawn_copy` still draw them whole |
 | FUN_0008a000, on a character just placed again (FUN_0008ada0, from FUN_0008ab50 and FUN_0008acb0) | the effect type h_fbf2fc76 (the ALE effect `teleport_activate`, the sound h_09020c30) at its node and, when the type was made, a fade-in from nothing over 4 s; the type is in the campaign's and the tutorial's object types only, so a multiplayer map gets neither | its callers not traced further; not wired |
 | FUN_0011bd00's death branch | the corpse's fade-out before its removal | not modelled: Reloaded's corpses stay |
 
@@ -55,7 +55,8 @@ Who sets it:
 * **The shadow** doesn't fade with it: Reloaded's character shadow is cast by the blended parts, which bevy's
   shadow pass draws whole until their alpha is under 0.05 (Hawk's page has the same: "the shadow's own fade").
   The game scales its shadow's strength by the alpha. The takes' Arena shows no character shadow to compare.
-* **The spawn-trigger's and the warp's fade-ins** (above) and FUN_0008a000's are this machinery's next users.
+* **The spawn-trigger's and the warp's fade-ins** (above) and FUN_0008a000's are this machinery's next users. What an arena's
+  teleporter pad shows on screen is unknown (#944): no take has a deathmatch warp, so the table's row for it is the code's alone.
 
 ### Verified
 
