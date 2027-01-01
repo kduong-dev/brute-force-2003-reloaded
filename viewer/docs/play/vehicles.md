@@ -6453,8 +6453,8 @@ In captures at 15 frames a second with `BF_COMBAT_LOG=1 BF_VEHICLE_LOG=1`. "Befo
 * **An enemy shoots at the driver** on sdm_e10 (`BF_MAP=sdm_e10 BF_TEST_MOVE_OBJECT=fv_hummer_0,0,20.2,-23,99.6 BF_TEST_GOTO=14,-26,14,-26 BF_TEST_GO_AT=100
   BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_NPC="0.5,brutus,enemy,fight,18,-9"`, with `-- --test`). Before, 33 shots took the hummer from 100 hit points to 48.9 and him nothing. Now 18
   take him from 115 to 0 in 17 s, 3 to 7 at a time, and the hummer nothing; he comes out dead at his door, and the ride is over.
-* **On a map made on the flat floor** (`BF_MAP=flat BF_TEST_GOTO=5.6,0,5.6,0 BF_TEST_PLACE=0.5,hummer,8,0 BF_TEST_VEHICLE_ENTER=2,vehicle:0 BF_TEST_NPC=3,brutus,enemy,fight,8,14`,
-  with `-- --test`): 22 hits in 17 s, as many as at somebody on foot at the same place.
+* **Not on a map made on the flat floor** (`BF_MAP=flat BF_TEST_GOTO=5.6,0,5.6,0 BF_TEST_PLACE=0.5,hummer,8,0 BF_TEST_VEHICLE_ENTER=2,vehicle:0 BF_TEST_NPC=3,brutus,enemy,fight,8,14`,
+  with `-- --test`): there the hull hides him still, and the enemy never fires at him ([ship-seats.md](ship-seats.md#guessed-not-done-found)).
 * **The driver killed** on the way with three mates aboard (`BF_TEST_HURT=tex,2000,8`), and an AI driver, who was left at the wheel for a rider (`BF_TEST_COMMAND=7.5:brutus`): the
   hummer rolls out, and everyone gets out.
 * **A pilot killed**. The attack chopper's (`BF_MAP=sdm_e10 BF_TEST_VEHICLE_ENTER=1.0,fv_chopper_2 BF_TEST_PILOT="2.5,1,0,0;6.5,0,0.5,0" BF_TEST_HURT=tex,2000,8`): it falls, and his

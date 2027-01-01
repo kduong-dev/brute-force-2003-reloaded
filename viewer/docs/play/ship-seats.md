@@ -142,8 +142,9 @@ with it off, and the pilot wasn't drawn.
   `carry`, `keep`, `view` and the pilot's HUD are new. There `follow_the_suns` comes after `coast` now and not before it: the two have nothing in common.
 * A sitter counts as a vehicle's rider for the AI, the shots and the HUD (play_vehicle_riders.rs `rides`). The one who flies counts as the one who has the
   controls (play_vehicles.rs `parks`); what is fired or spreads meets him in his seat as it does the others, since that is where his body is (`met`).
-* Round every chair stand walls that only hold people ([blockers](../maps/blockers-and-hinters.md)). On a map made on the flat floor the AI's looks and its instant
-  shots met those, and nobody was seen or hit in a seat there, until they went by the rules of a level's (play.rs `ray_hit_solid`).
+* Round every chair stand walls that only hold people ([blockers](../maps/blockers-and-hinters.md)). On the game's levels the AI's looks and everybody's shots pass
+  those. **On a map made on the flat floor they don't yet** (the test floor, and every map made with the editor's CREATE LEVEL): an enemy there sees nobody who sits
+  or flies in a ship, and hits nobody, until #700 is in, whose rays leave such walls out on that floor too (play.rs `shot_ray`).
 
 ### Test hook
 
@@ -203,9 +204,11 @@ With the ship at 20,0 and, where squad mates are in it, `BF_TEST_FULL_SQUAD=1`:
 * **Catching her**: the relieved pilot is killed at 95.5 m (`BF_TEST_HURT=tex,2000,18`). The one behind him takes the empty seat 0.6 s later and has her at 94.1 m.
 * **Who can't sit** (`BF_TEST_SQUAD_SLOT="1,me,fire hound"`, `shrike hound`, `shadoon`, with `-- --test`), at a cabin seat and at the pilot's: the line and the red
   ring, and a hold does nothing.
-* **An enemy aboard** (`BF_TEST_NPC=3,flint,enemy,fight,18.1,-8.9,4.2,0` in the Phoenix, `18.2,-11.1,9.6,0` in the Atlas, `BF_COMBAT_LOG=1`, with `-- --test`) hits
-  the pilot on the ground and as he climbs to 90 m, for 7 to 10 at a time, and for the same a passenger (`BF_TEST_SHIP_SIT=2`, she at `20.6,-6.4,3.3,180`). His bars
-  fall with the view from his eyes on too. Over sdm_e40 he dies of it in the air, and the ship falls.
+* **An enemy aboard** on sdm_e40 (`BF_MAP=sdm_e40 BF_START=6 BF_PHOENIX=-8,148,180 BF_TEST_SHIP_SIT=0 BF_TEST_NPC=3,flint,enemy,fight,-6.1,156.9,31.4,180
+  BF_TEST_PILOT=6,1,0,0 BF_COMBAT_LOG=1`, with `-- --test`; with `BF_TROOP_SHIP=-8,148,180` she is put at `-6.2,159.1,36.8,180`) hits the pilot of either ship on the
+  ground and as he climbs, for 19 to 27 at a time. He dies of it 48 m up, and the ship falls with him in it. A passenger (`BF_TEST_SHIP_SIT=2`, she at
+  `-8.6,154.4,30.5,0`) loses hit for hit what the Atlas's pilot does. The pilot's bars fall with the view from his eyes on too. On the flat floor she sees nobody in his
+  seat yet ([above](#where-it-runs)).
 * **Dead in flight**: the pilot in a climb (`BF_TEST_SHIP_SIT=0,1 BF_TEST_PILOT=2,1,0,0 BF_TEST_DIE=8`), the relieved one while she drifts to her hover, and a
   passenger in a turn, in both ships. The body, the guns and the blood stay in the cockpit or the cabin through it all, and lie still on the deck once she is down.
   Before, they hung in the air where he died.
@@ -220,8 +223,8 @@ With the ship at 20,0 and, where squad mates are in it, `BF_TEST_FULL_SQUAD=1`:
 * **Unit tests**: in play_ship_seats.rs the hold and the press, the nearest free seat, a pilot left in his seat and taken up again, his place in a turned ship and
   beside his chair in one that leans, the hook; whose controls are the player's to take, where their pilot goes, who can't sit, the ring, a pilot who is hit as his
   copilot is, and the camera that turns from a wall. In play_ship_flight.rs the free look's ends and the seat of a falling ship before a gun. In play_ship_cargo.rs,
-  play_ragdoll.rs, play_camera.rs and play_pickups.rs what goes along with a ship, and a gun that is let go of in a low room. In play.rs whoever's floor has gone,
-  and what only holds people and hides nobody. In arena.rs the looks at one object that moves.
+  play_ragdoll.rs, play_camera.rs and play_pickups.rs what goes along with a ship, and a gun that is let go of in a low room. In play.rs whoever's floor has gone.
+  In arena.rs the looks at one object that moves.
 
 ### Guessed, not done, found
 
@@ -231,3 +234,8 @@ With the ship at 20,0 and, where squad mates are in it, `BF_TEST_FULL_SQUAD=1`:
 * **Known**: in a ship that comes down fast those who stand aboard are taken along a frame late (`Arena::carry`), so at 15 frames a second one who stands
   on the step behind the Phoenix's pilots can end with his feet in it. It was so before, and a step at 60 frames a second is a quarter of that. What falls
   out of her in flight drops straight down, without her speed. In a ship that leans 17 degrees or more a gun on the deck may creep until she is level.
+* **On a map made on the flat floor**, those in a ship's seats are seen and hit once #700 is in ([above](#where-it-runs)). A hummer placed there hides its driver even
+  then: on a level the looks and the shots at him pass its hull (#558, #561), and there they don't, as no map on that floor had a hummer when that was written
+  (play_vehicle_ai.rs `clear_past`, play_shots.rs `hit_normal_past`). With such walls left out as #700 does it, an enemy 14 m from him still fired no shot in 17 s;
+  with the hull left out too, 22 hit him. That is for a ticket of its own. The change is written, to go on top of #700's: `flat-floor-hummer.patch`, kept with this
+  work's notes and not in the repository.
