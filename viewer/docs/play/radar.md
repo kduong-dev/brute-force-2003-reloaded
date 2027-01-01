@@ -216,6 +216,18 @@ circles and the wedge), from the radar widget's code (FUN_000ae580 and the funct
     selected for the Squad Command menu keeps its orange (inferred from the order; not filmed).
     `BF_FLASH_LOG=1` prints each slot's part when it changes (the sim time, +0x34, +0x3c, the
     portrait's colour, the channel's frame and the fill's whiteness).
+    **At a new round** (squad deathmatch, #796) the parts are kept, as the game keeps them: nothing
+    there rebuilds the HUD's widgets. Each fresh character has its type's full hit points from the
+    round change on (play_match.rs `fresh_hit_points`), so no fall reads as a hit; without that a
+    look between the change and the body's load took the 100 of a `Player` just made, and the load
+    a frame on, to 70 or 75, reddened the whole squad for a second. No release showed it: since
+    #800 the rounds change after the frame's systems, so a body loads before the next look. Checked
+    with `BF_MAP=sdm_e34 BF_MATCH=0.5,-,0,1,2 BF_MATCH_ROUND=1 BF_FLASH_LOG=1` on #792's code,
+    where the log read +0x34 100.00 at the change and a level of 1.43 a frame on, all four red for
+    1 s, and with the fix put on it no line at all after the change. A survivor under a fifth at
+    the round's end carries its blink's level into the new round, red for up to 0.5 s of the fade
+    from black, as the game's code would too: the part keeps its level, and its update does nothing
+    for a slot with no member (0xc43e8).
   * **The tint program.** Every sprite is drawn by FUN_000ba950 with a colour (red, green, blue
     bytes), and FUN_000ba820 picks its pixel program by it, one of the table 0x3e2530's
     D3DPIXELSHADERDEFs (FUN_000a4d00): with **equal bytes** (the white of every plain sprite, the

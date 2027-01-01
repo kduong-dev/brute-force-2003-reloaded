@@ -36,15 +36,16 @@ Appendix A lists every campaign zone).
   | m09_a | Frag 10, Sonic 6, Energy 8, Light 4, Roller 6, Medkit 10, OrgSen 1 | 11mm 40, Sonic 200 (480 carried), Particle 200, Rail 200, Bio 200 (380) |
 
   e34's and e40's are what xemu read in the game's store (e40's ammo after its opening: 11mm 39,
-  Sonic 199). A map without squad placements keeps Reloaded's own stock: the test map a full
-  stack of every grenade type, the deathmatch maps no grenade (#842: the game's twenty deathmatch
-  types in objecttypes-dm.xml carry no Frag, and todo/206-phase take01's item boxes read "Medkit"
-  throughout; 19 of the 20 squad deathmatch types carry no grenade either, #144, but the Shrike
-  Raiders' Hunter Lord, h_0959b0fc in objecttypes-sdm_shrike.xml line 46, carries 3 Sonic,
-  h_ec0bf28f, which todo/358-sdm-portraits take15 shows as "Sonic 3" at the start: Reloaded
-  doesn't give it yet (#844); until #842 Reloaded gave every such map 3 Frags of its own, so
-  a deathmatch's grenades now come from the map's packs) and the
-  controlled character's type's Medkit (#832, `type_medkits`: one on each deathmatch type, the
+  Sonic 199). On a map without squad placements the game's multiplayer squads start with what
+  their types carry (rounds, #813, and grenades, #844, below); Reloaded's own squads and deathmatch
+  characters start with their types' rounds, topped up
+  ([ammo-reload-and-the-crosshair.md](ammo-reload-and-the-crosshair.md)), their grenades as before
+  (#832: none on a deathmatch map); and every other squad keeps Reloaded's own stock: the test map a
+  full stack of every grenade type, the deathmatch maps no
+  grenade (#842: the game's twenty deathmatch types in objecttypes-dm.xml carry no Frag, and
+  todo/206-phase take01's item boxes read "Medkit" throughout; until #842 Reloaded gave every such
+  map 3 Frags of its own, so a deathmatch's grenades now come from the map's packs). Beside them,
+  the controlled character's type's Medkit (#832, `type_medkits`: one on each deathmatch type, the
   game's twenty from their own inventories, objecttypes-dm.xml's `<item count="1"
   name="h_192d5337"/>` lines 44, 105, 164, 225, 286, 348, 408, 468, 529, 588, 648, 708, 769, 831,
   893, 957, 1021, 1082, 1142 and 1202, and Reloaded's fourteen (#843), all 34 by the product owner's
@@ -155,3 +156,21 @@ the Medkit of the controlled character's type (#832) is then the item box's firs
   it, 0 frames; this build against itself, 0 (a difference between the two builds, not traced). A
   death on sdm_e34 hands control to another member with the squad's store carried, so the Frags given
   stay; a match's next round clears the store (`stocked`), and `BF_TEST_INV` applies again.
+
+**A multiplayer squad's grenades (#844) and rounds (#813) come from its types.** Where no squad placement starts
+the squad, the store takes what the types of the squad's characters carry, for the game's own squad deathmatch
+and deathmatch types (`typed_squad`, `type_stock`: `mp_common` types of the `sdm_*` and `dm` libraries; the
+rounds are the reserve, [ammo-reload-and-the-crosshair.md](ammo-reload-and-the-crosshair.md)). In the game each
+character's type's inventory is given to it as it is made and joins its squad's one store (FUN_000884b0,
+FUN_0008b1f0, FUN_0005b9a0, FUN_0014cb60), clamped by the stack limit; each round the store is emptied
+(FUN_00088b70) and the characters are made again. Of the 20 squad deathmatch types 19 carry no grenade (#144) and the Shrike Raiders' Hunter Lord
+(h_0959b0fc, objecttypes-sdm_shrike.xml line 46) carries 3 Sonic (h_ec0bf28f), which todo/358-sdm-portraits take15
+shows as "Sonic 3" at the start. Reloaded's own member types bring none: the Hunter Lodge's squad uses this same
+Hunter Lord. Those types' rounds, though, Reloaded's own squads do start with (topped up where the pool has
+none for a gun: the product owner's decision of 2027-01-01,
+[ammo-reload-and-the-crosshair.md](ammo-reload-and-the-crosshair.md)). Verified on sdm_e34 (`BF_MUTE=1 BF_BACKGROUND=1 BF_INVENTORY_LOG=1`):
+* The Shrike Raiders (`BF_MATCH=1,5,0,2,0 BF_MATCH_ROUND=2`): "(2, 4) Sonic 3" in the store, the item box shows
+  Sonic, and round 2 starts with 3 again; as the Hunter Lord (`BF_CHARACTER=0`), "Hunter Lord: grenades [Sonic 3]".
+  The build before gave none there ("grenades []").
+* The other squads (Brute Force, the Feral Hunting Pack, the Seer Coven, Ferguson's Rebels) and the Hunter Lodge
+  (`BF_MATCH=0.5,-,0,15,0`) start with none, and a deathmatch on mp1 with its Medkit alone.

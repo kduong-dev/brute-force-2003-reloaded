@@ -29,16 +29,24 @@
 //!    "Alien Technology Acquired!" (8, 28) on m14_a / m14_b) are `Player::others`, listed in the
 //!    item box as their type's h_1852ab6c says (the OrgSen and the Hat yes, "Alien Technology"
 //!    no). Those move with control as the rest of the inventory does (play.rs `squad_control`).
-//!  - **Where no placement starts the squad** (the test map's floor, the deathmatch maps) the
-//!    store is Reloaded's own: the test map a full stack of every grenade type; the deathmatch
-//!    maps no grenade (#842: the game's 20 deathmatch types carry none, todo/206-phase take01's
-//!    item boxes read "Medkit" throughout; 19 of the 20 squad deathmatch types carry none either,
-//!    #144, but sdm_shrike's Hunter Lord h_0959b0fc carries 3 Sonic, h_ec0bf28f, which
-//!    todo/358-sdm-portraits take15 shows as "Sonic 3": Reloaded doesn't give it yet, #844) and
-//!    the controlled character's type's Medkit (#832, `type_medkits`: one on each deathmatch type,
-//!    the game's 20 and Reloaded's 14 (#843), none on a squad deathmatch type); and the reserve full
-//!    stacks of every ammo-type (play_ammo.rs). Grenades there come from the map's pickups
-//!    (play_item_pickups.rs); a test run that throws on such a map gives itself some
+//!  - **Where no placement starts the squad** (the test map's floor, the deathmatch maps) the game's
+//!    multiplayer squads (a squad deathmatch's four and a deathmatch's player, of the game's
+//!    `sdm_*` and `dm` types: `StartStore::typed`) start with what their types carry, their rounds
+//!    (#813) and grenades (#844, `type_stock`): of the 20 squad deathmatch types one carries a
+//!    grenade, sdm_shrike's Hunter Lord h_0959b0fc with 3 Sonic, h_ec0bf28f, which
+//!    todo/358-sdm-portraits take15 shows as "Sonic 3"; no deathmatch type carries one (#842,
+//!    todo/206-phase take01's item boxes read "Medkit" throughout). The controlled character's
+//!    type's Medkit is given beside them (#832, `type_medkits`: one on each deathmatch type, the
+//!    game's 20 and Reloaded's 14 (#843), none on a squad deathmatch type). A match's next round and
+//!    a respawn give the same again, as FUN_00088b70 empties each squad's store before the teams are
+//!    made again. Reloaded's own squads and deathmatch characters (`own_squad`, `own_characters`)
+//!    start with what their types carry too, by a rule of Reloaded's own (the product owner's
+//!    decision of 2027-01-01, #813, `own_stock`): their rounds pooled the same way, no grenade, and
+//!    topped up for a gun the pool has nothing for (`top_up_dry_guns`: fifteen guns in seven of the
+//!    thirteen squads, none of the deathmatch characters'). The test map keeps Reloaded's stock, a full stack
+//!    of every grenade type and of every ammo-type; a campaign squad on a multiplayer map keeps full
+//!    stacks of every ammo-type and no grenade (play_ammo.rs). Grenades there come from the map's
+//!    pickups (play_item_pickups.rs); a test run that throws on such a map gives itself some
 //!    (`BF_TEST_INV=Frag:3`, or `BF_TEST_GRENADE_TYPE=Frag` for a full stack).
 //!  - **What the items do.** The grenades and the Medkits as before (play_grenade.rs,
 //!    play_pickups.rs: the 60-point (5, 2) one too, an `Other` that heals). The OrgSen's use is
@@ -63,6 +71,10 @@
 //! label, Medkit the (5, 0) stack, Medkit60 the (5, 2) one, another listed item's label: OrgSen,
 //! Hat; 0 empties the stack; the rest keep the store's); BF_TEST_INV_NEW=<name>,... the stacks
 //! still NEW at the start (play_itembox.rs).
+
+use bf_viewer::bf::character_class::{class_ammo, is_deathmatch};
+use bf_viewer::bf::character_type::CharacterType;
+use bf_viewer::bf::own_types::DM_LIBRARY;
 
 use super::grenade::GrenadeKits;
 use super::*;
@@ -196,10 +208,130 @@ pub fn type_medkits(items: &[(u32, i64)], info: impl Fn(u32) -> Option<ItemInfo>
     pool([items], info).into_iter().find(|s| (s.group, s.index) == (IG_HEAL, MEDKIT_INDEX)).map(|s| (s.kind, s.count))
 }
 
+/// Whether a squad of these types, on a map without squad placements, starts with what its types
+/// carry alone (`StartStore::typed`): every one of them one of the game's own multiplayer types, a
+/// squad deathmatch's `sdm_*` or a deathmatch's `dm` of mp_common (`character_class::
+/// is_deathmatch`). Reloaded's own types have a rule of their own (`own_squad`, `own_characters`).
+fn typed_squad(types: &[Option<&CharacterType>]) -> bool {
+    !types.is_empty() && types.iter().all(|t| t.is_some_and(is_deathmatch))
+}
+
+/// Whether a squad of these types is one of Reloaded's own squads': every one of them a member type
+/// of one of the thirteen (own_types.rs: "reloaded/<library>", #832). Such a squad's store starts
+/// with what its types carry, topped up (`own_stock`).
+fn own_squad(types: &[Option<&CharacterType>]) -> bool {
+    !types.is_empty() && types.iter().all(|t| t.is_some_and(|t| t.is_own() && t.library != DM_LIBRARY))
+}
+
+/// Whether these are Reloaded's own deathmatch characters' types ("reloaded/dm", own_types.rs
+/// `DEATHMATCH`): they follow the squads' rule, so they match the game's. Each carries ammo for its
+/// gun among its items, so none needs a top-up, on any map: where the map's data lacks an item of
+/// theirs, the data's record of it stands in (`own_item_info`). That is the lead's choice, told to the
+/// product owner, who decided the rule for the squads: so this is a test of its own, and without it in
+/// `start` those characters would keep Reloaded's full stacks.
+fn own_characters(types: &[Option<&CharacterType>]) -> bool {
+    !types.is_empty() && types.iter().all(|t| t.is_some_and(|t| t.is_own() && t.library == DM_LIBRARY))
+}
+
+/// An item type as the stock of one of Reloaded's own types reads it: the loaded data's (`item_info`),
+/// else the ammo item of that name as the data has it elsewhere (play_ammo.rs `fallback_item`). So
+/// their rounds don't go by the map played (#813): mp1's data has no Particle Ammo and mp2's no Sonic,
+/// which the Red Hand, and Private Cogburn and the Filthy Mutant carry. The game's own types keep
+/// `item_info` alone, which knows only what the loaded data defines.
+fn own_item_info(game: &Game, kind: u32) -> Option<ItemInfo> {
+    item_info(game, kind).or_else(|| super::ammo::fallback_item(kind))
+}
+
+/// The ammo item one of Reloaded's own squads is topped up with for `ammo_type`: the loaded data's
+/// (play_ammo.rs `ammo_item`), else the data's one item of that type (`fallback_ammo`), as
+/// `own_item_info` reads it.
+fn own_ammo_item(game: &Game, ammo_type: i64) -> Option<u32> {
+    super::ammo::ammo_item(game, ammo_type).or_else(|| super::ammo::fallback_ammo(ammo_type))
+}
+
+/// The ammo-type a gun reloads from the squad's store: None for a clip that recharges by itself
+/// (ammo-regen, h_1d1e0e9c: the LZRs), one that never runs out (a clip size below 0: the natural
+/// weapons) or a thing with no clip (size 0).
+fn reserve_type(def: &WeaponDef) -> Option<i64> {
+    (def.ammo_regen <= 0.0 && def.ammo > 0 && def.ammo_type > 0).then_some(def.ammo_type)
+}
+
+/// One gun's top-up (`top_up_dry_guns`): the gun, the ammo item added for it and how many rounds the store
+/// took (held to the item's stack-limit, so possibly none).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TopUp {
+    pub gun: u32,
+    pub item: u32,
+    pub rounds: i64,
+}
+
+/// Reloaded's own rule, the product owner's decision of 2027-01-01 (#813): a squad of Reloaded's own
+/// isn't left with a gun nobody in it has ammo for, as fifteen guns of seven of the thirteen
+/// squads would be. For each of `guns` (the weapon's key and the ammo-type it reloads from,
+/// `reserve_type`) whose type `stacks` holds no rounds of as the types left it, the rounds the
+/// classes carry of that type are added (`class_ammo`: 120 High ROF, 100 Particle and Sonic, 60
+/// Bio, 40 Shotgun, 25 11mm), or half the item's stack-limit where no class carries the type (Rail
+/// 200, Cutter 60, Rocket 20), once for each such gun, held to the stack-limit (`add`). `item_of`
+/// finds the ammo item of a type for those halves, `info` an item's record. Returns what was added
+/// for each gun; a gun whose type has no item to add is warned of and left dry.
+pub fn top_up_dry_guns(stacks: &mut Vec<Stack>, guns: &[(u32, i64)], item_of: impl Fn(i64) -> Option<u32>,
+                       info: impl Fn(u32) -> Option<ItemInfo>) -> Vec<TopUp> {
+    // (the types with rounds before any top-up: two dry guns of a type each add theirs)
+    let had: Vec<i64> = stacks.iter().filter(|s| s.group == IG_AMMO && s.count > 0).map(|s| s.index).collect();
+    let mut added = vec![];
+    for &(gun, ammo_type) in guns.iter().filter(|(_, t)| !had.contains(t)) {
+        let class = class_ammo(ammo_type, |k| info(k).filter(|i| i.group == IG_AMMO).map(|i| i.index));
+        let found = class.or_else(|| {
+            let item = item_of(ammo_type)?;
+            Some((item, info(item)?.limit / 2))
+        }).and_then(|(item, rounds)| Some((item, rounds, info(item)?)));
+        let Some((item, rounds, i)) = found else {
+            warn!("inventory: no ammo item of type {ammo_type} found: no top-up for the gun h_{gun:08x} (#813)");
+            continue;
+        };
+        added.push(TopUp { gun, item, rounds: add(stacks, &i, item, rounds) });
+    }
+    added
+}
+
+/// The rounds one of Reloaded's own squads starts with on a map without placements, and an own
+/// deathmatch character: what its types carry, pooled as the game pools a squad's (`type_stock`),
+/// the ammo alone (their grenades stay as Reloaded's rule has them, #832: none at the start), then
+/// topped up for the `guns` the pool has nothing for (`top_up_dry_guns`, #813). Their items and the
+/// ammo items of the top-up are read with `own_item_info` and `own_ammo_item`, so the rounds are the
+/// same whichever map is played. Also the top-ups made.
+fn own_stock<'a>(game: &Game, types: impl IntoIterator<Item = &'a CharacterType>, guns: &[(u32, i64)]) -> (Vec<Stack>, Vec<TopUp>) {
+    let info = |k| own_item_info(game, k);
+    let mut stacks = type_stock(types, info);
+    stacks.retain(|s| s.group == IG_AMMO);
+    let added = top_up_dry_guns(&mut stacks, guns, |t| own_ammo_item(game, t), info);
+    (stacks, added)
+}
+
+/// The rounds and grenades a squad of the game's multiplayer types starts with (#813, #844): what
+/// its types' `<inventory>` items make by the store's rule (`pool`: each member's own store holds at
+/// most a stack of an item, and so does the squad's), its Medkit apart (`type_medkits`). In the game
+/// each character of a squad deathmatch or a deathmatch is made from a member record, which carries
+/// its type's two weapons and six items (a squad deathmatch's FUN_00088610 -> FUN_000884b0, a
+/// deathmatch's 0x89230); it is given them as it is made (FUN_0008af20 -> FUN_0008b300 ->
+/// FUN_0008b1f0, FUN_0014ce90 -> FUN_0014bfe0) and brings them to its squad's one store as it joins
+/// (FUN_0005b9a0, called at 0x8af43, -> FUN_0014cb60 -> FUN_0014c060), a deathmatch's player a squad
+/// of its own. Pooled, the game's five squads carry: Brute Force 11mm 12, High ROF 120, Particle
+/// 194 and Shotgun 24; the Feral Hunting Pack High ROF 400, Particle 152 and Cutter 120; the Shrike
+/// Raiders High ROF 520 and the Hunter Lord's 3 Sonic (h_0959b0fc, h_ec0bf28f, todo/358-sdm-portraits
+/// take15's "Sonic 3"); Ferguson's Rebels High ROF 240 and Particle 120; the Seer Coven none.
+pub fn type_stock<'a>(types: impl IntoIterator<Item = &'a CharacterType>, info: impl Fn(u32) -> Option<ItemInfo>) -> Vec<Stack> {
+    let mut stacks = pool(types.into_iter().map(|t| &t.items[..]), info);
+    stacks.retain(|s| matches!(s.group, IG_AMMO | IG_GRENADE | IG_EXPLOSIVE));
+    stacks
+}
+
 /// The squad's store at the level's start (`pool` over the level's squad spawns, play_triggers.rs
 /// `SquadSpawns`: each spawn-trigger's template, and each member placed in the world), built as the
 /// map starts; `stock` and play_ammo.rs hand it out. On a later zone of a mission (`restored`) it
-/// starts from the save game's store instead (FUN_00089ea0, #231).
+/// starts from the save game's store instead (FUN_00089ea0, #231). A squad of the game's
+/// multiplayer types without placements (`typed`) starts with its types' rounds and grenades
+/// (`type_stock`, #813, #844).
 #[derive(Resource, Default)]
 pub struct StartStore {
     /// its stacks, in the store's (category, index) order
@@ -212,12 +344,30 @@ pub struct StartStore {
     /// saved stacks replace the restored members' placements (and which uses its carried ammo
     /// alone, play_ammo.rs `stock`)
     pub restored: bool,
+    /// the store is what the squad's types carry, on a map without placements outside the test map:
+    /// the game's own multiplayer squads' (`typed_squad`, #813), or Reloaded's own squads' and
+    /// deathmatch characters', topped up for a gun they have nothing for (`own_squad`,
+    /// `own_characters`, `top_up_dry_guns`). The reserve is those rounds alone (play_ammo.rs `stock`)
+    pub typed: bool,
 }
 
 impl StartStore {
     /// The rounds of each ammo-type the squad starts with: the IG_AMMO stacks, by index.
     pub fn ammo(&self) -> impl Iterator<Item = (i64, i64)> + '_ {
         self.stacks.iter().filter(|s| s.group == IG_AMMO).map(|s| (s.index, s.count))
+    }
+
+    /// Whether the reserve starts with the store's rounds alone (play_ammo.rs `stock`): a store restored
+    /// from a save, one that is what the squad's types carry (`typed`, #813), or placements that carry
+    /// ammo; else Reloaded's full stacks.
+    pub fn carried_only(&self) -> bool {
+        self.restored || self.typed || (self.placed && self.ammo().next().is_some())
+    }
+
+    /// Whether the squad's grenades are the store's on a map other than the test map (`stock`): placements
+    /// start it, or nothing was restored (a map without placements: its types' grenades, #844).
+    pub fn holds_grenades(&self) -> bool {
+        self.placed || !self.restored
     }
 
     /// How many of grenade kit `kit` the squad starts with: its stacks' (category 2 or 3) whose
@@ -267,9 +417,14 @@ impl Carried {
 /// FUN_00089ea0) and from its placements (`StartStore`), logged with BF_INVENTORY_LOG. A member
 /// FUN_00129080 restores (alive with a current weapon) and a dead member's slot both skip the
 /// placement's inventory; a slot with current-weapon 0 keeps it. The saved store's stacks and the
-/// fresh placements' are merged by the store's rule (`add`).
+/// fresh placements' are merged by the store's rule (`add`). A squad without placements (a squad
+/// deathmatch's, a deathmatch's player) of the game's own multiplayer types starts with what its
+/// types carry, the player's and each squad member's (`typed_squad`, `type_stock`: #813, #844); one
+/// of Reloaded's own types with their rounds, topped up (`own_squad`, `own_characters`,
+/// `own_stock`: #813). The test map's floor keeps Reloaded's stock.
 fn start(mut commands: Commands, game: Res<GameData>, spawns: Option<Res<super::triggers::SquadSpawns>>,
-         campaign: Option<Res<super::flags::Campaign>>) {
+         campaign: Option<Res<super::flags::Campaign>>, player: Option<Res<Player>>, squad: Option<Res<Squad>>,
+         test: Option<Res<super::testmap::TestMap>>) {
     let none = super::triggers::SquadSpawns::default();
     let spawns = spawns.as_deref().unwrap_or(&none);
     let campaign = campaign.as_deref();
@@ -291,20 +446,54 @@ fn start(mut commands: Commands, game: Res<GameData>, spawns: Option<Res<super::
             add(&mut stacks, &i, s.kind, s.count);
         }
     }
+    // (a squad without placements: the game's multiplayer types' rounds and grenades, or, of
+    // Reloaded's own types, their rounds topped up for a gun the pool has none for, #813)
+    let members: Vec<&Player> = player.iter().map(|p| &**p)
+        .chain(squad.iter().flat_map(|s| s.0.iter().filter(|m| m.in_squad())))
+        .collect();
+    let types: Vec<Option<&CharacterType>> = members.iter().map(|m| game.0.character_type(m.kind)).collect();
+    let own = own_squad(&types) || own_characters(&types);
+    let typed = spawns.0.is_empty() && !restored && test.is_none() && (typed_squad(&types) || own);
+    // (the items of Reloaded's own types are read wherever the map's data has them or not,
+    // `own_item_info`; the game's types know only what it defines)
+    let info = |k: u32| if own { own_item_info(&game.0, k) } else { item_info(&game.0, k) };
+    let (from_types, topped) = if !typed {
+        (vec![], vec![])
+    } else if own {
+        // (the guns each takes in, its loadout or its type's own, that reload from the store)
+        let guns: Vec<(u32, i64)> = members.iter()
+            .flat_map(|m| m.enemy.weapons.as_ref().or_else(|| game.0.character_type(m.kind).map(|t| &t.weapons)).into_iter().flatten())
+            .filter_map(|&w| Some((w, reserve_type(game.0.weapons.get(&w)?)?)))
+            .collect();
+        own_stock(&game.0, types.iter().flatten().copied(), &guns)
+    } else {
+        (type_stock(types.iter().flatten().copied(), info), vec![])
+    };
+    for s in &from_types {
+        if let Some(i) = info(s.kind) {
+            add(&mut stacks, &i, s.kind, s.count);
+        }
+    }
     stacks.retain(|s| s.count > 0);
     if std::env::var("BF_INVENTORY_LOG").is_ok() {
-        let name = |k: u32| item_info(&game.0, k).map_or(format!("h_{k:08x}"), |i| i.label);
+        let name = |k: u32| info(k).map_or(format!("h_{k:08x}"), |i| i.label);
         for s in &spawns.0 {
             println!("inventory: {}'s placement carries {}", CHARACTERS[s.slot],
                      s.items.iter().map(|&(k, n)| format!("{} {n}", name(k))).collect::<Vec<_>>().join(", "));
         }
         let source = if restored { format!("; the save game's store ({} items) and the remaining placements", saved.len()) }
-                     else if spawns.0.is_empty() { "; no squad placement: Reloaded's own stock".into() }
-                     else { String::new() };
+                     else if !spawns.0.is_empty() { String::new() }
+                     else if typed && own { "; no squad placement: Reloaded's own types' rounds, topped up".into() }
+                     else if typed { "; no squad placement: the multiplayer types' rounds and grenades".into() }
+                     else { "; no squad placement: Reloaded's own stock".into() };
         println!("inventory: the squad's store at the start ({} stacks{}): {}", stacks.len(), source,
                  stacks.iter().map(|s| format!("({}, {}) {} {}", s.group, s.index, name(s.kind), s.count)).collect::<Vec<_>>().join(", "));
+        for t in &topped {
+            let gun = game.0.weapons.get(&t.gun).map_or_else(|| format!("h_{:08x}", t.gun), |d| d.label.clone());
+            println!("inventory: no rounds for the {gun} in the squad's types: {} {} added for it (#813)", name(t.item), t.rounds);
+        }
     }
-    commands.insert_resource(StartStore { stacks, placed: !spawns.0.is_empty(), restored });
+    commands.insert_resource(StartStore { stacks, placed: !spawns.0.is_empty(), restored, typed });
 }
 
 /// An inventory item as the store's selection pair (category, index; inv+0x1c0 / +0x1c4): the
@@ -371,10 +560,11 @@ pub fn carried_stacks(p: &Player, game: &Game, reserve: &super::ammo::Reserve, k
 /// respawn, play.rs `spawn_unit`, which empties them: a respawn starts with the start's), and once
 /// per squad its Medkits and other items (`Player::stocked`: a respawn keeps the Medkits taken).
 /// From the store where placements start the squad (`StartStore`); on the test map a full stack
-/// (stack-limit) of every grenade type; on a map without placements no grenade (#842, as the
-/// game's deathmatch types carry none; sdm_shrike's Hunter Lord's 3 Sonic not given yet) and the
-/// controlled character's type's Medkit (#832, `type_medkits`: a deathmatch type's one; a match's
-/// next round stocks it again, play_match.rs `next_round`). The first time, the item box's
+/// (stack-limit) of every grenade type; on a map without placements the grenades of the squad's
+/// squad deathmatch types (#844, `type_stock`) and no other (#842, the game's deathmatch types
+/// carry none), and the controlled character's type's Medkit (#832, `type_medkits`: a deathmatch
+/// type's one; a match's next round stocks it again, play_match.rs `next_round`). The first time,
+/// the item box's
 /// selection: the first listable stack in the store's order (the front's starts at none and
 /// FUN_0014db60 steps it to the first: #196 AC-04), its NEW flag cleared and every other stack's
 /// set (play_itembox.rs `ItemBox::start`, AC-22).
@@ -390,10 +580,12 @@ pub fn stock(mut player: ResMut<Player>, kits: Option<Res<GrenadeKits>>, test: O
     }
     let p = &mut *player;
     let first_stock = !p.stocked;
-    p.grenades = kits.0.iter().enumerate().map(|(i, k)| match (test.is_some(), store.placed) {
+    // the store's grenades go to the squad: the placements' (a mission) or the squad deathmatch
+    // types' (#844); a deathmatch map's store has none (#842: its pickups give them)
+    let from_store = store.holds_grenades();
+    p.grenades = kits.0.iter().enumerate().map(|(i, k)| match (test.is_some(), from_store) {
         (true, _) => k.def.stack_limit.max(1),
         (false, true) => store.grenades(&game.0, &k.def, !kits.0[..i].iter().any(|o| o.def.label.eq_ignore_ascii_case(&k.def.label))),
-        // (a deathmatch map: none, #842; its pickups give them)
         (false, false) => 0,
     }).collect();
     let log = std::env::var("BF_INVENTORY_LOG").is_ok();
@@ -421,9 +613,9 @@ pub fn stock(mut player: ResMut<Player>, kits: Option<Res<GrenadeKits>>, test: O
                 }
             }
         }
-        // (#832) a map without placements outside the test map (the deathmatch maps), whose store holds
-        // nothing: the controlled character's type's Medkit, as a deathmatch character starts with its
-        // type's (`type_medkits`); the rest of the type's inventory stays out, the stock being Reloaded's own
+        // (#832) a map without placements outside the test map (the deathmatch maps): the controlled
+        // character's type's Medkit, as a deathmatch character starts with its type's (`type_medkits`);
+        // a game type's rounds and grenades are in the store already (`type_stock`, #813)
         if test.is_none() && !store.placed && !store.restored {
             if let Some((kind, n)) = game.0.character_type(p.kind).and_then(|t| type_medkits(&t.items, |k| item_info(&game.0, k))) {
                 (p.medkits, p.medkit_kind) = (n, kind);
@@ -635,11 +827,18 @@ pub fn use_other(player: Res<Player>, mut status: ResMut<UsePanel>, game: Res<Ga
 mod tests {
     use super::*;
 
-    /// The game's records of the types used below (e34's objecttypes): (kind, group, index, limit).
+    /// The game's records of the types used below (e34's and mp_common's objecttypes): (kind, group,
+    /// index, limit).
     fn info(kind: u32) -> Option<ItemInfo> {
         let (group, index, limit) = match kind {
             0xEF0C_4C1E => (1, 3, 200),   // Sonic Ammo
             0x1230_2D03 => (1, 1, 50),    // 11mm Ammo
+            0x0273_5AD0 => (1, 2, 600),   // High ROF Ammo
+            0xFC0D_262E => (1, 4, 200),   // Particle Ammo
+            0xE5D6_B39E => (1, 6, 80),    // Shotgun Ammo
+            0xFE01_8D0B => (1, 7, 120),   // Cutter Ammo
+            0xE428_6255 => (1, 5, 400),   // Rail Ammo
+            0x01C1_965B => (1, 8, 200),   // Bio Ammo
             0xEC0B_F28F => (2, 4, 10),    // Sonic
             0x060F_95F7 => (2, 0, 10),    // Frag
             0x192D_5337 => (5, 0, 25),    // Medkit
@@ -671,6 +870,305 @@ mod tests {
         assert_eq!(type_medkits(&[(0xEF0C_4C1E, 200), (0x060F_95F7, 3)], info), None);
         assert_eq!(type_medkits(&[], info), None);
         assert_eq!(type_medkits(&[(0x192D_5337, 30)], info), Some((0x192D_5337, 25)));
+    }
+
+    /// #813 and #844: the game's four squads that carry anything, their types' items as
+    /// mp_common's objecttypes-sdm_*.xml give them, pool into each squad's rounds and grenades (the
+    /// Seer Coven's types carry nothing); a deathmatch type's rounds without its Medkit; four Hunter
+    /// Lords held to the stacks' limits.
+    #[test]
+    fn a_squads_types_pool_into_its_store() {
+        let (mm11, high_rof, particle, shotgun, cutter, sonic) =
+            (0x1230_2D03, 0x0273_5AD0, 0xFC0D_262E, 0xE5D6_B39E, 0xFE01_8D0B, 0xEC0B_F28F);
+        let medkit = 0x192D_5337;
+        let ty = |items: &[(u32, i64)]| CharacterType { items: items.to_vec(), ..Default::default() };
+        let stock = |types: &[CharacterType]| -> Vec<(i64, i64, i64)> {
+            type_stock(types, info).iter().map(|s| (s.group, s.index, s.count)).collect()
+        };
+        // sdm_bf
+        let brute = [ty(&[(particle, 76)]), ty(&[(particle, 76), (shotgun, 24)]), ty(&[(high_rof, 120)]), ty(&[(mm11, 12), (particle, 42)])];
+        assert_eq!(stock(&brute), vec![(1, 1, 12), (1, 2, 120), (1, 4, 194), (1, 6, 24)]);
+        // sdm_feral
+        let (a, b) = (ty(&[(particle, 76), (cutter, 30)]), ty(&[(high_rof, 200), (cutter, 30)]));
+        assert_eq!(stock(&[a.clone(), b.clone(), a, b]), vec![(1, 2, 400), (1, 4, 152), (1, 7, 120)]);
+        // sdm_shrike: the Hunter Lord, the Heavy, the Soldier and the Hound
+        let lord = ty(&[(high_rof, 200), (sonic, 3)]);
+        let shrike = [lord.clone(), ty(&[(high_rof, 200)]), ty(&[(high_rof, 120)]), ty(&[])];
+        assert_eq!(stock(&shrike), vec![(1, 2, 520), (2, 4, 3)]);
+        // sdm_ferg
+        let (c, d) = (ty(&[(particle, 60)]), ty(&[(high_rof, 120)]));
+        assert_eq!(stock(&[c.clone(), d.clone(), c, d]), vec![(1, 2, 240), (1, 4, 120)]);
+        // dm: Tex, then Flint
+        assert_eq!(stock(&[ty(&[(high_rof, 160), (medkit, 1)])]), vec![(1, 2, 160)]);
+        assert_eq!(stock(&[ty(&[(high_rof, 96), (mm11, 48), (medkit, 1)])]), vec![(1, 1, 48), (1, 2, 96)]);
+        assert_eq!(stock(&[lord.clone(), lord.clone(), lord.clone(), lord]), vec![(1, 2, 600), (2, 4, 10)]);
+    }
+
+    /// #813: which rule stocks a store goes by the squad's types: the game's own multiplayer ones
+    /// (sdm and dm types), Reloaded's own squads' member types, Reloaded's own deathmatch
+    /// characters'; none of the three for a campaign type, a mix, a member with no type or no member.
+    #[test]
+    fn the_stocking_rule_goes_by_the_types() {
+        let ty = |archive: &str, library: &str| CharacterType { archive: archive.into(), library: library.into(), ..Default::default() };
+        let (sdm, dm) = (ty("mp_common", "sdm_shrike"), ty("mp_common", "dm"));
+        let (member, own_dm, campaign) = (ty("reloaded", "hunter_lodge"), ty("reloaded", "dm"), ty("e34", "e34"));
+        let rules = |t: &[Option<&CharacterType>]| (typed_squad(t), own_squad(t), own_characters(t));
+        assert_eq!(rules(&[Some(&sdm); 4]), (true, false, false));
+        assert_eq!(rules(&[Some(&dm)]), (true, false, false));
+        assert_eq!(rules(&[Some(&member); 4]), (false, true, false));
+        assert_eq!(rules(&[Some(&own_dm)]), (false, false, true));
+        assert_eq!(rules(&[Some(&campaign); 4]), (false, false, false));
+        assert_eq!(rules(&[Some(&sdm), Some(&sdm), Some(&member), Some(&sdm)]), (false, false, false));
+        assert_eq!(rules(&[Some(&member), Some(&member), Some(&campaign), Some(&member)]), (false, false, false));
+        assert_eq!(rules(&[Some(&member), None]), (false, false, false));
+        assert_eq!(rules(&[]), (false, false, false));
+    }
+
+    /// #813's top-up (Reloaded's own rule, 2027-01-01): a gun of a type the pool has no rounds of adds
+    /// what the classes carry of it (High ROF 120, Bio 60), each dry gun its own even where two are of
+    /// one type, held to the stack-limit; a type no class carries adds half its item's stack (Rail
+    /// 200); a type the pool holds is left as it is.
+    #[test]
+    fn dry_guns_are_topped_up() {
+        let (high_rof, rail, cutter, bio) = (0x0273_5AD0, 0xE428_6255, 0xFE01_8D0B, 0x01C1_965B);
+        let item_of = |t: i64| [high_rof, rail, cutter, bio].into_iter().find(|&k| info(k).is_some_and(|i| i.index == t));
+        let counts = |s: &[Stack]| s.iter().map(|s| (s.group, s.index, s.count)).collect::<Vec<_>>();
+        let mut store = pool([&[(cutter, 30)][..]], info);
+        // two MK-ASLTs' High ROF, a Rail gun, a Cutter gun (the pool has its rounds), a Bio gun
+        let guns = [(0xA, 2), (0xB, 2), (0xC, 5), (0xD, 7), (0xE, 8)];
+        let added = top_up_dry_guns(&mut store, &guns, item_of, info);
+        assert_eq!(counts(&store), vec![(1, 2, 240), (1, 5, 200), (1, 7, 30), (1, 8, 60)]);
+        assert_eq!(added, vec![TopUp { gun: 0xA, item: high_rof, rounds: 120 }, TopUp { gun: 0xB, item: high_rof, rounds: 120 },
+                               TopUp { gun: 0xC, item: rail, rounds: 200 }, TopUp { gun: 0xE, item: bio, rounds: 60 }]);
+        // six dry High ROF guns stop at the item's 600
+        let mut store = vec![];
+        let six: Vec<(u32, i64)> = (1..=6).map(|g| (g, 2)).collect();
+        let added = top_up_dry_guns(&mut store, &six, item_of, info);
+        assert_eq!((counts(&store), added.iter().map(|t| t.rounds).collect::<Vec<_>>()), (vec![(1, 2, 600)], vec![120, 120, 120, 120, 120, 0]));
+        // (a type with no item at all adds nothing, and is warned of)
+        let mut store = vec![];
+        assert_eq!((top_up_dry_guns(&mut store, &[(0xF, 9)], item_of, info), counts(&store)), (vec![], vec![]));
+    }
+
+    /// The guns the store feeds (`reserve_type`): not a clip that recharges (the LZRs), an endless one
+    /// (a natural weapon's size of -1) or a thing without a clip.
+    #[test]
+    fn only_a_gun_that_reloads_draws_on_the_store() {
+        let gun = |ammo: i64, ammo_type: i64, ammo_regen: f32| WeaponDef { ammo, ammo_type, ammo_regen, ..Default::default() };
+        assert_eq!(reserve_type(&gun(35, 2, 0.0)), Some(2));
+        assert_eq!(reserve_type(&gun(99, 11, 1.0)), None);
+        assert_eq!(reserve_type(&gun(-1, 9, 0.0)), None);
+        assert_eq!(reserve_type(&gun(0, 2, 0.0)), None);
+    }
+
+    /// #813 with Reloaded's own top-up over the thirteen squads on every squad deathmatch map and the
+    /// fourteen deathmatch characters on every arena, their types and guns as a match loads them
+    /// (play.rs `load_match_squads`, play_bots.rs `team_squad`) and each map's items as a match on it
+    /// has them, with the game's data: no gun a member carries that reloads from the store is left
+    /// without rounds, and each squad and character starts with the rounds listed, whichever map it
+    /// is. Skipped without the data (BF_DATA_DIR, else the developers' places); a BF_DATA_DIR that
+    /// holds none fails.
+    #[test]
+    fn every_own_squad_starts_with_rounds_for_its_guns() {
+        let dir = match bf_viewer::game_dir::find() {
+            Ok(d) => d,
+            Err(m) => {
+                assert!(!m.named, "BF_DATA_DIR holds no game data");
+                return;
+            }
+        };
+        // (each map's item table as a match on it loads it: the map's, then the default level e01's,
+        // play.rs `load_map`; a match's types bring no items, `Game::load_type_assets` reads none)
+        let items_of = |map: &str| {
+            let mut game = Game::load(&dir).expect("the game's data");
+            game.load_level_data(&dir, map).unwrap_or_else(|e| panic!("{map}: {e}"));
+            game.load_level_data(&dir, "e01").expect("e01");
+            std::mem::take(&mut game.items)
+        };
+        let sdm = ["sdm_e01", "sdm_e10", "sdm_e13", "sdm_e34", "sdm_e40", "sdm_m03", "sdm_m07"].map(|m| (m, items_of(m)));
+        let arenas = ["mp1", "mp2", "mp3", "mp4", "mp6", "mp7", "mp8"].map(|m| (m, items_of(m)));
+        // (some lack what our types carry: without the data's record of it they would start short)
+        let has = |map: &str, item: u32| arenas.iter().any(|(m, items)| *m == map && items.contains_key(&item));
+        assert!(!has("mp1", bf_viewer::bf::character_class::PARTICLE_AMMO) && !has("mp2", bf_viewer::bf::character_class::SONIC_AMMO));
+        // (the types and guns, from one match's data: they don't go by the map)
+        let mut game = Game::load(&dir).expect("the game's data");
+        game.load_level(&dir, "sdm_e34").expect("sdm_e34");
+        game.load_level_data(&dir, "e01").expect("e01");
+        // (a member's types and guns as a match takes them in: their stock)
+        let stock_of = |game: &Game, types: [Option<&CharacterType>; 4], guns: &[u32]| {
+            let guns: Vec<(u32, i64)> = guns.iter().filter_map(|&w| Some((w, reserve_type(game.weapons.get(&w)?)?))).collect();
+            let (stacks, added) = own_stock(game, types.iter().flatten().copied(), &guns);
+            for (gun, t) in &guns {
+                assert!(stacks.iter().any(|s| s.index == *t && s.count > 0), "h_{gun:08x} has no rounds of type {t}");
+            }
+            (stacks.iter().map(|s| (s.index, s.count)).collect::<Vec<_>>(),
+             added.iter().map(|a| format!("{} {}:{}", game.weapons[&a.gun].label, own_item_info(game, a.item).unwrap().index, a.rounds)).collect::<Vec<_>>())
+        };
+        let places = game.option_squads.len();
+        for pair in (0..13).collect::<Vec<usize>>().chunks(2) {
+            let squads = [Some(places + pair[0]), pair.get(1).map(|&i| places + i)];
+            load_match_squads(&mut game, &match_rules::Rules { squads, ..Default::default() }, &[]);
+        }
+        let mut squads = vec![];
+        for i in 0..13 {
+            let library = bf_viewer::bf::character_class::RELOADED_SQUADS[i].library();
+            let team = play_bots::team_squad(&game, places + i).expect("a Reloaded squad");
+            let types = team.types.map(|k| k.and_then(|k| game.character_type(k)));
+            assert!(own_squad(&types), "{library}");
+            let guns: Vec<u32> = (0..4).flat_map(|j| team.guns[j].clone().unwrap_or_else(|| types[j].unwrap().weapons.clone())).collect();
+            squads.push((library, types.map(|t| t.cloned()), guns));
+        }
+        // (squad, its rounds by ammo-type: 1 11mm, 2 High ROF, 3 Sonic, 4 Particle, 5 Rail, 6 Shotgun, 7 Cutter,
+        // 8 Bio, 10 Rocket, and 21, 2 of an item of no ammo box that the mutants' base types carry; then the
+        // top-ups: gun, ammo-type and rounds)
+        let expected: [(&str, &[(i64, i64)], &[&str]); 13] = [
+            ("terrorist_cell", &[(2, 240), (4, 100), (6, 40)], &[]),
+            ("kingman_posse", &[(1, 25), (2, 120), (6, 40), (8, 60), (21, 2)], &[]),
+            ("mutant_horde", &[(1, 25), (3, 100), (8, 60), (21, 2)], &[]),
+            ("v_squad", &[(1, 25), (2, 120), (3, 100), (4, 60)], &[]),
+            ("mctavish_clan", &[(2, 240), (3, 100), (5, 200), (6, 80)], &["Rail RVR 5:200", "Jax-iR 3:100"]),
+            ("red_hand", &[(2, 240), (4, 200)], &["MK-ASLT 2:120", "MK-ASLT 2:120"]),
+            ("ferguson_militias", &[(2, 240), (4, 200)], &["MK-ASLT 2:120", "MK-ASLT 2:120"]),
+            ("ghents_crew", &[(2, 480), (8, 60), (10, 20)], &["A10 Bioreactive 8:60", "Sweeper V 10:20"]),
+            ("feral_outcast_pack", &[(2, 200), (4, 152), (6, 40), (7, 90), (10, 20)], &["Bower 20 6:40", "Sweeper V 10:20"]),
+            ("feral_colonist_pack", &[(4, 200), (6, 24), (7, 90)], &[]),
+            ("hunter_lodge", &[(2, 200), (7, 60)], &["PU Cutter 7:60"]),
+            ("shrike_assault_team", &[(2, 600), (3, 100), (5, 400), (10, 20)],
+             &["Therm Sweeper 10:20", "Rail CLVR 5:200", "Rail RVR 5:200", "Jax-iR 3:100"]),
+            ("seer_zealots", &[], &[]),
+        ];
+        assert_eq!(squads.len(), 13);
+        for (map, items) in &sdm {
+            game.items = items.clone();
+            for ((library, types, guns), (want_library, want_pool, want_added)) in squads.iter().zip(expected) {
+                let (pool, added) = stock_of(&game, types.each_ref().map(Option::as_ref), guns);
+                println!("{map} {library}: {pool:?} topped up: {}", added.join(", "));
+                assert_eq!((*library, pool.as_slice()), (want_library, want_pool), "{map} {library}");
+                assert_eq!(added.iter().map(String::as_str).collect::<Vec<_>>(), want_added, "{map} {library}");
+            }
+        }
+        // Reloaded's own deathmatch characters, by the same rule: none carries a dry gun, and each
+        // starts with its type's rounds on every arena
+        let characters: Vec<CharacterType> = bf_viewer::bf::own_types::DEATHMATCH.iter().map(|d| {
+            let key = d.type_key();
+            load_match_squads(&mut game, &match_rules::Rules { character_type: Some(key), ..Default::default() }, &[]);
+            let t = game.character_type(key).unwrap_or_else(|| panic!("{} not loaded", d.key_name()));
+            assert!(own_characters(&[Some(t)]), "{}", d.key_name());
+            t.clone()
+        }).collect();
+        let expected: [(&str, &[(i64, i64)]); 14] = [
+            ("mp_edward_kingman", &[(2, 120)]),
+            ("mp_subversive_marine", &[(6, 40)]),
+            ("mp_red_hand", &[(4, 100)]),
+            ("mp_terrorist", &[(2, 120)]),
+            ("mp_supermutant", &[(8, 60)]),
+            ("mp_mutant_molotov", &[]),
+            ("mp_mutant_ugly", &[(1, 25), (21, 2)]),
+            ("mp_mutant_filthy", &[(3, 100)]),
+            ("mp_sgt_gonzales", &[(1, 25)]),
+            ("mp_corporal_stout", &[(2, 120)]),
+            ("mp_private_cogburn", &[(3, 100)]),
+            ("mp_feral_meancast", &[]),
+            ("mp_lesser_priest", &[]),
+            ("mp_seer_slave", &[]),
+        ];
+        for (map, items) in &arenas {
+            game.items = items.clone();
+            for ((d, t), (want_name, want_pool)) in bf_viewer::bf::own_types::DEATHMATCH.iter().zip(&characters).zip(expected) {
+                let (pool, added) = stock_of(&game, [Some(t), None, None, None], &t.weapons);
+                println!("{map} {}: {pool:?}", d.key_name());
+                assert_eq!((d.key_name(), pool.as_slice()), (want_name, want_pool), "{map} {want_name}");
+                assert!(added.is_empty(), "{map} {want_name}: {added:?}");
+            }
+        }
+    }
+
+    /// The store's flags as play_ammo.rs `stock` and `stock` read them: the reserve is the store's rounds
+    /// alone for a restored store, a types' stock (#813) and placements with ammo, and the grenades are the
+    /// store's where placements start the squad or nothing was restored (#844).
+    #[test]
+    fn the_stores_rounds_and_grenades_go_by_its_flags() {
+        // (placed, restored, typed, with ammo) -> (carried_only, holds_grenades)
+        let cases = [
+            ((false, false, true, false), (true, true)),
+            ((false, false, false, false), (false, true)),
+            ((false, true, false, false), (true, false)),
+            ((true, false, false, true), (true, true)),
+            ((true, false, false, false), (false, true)),
+            ((true, true, false, false), (true, true)),
+        ];
+        for ((placed, restored, typed, ammo), want) in cases {
+            let stacks = if ammo { vec![Stack { group: IG_AMMO, index: 1, kind: 0x1230_2D03, count: 5 }] } else { vec![] };
+            let store = StartStore { stacks, placed, restored, typed };
+            assert_eq!((store.carried_only(), store.holds_grenades()), want, "{placed} {restored} {typed} {ammo}");
+        }
+    }
+
+    /// `start` takes a squad's types' stock (#813, #844, and Reloaded's own topped up) only where no
+    /// placement starts the squad: not on the test map, not restored from a save, not with placements, and
+    /// not for a campaign squad. A member's loadout (`enemy.weapons`) counts over its type's guns.
+    #[test]
+    fn the_start_stocks_from_the_types_where_no_placement_starts_the_squad() {
+        use bevy::ecs::system::RunSystemOnce;
+        use bf_viewer::bf::bxml::SchemaSet;
+        use bf_viewer::bf::character::ItemType;
+        let (particle, rail, mm11) = (0xFC0D_262E, 0xE428_6255, 0x1230_2D03);
+        // (the type's gun is a Particle one; the second member's loadout a Rail one)
+        let (particle_gun, rail_gun) = (0xA1, 0xA2);
+        let (own, game_sdm, campaign) = (1, 2, 3);
+        let game = || {
+            let mut game = Game::empty(SchemaSet::default());
+            for (kind, index, limit) in [(particle, 4, 200), (rail, 5, 400), (mm11, 1, 50)] {
+                game.items.insert(kind, ItemType { group: IG_AMMO, kind: index, stack_limit: limit, function: 14, ..Default::default() });
+            }
+            for (key, ammo_type) in [(particle_gun, 4), (rail_gun, 5)] {
+                game.weapons.insert(key, WeaponDef { ammo: 30, ammo_type, ..Default::default() });
+            }
+            for (key, archive, library) in [(own, "reloaded", "hunter_lodge"), (game_sdm, "mp_common", "sdm_ferg"), (campaign, "e34", "e34")] {
+                let t = CharacterType { archive: archive.into(), library: library.into(), items: vec![(particle, 60)], weapons: vec![particle_gun], ..Default::default() };
+                game.character_types.insert(key, t);
+            }
+            game
+        };
+        // (four members of type `kind`, the second with the Rail gun, then `with` the world's other resources)
+        let started = |kind: u32, with: fn(&mut World)| {
+            let mut world = World::new();
+            world.insert_resource(GameData(game()));
+            let mut members: Vec<Player> = (0..4).map(|c| {
+                let mut m = Player::new(c);
+                m.kind = kind;
+                m
+            }).collect();
+            members[1].enemy.weapons = Some(vec![rail_gun]);
+            let player = members.remove(0);
+            world.insert_resource(player);
+            world.insert_resource(Squad(members));
+            with(&mut world);
+            world.run_system_once(start).expect("start runs");
+            let store = world.resource::<StartStore>();
+            (store.typed, store.stacks.iter().map(|s| (s.group, s.index, s.count)).collect::<Vec<_>>())
+        };
+        // (Reloaded's own: 4 x 60 Particle held to 200; half a Rail stack for the dry loadout gun)
+        assert_eq!(started(own, |_| {}), (true, vec![(1, 4, 200), (1, 5, 200)]));
+        assert_eq!(started(game_sdm, |_| {}), (true, vec![(1, 4, 200)]), "no top-up for the game's squads");
+        // (a map whose data defines neither item, as mp1's has no Particle Ammo: Reloaded's own types
+        // start the same, and the game's with nothing, as the game knows only what its data defines)
+        let without_items: fn(&mut World) = |w| w.resource_mut::<GameData>().0.items.retain(|&k, _| k == 0x1230_2D03);
+        assert_eq!(started(own, without_items), (true, vec![(1, 4, 200), (1, 5, 200)]));
+        assert_eq!(started(game_sdm, without_items), (true, vec![]));
+        assert_eq!(started(campaign, |_| {}), (false, vec![]));
+        let on_test_map: fn(&mut World) = |w| w.insert_resource(super::super::testmap::TestMap { instant_kill: false });
+        assert_eq!(started(own, on_test_map), (false, vec![]));
+        let restored: fn(&mut World) = |w| {
+            let mut campaign = super::super::flags::Campaign::default();
+            campaign.carried = true;
+            w.insert_resource(campaign);
+        };
+        assert_eq!(started(own, restored), (false, vec![]));
+        let placed: fn(&mut World) = |w| w.insert_resource(super::super::triggers::SquadSpawns(vec![super::super::triggers::SquadSpawn {
+            slot: 0, template: 0, trigger: 0, copy: 0, feet: Vec3::ZERO, yaw: 0.0, weapons: None, items: vec![(0x1230_2D03, 12)], ai: None,
+        }]));
+        assert_eq!(started(own, placed), (false, vec![(1, 1, 12)]), "the placements' alone");
     }
 
     /// A member's own store clamps first (FUN_0014dd50's adds): two entries of one type on one

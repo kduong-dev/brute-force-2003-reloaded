@@ -38,8 +38,9 @@ EVT_DAMAGED_NO_ENEMIES (the demo's knockdown or stun, [enemies.md](../enemies.md
 posts EVT_DAMAGE_HEAVY (the record's total over half its hit points) or EVT_DAMAGE_LIGHT, whoever hit it. The
 demo has it as `Cause::null_attacker` (play_chatter.rs), set only by `Cause::trigger`, a damage trigger's
 record (`deal`): `take_hit` hands it to `enemies::damaged`, and `posted_event` (play_enemies.rs) says what is
-posted. A grenade's record names its thrower and a turret's bolt its weapon (#492), so they keep their reaction;
-whether a blast nobody caused (FUN_0021ade0's +0x14) has a null attacker hasn't been read, and the demo keeps it too
+posted. A grenade's record names its thrower and a turret's bolt its weapon (#492), so they keep their reaction.
+A blast or an effect's damage area nobody caused has a null attacker too (read for #916: FUN_0022c4d0 and
+FUN_0021ade0 put 0 in +0x14), so the game posts nothing for it; Reloaded doesn't mark it yet and keeps its reaction
 (`--test BF_MAP=e34 BF_TEST_EXPLOSION=enemy` on a Shrike Heavy dummy that knows no enemy: EVT_DAMAGED_NO_ENEMIES
 -> EVT_USER2 at 1.27 s and a knockdown drawn at 1.60 s, the same lines and the same 60 frames as main's
 7531864). So m09_b's

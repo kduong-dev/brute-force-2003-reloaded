@@ -9,8 +9,15 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   2 s), with the selected word white over a faint, larger echo, and its description beside the
   logo. CAMPAIGN leads to the campaign path, MULTIPLAYER to a submenu of DEATHMATCH and SQUAD
   DEATHMATCH (below), EDITOR to the map editor's own menu (#309, below), OPTIONS to the settings
-  (#507, below), CREDITS to the credits. **This is not the game's list.** The game's main menu is CAMPAIGN,
-  DEATHMATCH, SQUAD DEATHMATCH, OPTIONS, CREDITS (game-options `h_f228042f`, take01), with
+  (#507, below), CREDITS to the credits. **CAMPAIGN's description** is the game's (h_f35a957d), its
+  line breaks made spaces and its Xbox words Reloaded's (#793, the product owner's D2; `play_menu.rs`
+  `main_about`, `play_multiplayer_menu.rs` `reloaded_words`): "Create a campaign, start an
+  instant-action campaign, resume an in-progress campaign, or host/join a session over a network,
+  of up to 4 players." (the game's "over a System Link network"). CREDITS' is the game's as it is, and
+  the other three are Reloaded's own (test `the_main_menu_says_reloaded_words`; shots with
+  `BF_MENU_SCREEN=main BF_MENU_PICK=0..4 BF_MENU_SHOT=<png>`). **This is not the game's list.** The
+  game's main menu is CAMPAIGN, DEATHMATCH, SQUAD DEATHMATCH, OPTIONS, CREDITS (game-options
+  `h_f228042f`, take01), with
   DEATHMATCH and SQUAD DEATHMATCH leading to its mode panels. The demo departs from it twice, both
   the product owner's choices: it groups the two deathmatch modes under MULTIPLAYER (#310), and it
   adds EDITOR (#193). Both are the demo's own entries, below.
@@ -435,7 +442,9 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       spinner `h_17e9b6bd`'s text entries; game-options' `<team-color>` records, `GameTeamColor`),
       each with its flag (`h_13f4d0d5`, 128 × 128 at (52, -10) under the character: FUN_000f00a0);
       squad deathmatch's two teams, each named by its squad from SELECT SQUAD, with " (1)" and " (2)"
-      after them when both teams have the same squad (FUN_000f4890), the flag the squad's picture.
+      after them when both teams have the same squad (FUN_000f4890), the flag the squad's picture. The
+      team joined is the one whose start points the player's squad takes (#798, "Where the squads start"
+      below).
       A squad deathmatch team with four other players past Select Team is full, **"Can't join a full
       team."** (`h_0eee8a51`, FUN_000f2960 through 0x7cc00), which four quadrants never reach (the
       game's network sessions of eight do). The deathmatch team is kept (`Teams::color`) but a
@@ -763,10 +772,12 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     * **The next round** (FUN_00088980, when the countdown runs out): a cut to black and a linear
       1.0 s fade from it (FUN_00069780 from 0x88320, `mission::Fade::start_now`), control back from
       that frame (the cutscene bit cleared, 0x88a11). Every character is taken away and made again
-      at full health with its loadout and nothing more (FUN_00088b70 empties the squad's store: the
-      grenades, medkits and items picked up go, and the ammo reserve is stocked again from the
-      loadout, `ammo::Reserve::restock`), on swapped sides (below); each player keeps the member it
-      controlled. The world is swept as FUN_00088cf0 sweeps it (each module's `round_sweep`, from
+      at full health (its type's hit points at once, before its body is loaded, so the radar's
+      portraits flash nothing, #796: play_match.rs `fresh_hit_points`,
+      [play/radar.md](play/radar.md)) with its loadout and nothing more (FUN_00088b70 empties the
+      squad's store: the grenades, medkits and items picked up go, and the ammo reserve is stocked
+      again from the loadout, `ammo::Reserve::restock`), on swapped sides (below); each player keeps
+      the member it controlled. The world is swept as FUN_00088cf0 sweeps it (each module's `round_sweep`, from
       play_match.rs `restart_world`): the bodies, the dropped guns still counting down (`Vanish`),
       the grenades thrown, every mine placed or live (an inventory grenade with +0x1bc bit 1: a
       disarmed Sentry stays), every bolt and missile, and the blasts and gas clouds still going (the
@@ -967,13 +978,14 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       with FUN_000884b0, which writes the team's and the member's digits over "start_point00", and
       FUN_0008b300 makes the member there). Every sdm map has team 0's four (start_point00-03),
       within 10.1 m of each other, and team 1's (start_point10-13) together somewhere else, so the
-      player's squad starts on team 0's, each member on the point of its number on the squad page
-      (the player on its member's: member 3, the one a map started with `BF_MAP` gives it, on
-      start_point03), and the other team's squad on team 1's. That the squad page's member M is the
-      mode's entry M (FUN_00088610 walks the team's four) is an inference: what fills the mode's
-      entries isn't traced. The player's squad is always team 0: `Rules` carries no team the
-      player joined (the join page puts its team's squad first, whichever it was). A team's points
-      with someone within 12 m of them are left for the rule below.
+      player's squad starts on the points of the team it joined (#798: `Rules::team`, the join page's
+      Select Team, `BF_MATCH`'s sixth value), team 0's for Team 1 and team 1's for Team 2, each
+      member on the point of its number on the squad page (the player on its member's: member 3, the one
+      a map started with `BF_MAP` gives it, on start_point03 or start_point13), and the other team's squad
+      on the other team's. That the squad page's member M is the mode's entry M (FUN_00088610 walks the
+      team's four) is an inference: what fills the mode's entries isn't traced. The join page's team
+      puts its squad first in the match, whichever it was, and `Rules::team` says which side it joined; a
+      team's points with someone within 12 m of them are left for the rule below.
     * **A squad with no team points** (a bot squad, and the other team's squad on an mp map, whose
       start_point10-13 are a deathmatch's, tens of metres apart) starts where the game respawns a
       deathmatch player (the player manager's 0x8d530: the start point whose nearest other
@@ -994,8 +1006,9 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       starts the squads it makes again by the same plan, the sides swapped every other round where
       the player's squad took its team's points, as the game's next round swaps them (FUN_00088980
       flips the mode's side bit before both teams are made again, and FUN_000884b0 then gives team
-      T team 1 - T's points): round 2 puts the player's squad on start_point10-13 (member M on
-      start_point1M) and the other team's on start_point00-03, round 3 puts them back. Each
+      T team 1 - T's points): for a player on Team 1, round 2 puts the player's squad on start_point10-13
+      (member M on start_point1M) and the other team's on start_point00-03, round 3 puts them back
+      (on Team 2 the reverse: round 1 on 10-13, round 2 on 00-03). Each
       character of the player's side goes by its own member number, whoever control was handed to
       (`MatchStart`). A side with no team points starts each round where it started the match,
       each character where it stood. Before, a round put everyone on the map's points in list
@@ -1023,8 +1036,10 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     `join: p1 Refused(h_e41e3614) on quadrant 1`, a refusal's line by its id) and the roster of
     two to four ready, `BF_CAPTURE` for their frames; `BF_TEST_UNLOCK=all` (#739,
     [pickups/dna-canisters.md](pickups/dna-canisters.md)) opens every character and squad for the run
-    (#740: no padlock, no refusal) and `BF_TEST_UNLOCK=<type>,...` the ones named; `BF_MATCH="<minutes>,<kills>,<squads>,<team 1>,<team 2>"`
-    (e.g. `0.05,-,1` for three seconds and a bot squad, `0.5,-,0,1,2` for the Feral Hunting
+    (#740: no padlock, no refusal) and `BF_TEST_UNLOCK=<type>,...` the ones named; `BF_MATCH="<minutes>,<kills>,<squads>,<your squad>,<other squad>,<your team>"`
+    (the sixth value `1` puts the player's squad on Team 2 in a squad deathmatch, on team 1's start points;
+    anything else, and none, is Team 1, #798;
+    e.g. `0.05,-,1` for three seconds and a bot squad, `0.5,-,0,1,2` for the Feral Hunting
     Pack's squad against the Shrike Raiders', the squad page's rows from 0: `0.5,-,0,0,1` is Brute
     Force's against the Feral Hunting Pack's) gives a map started with `BF_MAP` those limits, bot squads
     and squads, `-` for none, so a match can be run without the front end (in a deathmatch on an
@@ -3006,7 +3021,15 @@ sight log's `a contact:`, `sees unit` or `identifies`):
 * **Unit tests** (`play_bots.rs`): the sides swap every other round; each character of the
   player's side keeps its own member's point after a hand-over, the radar's seats numbering the
   slots otherwise than the squad page; a side without team points starts each round where it
-  started, each character where it stood.
+  started, each character where it stood; a side that joined Team 2 starts on team 1's points and the
+  rounds swap (#798).
+* **The joined team** (#798, sdm_e34 as Team 2, `BF_MUTE=1 BF_BACKGROUND=1`): by the front end's join
+  page (`BF_TEST_UNLOCK=all`, `BF_JOIN_LOG=1`, the presses `a@0.5;down@1.5;a@2.5;down@3.5;a@4.5;a@5.5;`,
+  four Rights 0.3 s apart from 5.9, then `a@7.5;a@8.3;a@9.3;a@10.8;right@11.3;a@11.8;a@12.3;start@13.8`,
+  `BF_MATCH_ROUND=2,10`) round 1 puts the player's squad on start_point13, 10, 11 and 12 (`team 1's points`) and the
+  other squad on start_point00-03 (`team 0's points`), 85.7 m apart; round 2 swaps them and
+  round 3 puts them back. With `BF_MATCH=0.5,-,0,0,2,1` the same round 1. The build before put a Team 2
+  player's squad on team 0's points.
 * **After the merge with main's 99ee79d** (#786's join page, #788's HOST SESSION; against main's
   build, `capture_diff.py frames`): sdm_e34's squad deathmatch (45 frames) has the same `starts:`
   lines (85.7 m) and frames 0-10 as before the merge, the same twice; with `BF_BOTS_START=1`, 0 of
@@ -3569,8 +3592,8 @@ todo/dm-bots' D2a-D6 and their notes, measured with the game's watch where it ha
   toward its goal on the cut's frame, which has no wall test (FUN_000702a0's cut, play_camera.rs).
 * **The kit** (the front end's deathmatch as the game's Tex): `inventory: Tex's type carries 1
   Medkit (h_192d5337): its store's at a deathmatch start (#832)` and the same reserve line again at
-  the respawn; the clip set to 20 before the death is 80 at frame 136, the reserve 600 (Reloaded's
-  stopgap of full stacks; D2a's Tex comes back with 80 and 160).
+  the respawn; the clip set to 20 before the death is 80 at frame 136, the reserve 160, his type's
+  High ROF (#813; D2a's Tex comes back with 80 and 160; before #813 it read 600, a full stack).
 * **The credit**: bot 1 killing the player `kills +1 (1), score +1 (1)`, his `deaths +1 (1)`; his
   own hand `score -1 (-1), deaths +1 (1)`, then the fall `score -1 (-2), deaths +1 (2)` (D3: S-1
   then S-2); Blue Flint killing the Blue player `, one of its own side: bot 1 (Flint, Blue) score
@@ -3640,7 +3663,7 @@ and what was checked is that it works and fits its panel:
   4.87 s and `match over: ... in 5.4 s (the score limit): back to the menu`, back on SELECT MISSION,
   as main's build does with the old presses (its 17 captured map frames the same as main's); the
   respawn's kit run the death at 3.07 s, the respawn at 9.13 s on start_point14, the Medkit and the
-  reserve's lines again and 80 / 600 at frame 136.
+  reserve's lines again and 80 / 600 at frame 136 (80 / 160 since #813).
 * **Against main** (a0bed710's build, `capture_diff.py frames`): a deathmatch with BOTS at NONE (the
   rules page's A straight to the join page, its four A's, "Need at least two players to start.", B
   back through the pages to the rules page; 260 menu frames): 0 differ, and the same `join:` lines.

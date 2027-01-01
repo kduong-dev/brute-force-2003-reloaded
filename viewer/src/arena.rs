@@ -81,6 +81,9 @@ use crate::bf::weapon::WeaponModel;
 use crate::level_scene::{visible, CUTOUT_TYPES};
 
 const CELL: f32 = 2.0;
+/// Crossings of a ray with a line of cells each way within this of each other (in distance along the ray) count as a
+/// corner of cells (`ray_cells`): 1 mm, far over the rounding of the distances on any map's rays. Reloaded's own.
+const CELL_CORNER: f32 = 1e-3;
 /// Surfaces at least this level (normal y) are floors; steeper ones are walls. The game counts
 /// a contact as ground within 65 degrees of up (cos 65, set up at 0x30c440 in default.xbe).
 pub const FLOOR_NORMAL: f32 = 0.422_618_26;
@@ -810,6 +813,46 @@ pub fn arena() -> Option<Arc<Arena>> {
 
 fn cell(x: f32, z: f32) -> (i32, i32) {
     ((x / CELL).floor() as i32, (z / CELL).floor() as i32)
+}
+
+/// The cells (`cell`) a ray from `origin` along `dir` crosses within `max`, in the order it crosses them, each with how far
+/// along the ray it enters it (the first, the origin's, at 0): a triangle the ray meets is listed in the cell of the point it
+/// meets it at, so a walk over these finds it. Where the ray next leaves a cell by a line of cells each way is worked out
+/// from `origin` (adding up steps would drift along a long ray); where it does both within `CELL_CORNER` of each other, it goes
+/// through a corner, and both cells beside it are given, then the one beyond, all at that distance, as rounding could take it
+/// round either side. An upright ray, or one with no finite direction or origin, has the origin's cell alone. (#997: the walks
+/// took points half a cell apart along the ground, so a cell the ray clipped between two of them was never looked in and
+/// what stood only there was missed. Reloaded's own: the game's casts are its physics engine's.)
+fn ray_cells(origin: Vec3, dir: Vec3, max: f32) -> impl Iterator<Item = ((i32, i32), f32)> {
+    let way = |d: f32| if d > 0.0 { 1 } else if d < 0.0 { -1 } else { 0 };
+    let step = if origin.is_finite() && dir.is_finite() { (way(dir.x), way(dir.z)) } else { (0, 0) };
+    // how far along the ray it leaves the cell numbered `c` along an axis by the line ahead of it (never, not going that way)
+    let leaves = |c: i32, step: i32, o: f32, d: f32| {
+        if step == 0 { f32::INFINITY } else { ((c as f32 + (step > 0) as i32 as f32) * CELL - o) / d }
+    };
+    let mut at = cell(origin.x, origin.z);
+    // the cells to give next, in order
+    let mut waiting = [Some((at, 0.0)), None, None];
+    std::iter::from_fn(move || {
+        if let Some(next) = waiting.iter_mut().find_map(Option::take) {
+            return Some(next);
+        }
+        let (tx, tz) = (leaves(at.0, step.0, origin.x, dir.x), leaves(at.1, step.1, origin.z, dir.z));
+        let enter = tx.min(tz);
+        // (past the ray's end, no line ahead at all, or a number gone wrong)
+        if !(enter >= 0.0 && enter <= max && enter.is_finite()) {
+            return None;
+        }
+        if (tx - tz).abs() < CELL_CORNER {
+            let beyond = (at.0 + step.0, at.1 + step.1);
+            waiting = [Some(((beyond.0, at.1), enter)), Some(((at.0, beyond.1), enter)), Some((beyond, enter))];
+            at = beyond;
+        } else {
+            if tx < tz { at.0 += step.0 } else { at.1 += step.1 }
+            waiting[0] = Some((at, enter));
+        }
+        waiting.iter_mut().find_map(Option::take)
+    })
 }
 
 /// Why a placed object can't be made movable (`Arena::movable`, #553). (A liquid could not be
@@ -2419,7 +2462,12 @@ impl Arena {
     }
 
     fn near(&self, x: f32, z: f32) -> &[u32] {
-        self.cells.get(&cell(x, z)).map_or(&[], |v| v.as_slice())
+        self.listed(cell(x, z))
+    }
+
+    /// The triangles the index (`cells`) has in cell `c` (`cell`).
+    fn listed(&self, c: (i32, i32)) -> &[u32] {
+        self.cells.get(&c).map_or(&[], |v| v.as_slice())
     }
 
     /// Open or close door `i` (its leaves stop or start blocking).
@@ -3635,12 +3683,8 @@ impl Arena {
     pub fn ray_crossings(&self, origin: Vec3, dir: Vec3, max: f32) -> Vec<(f32, BodyKind, f32)> {
         let mut out = vec![];
         let mut seen = HashSet::new();
-        let flat = Vec2::new(dir.x, dir.z).length();
-        let step = if flat > 1e-4 { (CELL * 0.5 / flat).min(max) } else { max };
-        let mut t = 0.0;
-        loop {
-            let p = origin + dir * t;
-            for &i in self.near(p.x, p.z) {
+        for (c, _) in ray_cells(origin, dir, max) {
+            for &i in self.listed(c) {
                 if !seen.insert(i) {
                     continue;
                 }
@@ -3653,10 +3697,6 @@ impl Arena {
                     out.push((d, self.body_kind(tri.body), n.dot(dir)));
                 }
             }
-            if t >= max {
-                break;
-            }
-            t = (t + step).min(max);
         }
         // (the moving objects where they are now, #553)
         let moving: Vec<Tri> = self.movers().map_or(vec![], |m| m.iter().filter(|o| o.on_ray(origin, dir, max))
@@ -3768,12 +3808,8 @@ impl Arena {
         // every face the ray crosses: (how far along, the triangle)
         let mut crossings: Vec<(f32, Tri)> = vec![];
         let mut seen = HashSet::new();
-        let flat = Vec2::new(dir.x, dir.z).length();
-        let step = if flat > 1e-4 { (CELL * 0.5 / flat).min(max) } else { max };
-        let mut t = 0.0;
-        loop {
-            let p = origin + dir * t;
-            for &i in self.near(p.x, p.z) {
+        for (c, _) in ray_cells(origin, dir, max) {
+            for &i in self.listed(c) {
                 if !seen.insert(i) {
                     continue;
                 }
@@ -3785,10 +3821,6 @@ impl Arena {
                     crossings.push((d, *tri));
                 }
             }
-            if t >= max {
-                break;
-            }
-            t = (t + step).min(max);
         }
         // (the moving objects where they are now, #553)
         if let Some(moving) = self.movers() {
@@ -4057,12 +4089,12 @@ impl Arena {
             }
         }
         let mut seen = HashSet::new();
-        let flat = Vec2::new(dir.x, dir.z).length();
-        let step = if flat > 1e-4 { (CELL * 0.5 / flat).min(max) } else { max };
-        let mut t = 0.0;
-        loop {
-            let p = origin + dir * t;
-            for &i in self.near(p.x, p.z) {
+        for (c, enter) in ray_cells(origin, dir, max) {
+            // (a cell the ray enters at or past the nearest hit holds nothing nearer)
+            if enter >= best {
+                break;
+            }
+            for &i in self.listed(c) {
                 if !seen.insert(i) {
                     continue;
                 }
@@ -4075,10 +4107,6 @@ impl Arena {
                     hit = Some(Some(*tri));
                 }
             }
-            if t >= best || t >= max {
-                break;
-            }
-            t = (t + step).min(max);
         }
         if let Some(moving) = self.movers() {
             for o in moving.iter() {
@@ -5498,5 +5526,114 @@ mod tests {
         let a = a.without_pools();
         assert!(a.liquid_inside(Vec3::new(-2.3, -1.0, 0.4)).is_none() && a.liquids.is_empty() && a.tris.iter().all(|t| t.liquid.is_none()));
         assert!((a.ground(0.0, 0.0).unwrap() + 1.0).abs() < 1e-5);
+    }
+
+    /// #997: a face in a cell a ray only clips is met: a small triangle all in cell (1, 0), which a ray from (0.5, 1, 0.3)
+    /// towards +x +z crosses for 0.28 m, between 2.13 and 2.40 m along it (the points 1 m apart along the ground that the
+    /// walk took before fell in the cells either side, and it met nothing).
+    #[test]
+    fn a_face_in_a_cell_the_ray_only_clips_is_met() {
+        let a = arena_with(&[[Vec3::new(2.05, 0.5, 1.95), Vec3::new(2.15, 0.5, 1.85), Vec3::new(2.10, 1.6, 1.90)]], false);
+        let (from, dir) = (Vec3::new(0.5, 1.0, 0.3), Vec3::new(1.0, 0.0, 1.0).normalize());
+        // (where the ray crosses the plane the triangle lies in, x + z = 4)
+        let want = (4.0 - from.x - from.z) / (dir.x + dir.z);
+        let (t, _) = a.ray_normal(from, dir, 5.0).expect("the face is met");
+        assert!((t - want).abs() < 1e-4, "{t} {want}");
+        assert_eq!(a.ray_shot_all(from, dir, 5.0).iter().map(|h| (h.t - want).abs() < 1e-4).collect::<Vec<_>>(), [true]);
+        assert_eq!(a.ray_crossings(from, dir, 5.0).iter().map(|h| (h.0 - want).abs() < 1e-4).collect::<Vec<_>>(), [true]);
+    }
+
+    /// #997: the cells a ray crosses, each once and in order, with how far along it enters them: along an axis, back along
+    /// it from a line of cells, upright (one), through a corner (both cells beside it), and with no direction or no origin.
+    #[test]
+    fn a_ray_walks_every_cell_it_crosses() {
+        let walk = |o: Vec3, d: Vec3, max: f32| ray_cells(o, d, max).collect::<Vec<_>>();
+        let cells = |o: Vec3, d: Vec3, max: f32| walk(o, d, max).into_iter().map(|c| c.0).collect::<Vec<_>>();
+        let along = walk(Vec3::new(0.5, 1.0, 0.5), Vec3::X, 4.5);
+        assert_eq!(along.iter().map(|c| c.0).collect::<Vec<_>>(), [(0, 0), (1, 0), (2, 0)]);
+        assert!(along.iter().zip([0.0, 1.5, 3.5]).all(|(c, t)| (c.1 - t).abs() < 1e-6), "{along:?}");
+        // (from a line between two cells, going back: its own cell, then the ones behind)
+        assert_eq!(cells(Vec3::new(4.0, 1.0, 0.5), Vec3::NEG_X, 2.5), [(2, 0), (1, 0), (0, 0)]);
+        assert_eq!(cells(Vec3::new(5.0, 9.0, -3.0), Vec3::NEG_Y, 100.0), [(2, -2)]);
+        assert_eq!(cells(Vec3::new(1.0, 1.0, 1.0), Vec3::new(1.0, 0.0, 1.0).normalize(), 2.0), [(0, 0), (1, 0), (0, 1), (1, 1)]);
+        assert_eq!(cells(Vec3::new(3.0, 1.0, 3.0), Vec3::new(-1.0, 0.0, -1.0).normalize(), 2.0), [(1, 1), (0, 1), (1, 0), (0, 0)]);
+        assert_eq!(cells(Vec3::ZERO, Vec3::splat(f32::NAN), 10.0), [(0, 0)]);
+        assert_eq!(cells(Vec3::splat(f32::NAN), Vec3::X, 10.0), [(0, 0)]);
+    }
+
+    /// #997: over small triangles strewn about, and many rays among them (half aimed at one of them; some along the lines of
+    /// cells, through their corners, upright), `ray` meets what testing every triangle and the floor does.
+    #[test]
+    fn the_walk_meets_what_testing_every_triangle_does() {
+        // (a generator of its own, Numerical Recipes' linear congruential one, so no crate is needed)
+        let mut seed = 0x1234_5678u32;
+        let mut rnd = move |lo: f32, hi: f32| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            lo + (hi - lo) * (seed >> 8) as f32 / (1u32 << 24) as f32
+        };
+        let tris: Vec<[Vec3; 3]> = (0..2_000).map(|_| {
+            let c = Vec3::new(rnd(-20.0, 20.0), rnd(0.2, 4.0), rnd(-20.0, 20.0));
+            std::array::from_fn(|_| c + Vec3::new(rnd(-0.4, 0.4), rnd(-0.4, 0.4), rnd(-0.4, 0.4)))
+        }).collect();
+        let a = arena_with(&tris, false);
+        let brute = |o: Vec3, d: Vec3, max: f32| {
+            let floor = (d.y < -1e-4).then(|| -o.y / d.y).filter(|&t| t > 1e-3 && t < max);
+            tris.iter().filter_map(|t| ray_triangle(t, o, d).filter(|&t| t > 1e-3 && t < max)).chain(floor).min_by(f32::total_cmp)
+        };
+        let (mut met, mut on_triangles) = (0, 0);
+        for k in 0..20_000 {
+            let (o, d, max) = match k % 10 {
+                // along a line of cells
+                0 => (Vec3::new(2.0 * rnd(-10.0, 10.0).floor(), rnd(0.3, 4.0), rnd(-20.0, 20.0)), if k % 20 == 0 { Vec3::Z } else { Vec3::NEG_Z }, rnd(1.0, 60.0)),
+                // through corners of cells
+                1 => (Vec3::new(2.0 * rnd(-10.0, 10.0).floor(), rnd(0.3, 4.0), 2.0 * rnd(-10.0, 10.0).floor()),
+                      Vec3::new(if k % 4 == 1 { 1.0 } else { -1.0 }, 0.0, if k % 40 < 20 { 1.0 } else { -1.0 }).normalize(), rnd(1.0, 60.0)),
+                2 => (Vec3::new(rnd(-20.0, 20.0), rnd(2.0, 6.0), rnd(-20.0, 20.0)), Vec3::NEG_Y, rnd(1.0, 10.0)),
+                3 | 4 => (Vec3::new(rnd(-22.0, 22.0), rnd(0.1, 5.0), rnd(-22.0, 22.0)),
+                          Vec3::new(rnd(-1.0, 1.0), rnd(-0.3, 0.3), rnd(-1.0, 1.0)).normalize_or(Vec3::X), rnd(1.0, 60.0)),
+                // at a point of one of the triangles, from up to 40 m off
+                _ => {
+                    let t = tris[rnd(0.0, tris.len() as f32) as usize % tris.len()];
+                    let (u, v) = (rnd(0.05, 0.9), rnd(0.0, 0.05));
+                    let at = t[0] + (t[1] - t[0]) * u + (t[2] - t[0]) * v;
+                    let from = at + Vec3::new(rnd(-1.0, 1.0), rnd(-0.1, 0.1), rnd(-1.0, 1.0)).normalize_or(Vec3::X) * rnd(1.0, 40.0);
+                    (from, (at - from).normalize(), from.distance(at) + 0.5)
+                }
+            };
+            let (got, want) = (a.ray(o, d, max), brute(o, d, max));
+            assert!(match (got, want) { (Some(g), Some(w)) => (g - w).abs() < 1e-4, (g, w) => g == w }, "ray {k} from {o} along {d} within {max}: {got:?}, not {want:?}");
+            met += want.is_some() as u32;
+            on_triangles += want.is_some_and(|t| tris.iter().any(|x| ray_triangle(x, o, d) == Some(t))) as u32;
+        }
+        assert!(met > 10_000 && on_triangles > 5_000, "only {met} rays met anything, {on_triangles} of them a triangle");
+    }
+
+    /// #997: rays on the game's own maps that the walk before it missed, or met farther off (the distances are testing every
+    /// triangle's, todo/v0.2.3-leads/997.md). Ignored: it needs the game's data (BF_DATA_DIR, else ../Brute Force/data);
+    /// run it with `cargo test --lib -- --ignored rays_the_old_walk`.
+    #[test]
+    #[ignore = "needs the game's data"]
+    fn rays_the_old_walk_missed_meet_their_faces() {
+        let dir = std::env::var_os("BF_DATA_DIR").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from("../Brute Force/data"));
+        let mut missed = vec![];
+        for (map, from, way, want) in [
+            ("e16", [-42.098, 15.074, 32.537], [-0.83235, 0.00901, 0.55418], 35.47),
+            ("tutorial", [-15.126, 16.625, -85.247], [0.37814, -0.05925, -0.92385], 24.48),
+            ("mp1", [-37.948, 30.252, 25.928], [0.72957, -0.15861, -0.66526], 5.68),
+            ("sdm_e34", [-85.697, 30.642, 10.747], [0.44723, -0.06761, -0.89186], 3.35),
+            // (a grenade's step at a door of m01_a's: #1018)
+            ("m01_a", [-3.886, 87.123, -12.186], [-0.9131, 0.0475, 0.405], 0.211),
+        ] {
+            let mut game = Game::load(&dir).expect("the game's data");
+            game.load_level(&dir, map).unwrap_or_else(|e| panic!("{map}: {e}"));
+            let level = Level::load(&game).unwrap_or_else(|e| panic!("{map}: {e}"));
+            let a = Arena::new(&game, &level);
+            let got = a.ray_normal(Vec3::from(from), Vec3::from(way).normalize(), 100.0).map(|h| h.0);
+            println!("{map}: {got:?} (testing every triangle: {want})");
+            if !got.is_some_and(|t| (t - want).abs() < 0.02) {
+                missed.push((map, got, want));
+            }
+        }
+        assert!(missed.is_empty(), "{missed:?}");
     }
 }
