@@ -33,9 +33,9 @@ the health bar is the same base). `StaminaBar` in `play_hud.rs` keeps its state:
   timer to 0.2 s each frame the skill is on: the widget counts it down by the frame's time, so 0.2 s less
   a frame, 0.167 s at the game's 30 Hz, remain after the last frame on, #203) and fades at 3 a second (the
   widget's 3.0 at 0x39a848). The fade's alpha is raised to 2.2: the console fades in sRGB values,
-  Bevy in linear light. It goes 20 units lower while the "switch to" hint shows (the code moves it
-  down for each other message widget showing; which ones count, and the hint among them, is a
-  guess: the takes never show the two together). A skill that never goes on holds its name itself:
+  Bevy in linear light. It goes 20 units lower for each hint line up (the code moves it down for
+  each of the player view's two hint lines, 0xc73b4-0xc73cb), and not for the "switch to" line,
+  which is the use prompt widget's and moves 20 units down under the name instead (#969). A skill that never goes on holds its name itself:
   the Orbital Beam's press sets the widget's timer (`[view+0xfc]+0x74`) to 0.2 s (FUN_0013e910;
   `Skill::name_hold`), so the name shows at full from the press's frame for 0.2 s and then fades at
   3 a second (#200: take02 full 2.683-2.867 s, faint still at T0 + 0.4 s in take01 and take02).
