@@ -25,7 +25,8 @@
 //!    nearest point of its hull, level with it (`HEIGHT`), from any side and whatever the aim (no
 //!    facing: a console's front and 60 degree tests are left out), with a clear line from the door's
 //!    point to the character (its own collision passed). A hummer that has died or gone isn't offered,
-//!    nor a flooded one (a hub under a liquid: play_vehicle_liquid.rs, #650), nor one with no ground at either door or round it to come
+//!    nor a flooded one (the liquid over the top of its hull, or a hub in lava: play_vehicle_liquid.rs, #650, #1003; a hummer only wading
+//!    is offered), nor one with no ground at either door or round it to come
 //!    out on, on the water if not dry (`Vehicle::exit_anywhere`: nobody gets in who can't get out; `enter` refuses it too, the hook's way in).
 //!  - **No seat, the body parked** (`enter`): the body stays where it stood, still (its controls off:
 //!    play_script.rs `blocks_input`, the turret's take-over's rule), hidden (play.rs `follow_camera`; drawn
@@ -422,6 +423,9 @@ pub(super) struct Vehicle {
     pub rest: Mat4,
     /// the box round its collision (`Hull`)
     pub hull: Hull,
+    /// the points of its collision's mesh, in its own frame: how high its body stands as it is, the liquid having to be over the highest of
+    /// them to flood it (play_vehicle_liquid.rs `body_top`, #1003)
+    pub solid: std::sync::Arc<[Vec3]>,
     /// the box round its drawn model, every geoset of it (the collision's where it has no model): what the ride's view keeps its
     /// eye out of with the collision's (play_vehicle_camera.rs `guard_box`, #556)
     pub drawn: Hull,
@@ -501,11 +505,13 @@ impl Vehicle {
             }
         }
         let model = Hull::of(body.iter().chain(&doors).chain(&tyres).chain(&rims).chain(&axles).copied());
-        let hull = Hull::of(solid).or(model)?;
+        let hull = Hull::of(solid.iter().copied()).or(model)?;
+        solid.sort_by(|a, b| a.to_array().partial_cmp(&b.to_array()).unwrap_or(std::cmp::Ordering::Equal));
+        solid.dedup();
         let drawn = model.unwrap_or(hull);
         let door_z = Hull::of(doors).map_or((hull.lo.z + hull.hi.z) * 0.5, |d| (d.lo.z + d.hi.z) * 0.5);
         let rig = super::driving::Rig::of(&tyres, &rims, &axles);
-        Some(Vehicle { name, object, rest, hull, drawn, door_z, rig, wreck })
+        Some(Vehicle { name, object, rest, hull, solid: solid.into(), drawn, door_z, rig, wreck })
     }
 
     /// Where it is now: the arena's place for it if it is movable and has been moved (BF_TEST_MOVE_OBJECT, #553, and the map
@@ -521,7 +527,8 @@ impl Vehicle {
     }
 
     /// Whether it is in the world and whole enough to be driven: not destroyed, not broken, not taken out, not fallen under the
-    /// world's floor (`fallen`), not flooded (a hummer with a hub under a liquid has stalled for good: #650, play_vehicle_liquid.rs).
+    /// world's floor (`fallen`), not flooded (a hummer with the liquid over the top of its hull, or a hub in lava, has stalled for good: #650,
+    /// #1003, play_vehicle_liquid.rs).
     pub fn usable(&self) -> bool {
         !self.fallen() && !super::vehicle_liquid::flooded(self.object as u32)
             && world::arena().is_some_and(|a| a.breakable(self.object).is_none_or(|b| !a.is_dead(b) && !a.is_broken(b) && !a.is_gone(b)))
@@ -806,11 +813,26 @@ impl Vehicle {
 
     /// The spot beside `side`'s door that a squad mate on its way to get in runs to (#678, play_vehicle_boarding.rs), the hummer where it is
     /// now: the first of that side's spots with dry ground (`ground_at`) that no one of `others` (their hips) stands on (`crowded`), as the
-    /// exit search takes them for a body coming out (`door_spot_with`); its feet. None where the side has none: that door isn't free.
+    /// exit search takes them for a body coming out (`door_spot_with`); its feet. Where neither door has a spot with dry ground, the same on
+    /// the water (#1003: a wading hummer's mates come to a door through the liquid, as its driver gets out onto it), but not in a liquid that
+    /// burns (play_liquids.rs `burns_standing`): the AI walks into none, and a mate sent there would stand at its shore. None where the side
+    /// has none: that door isn't free.
     pub fn door_spot(&self, side: Side, others: &[Vec3]) -> Option<Vec3> {
         let a = world::arena()?;
-        let dry = self.ground(&a, Floor::Dry);
-        self.door_spot_with(self.place(), side, |s| dry(s).filter(|&y| !crowded(others, s.at, y)))
+        let wet = self.ground(&a, Floor::Wet);
+        let cool = |s: &Spot| wet(s).filter(|&y| !super::liquids::burns_standing(&a, Vec3::new(s.at.x, y, s.at.y)));
+        self.door_spot_dry_or_wet(self.place(), side, others, self.ground(&a, Floor::Dry), cool)
+    }
+
+    /// `door_spot` with the grounds given (`ground`: `dry`, and `wet` with a liquid allowed over the spot): the wet ones only where neither
+    /// door has a spot of the dry, whoever stands on it (so a dry door that is only crowded is waited for, as before).
+    fn door_spot_dry_or_wet(&self, place: Mat4, side: Side, others: &[Vec3], dry: impl Fn(&Spot) -> Option<f32>, wet: impl Fn(&Spot) -> Option<f32>) -> Option<Vec3> {
+        let free = |ground: &dyn Fn(&Spot) -> Option<f32>, s: &Spot| ground(s).filter(|&y| !crowded(others, s.at, y));
+        if [Side::Driver, Side::Passenger].into_iter().any(|side| self.door_spot_with(place, side, &dry).is_some()) {
+            self.door_spot_with(place, side, |s| free(&dry, s))
+        } else {
+            self.door_spot_with(place, side, |s| free(&wet, s))
+        }
     }
 
     /// The first of `side`'s spots at `place` (`Footprint::spots` beyond the hull's side along the doors' centre, nearest the door first:
@@ -1812,7 +1834,11 @@ fn enter(ctl: &mut VehicleControl, v: Vehicle, craft: Craft, player: &mut Player
 /// The parked body rides along with the hummer (#555): each frame the hummer has moved (driven, or by the map editor), the body is put
 /// where it stood beside it when it got in (`Session::beside`, in the hummer's frame), on the floor there and facing as it did to the
 /// hummer, if a body can stand there (`ground_at`, the line from the hull's nearest point at the door's height); else on the spot it
-/// would come out on (`Vehicle::exit`); where neither has ground, with the hummer gone over the edge of a map that ends at its ground
+/// would come out on (`Vehicle::exit`); else, while the hummer wades in a liquid (#1003, play_vehicle_liquid.rs `wet`), beside it on the
+/// water, or on the water at a door (the liquids don't reach a parked body, play_liquids.rs `run_liquids`), so that the squad follows it
+/// and the radar has it where it is, not left on the shore; but on no spot where a liquid burns (sludge, toxic waste, lava: play_liquids.rs
+/// `burns_standing`): there it stays on the last one that doesn't, since a ride that ends without setting it down (`End::Body`) leaves
+/// it standing where it is; where neither has ground, with the hummer gone over the edge of a map that ends at its ground
 /// (#662 on #674), beside it in the air, going down with it (play_editor_edge.rs `down_with`: play.rs's ground loop finds no floor
 /// there and kills it DEATH_DEPTH under the floor, `fell_to_death`, which ends the ride, `End::Dead`); and else it stays where it was
 /// last put. Put down as a ride's end sets it down (`testtools::teleport`: a standing start), hidden still. So the squad follows it, the triggers and the radar have it where the
@@ -1831,8 +1857,15 @@ fn ride_along(s: &mut Session, player: &mut Player) {
     let spot = f.frame.transform_point3(s.beside);
     let at = Vec2::new(spot.x, spot.z);
     let (door, _) = f.nearest(spot);
-    let feet = ground_at(&a, s.vehicle.object as u32, &Spot { at, door, level: f.levels(at), side: Side::Driver, round: false }).map(|y| Vec3::new(spot.x, y, spot.z))
+    let object = s.vehicle.object as u32;
+    let beside = |floor: Floor| ground_in(&a, object, &Spot { at, door, level: f.levels(at), side: Side::Driver, round: false }, floor).map(|y| Vec3::new(spot.x, y, spot.z));
+    let wading = super::vehicle_liquid::wet(object) && !super::vehicle_liquid::flooded(object);
+    let feet = beside(Floor::Dry)
         .or_else(|| s.vehicle.exit().map(|e| e.feet))
+        // (#1003: a wading hummer takes the body on through the water with it)
+        .or_else(|| wading.then(|| beside(Floor::Wet).or_else(|| s.vehicle.exit_anywhere().map(|e| e.feet))).flatten())
+        // (but nowhere it would burn: a ride can end with the body where it is parked, and it would stand in the sludge)
+        .filter(|&feet| !super::liquids::burns_standing(&a, feet))
         // (#662 on #674: a hummer gone over the edge of a map that ends at its ground takes the body down with it, beside it in the air,
         // where it dies DEATH_DEPTH under the floor as anyone gone over the edge: play_editor_edge.rs `down_with`)
         .or_else(|| super::editor_edge::down_with(&a, place, spot));
@@ -1941,7 +1974,7 @@ mod tests {
     /// placed at sdm_e10's `fv_hummer_0`.
     fn hummer() -> Vehicle {
         Vehicle { name: bf_viewer::bf::hash::h("fv_hummer_0"), object: 7, rest: Mat4::from_translation(Vec3::new(47.6, 16.9, -31.5)),
-                  hull: Hull { lo: LO, hi: HI }, drawn: Hull { lo: LO, hi: HI }, door_z: -0.42, rig: None, wreck: None }
+                  hull: Hull { lo: LO, hi: HI }, drawn: Hull { lo: LO, hi: HI }, solid: [].into(), door_z: -0.42, rig: None, wreck: None }
     }
 
     /// The same hummer turned 90 degrees (its front, -z, to -x): the turn the level's transform gives it.
@@ -2087,6 +2120,32 @@ mod tests {
         let right = |s: &Spot| (s.at.x > 47.6).then_some(16.9);
         assert!(v.door_spot_with(p, Side::Driver, right).is_none());
         assert!(v.door_spot_with(p, Side::Passenger, right).is_some());
+    }
+
+    /// #1003: a mate comes through the water to a door only where neither door has a spot with dry ground, so a hummer on dry land keeps
+    /// its doors, a dry door that is only crowded is waited for, and a wading hummer's doors are on the water.
+    #[test]
+    fn a_mate_wades_to_a_door_where_neither_door_is_dry() {
+        let v = hummer();
+        let p = v.place();
+        let all = |_: &Spot| Some(16.9);
+        let none = |_: &Spot| None;
+        // (dry ground at both doors: the water's are not looked at)
+        let dry = v.door_spot_dry_or_wet(p, Side::Passenger, &[], all, |_: &Spot| Some(10.0)).expect("the passenger's door");
+        assert_eq!(dry.y, 16.9);
+        // (a dry spot at the driver's door alone: the passenger's, on the water, isn't a door to come to)
+        let left = |s: &Spot| (s.at.x < 47.6).then_some(16.9);
+        assert!(v.door_spot_dry_or_wet(p, Side::Passenger, &[], left, all).is_none());
+        assert!(v.door_spot_dry_or_wet(p, Side::Driver, &[], left, all).is_some());
+        // (none dry at either: both on the water)
+        for side in [Side::Driver, Side::Passenger] {
+            assert!(v.door_spot_dry_or_wet(p, side, &[], none, |_: &Spot| Some(16.0)).is_some_and(|s| s.y == 16.0), "{side:?}");
+            assert!(v.door_spot_dry_or_wet(p, side, &[], none, none).is_none());
+        }
+        // (someone on every dry spot of the driver's door: not the water's, which the hummer's dry ground rules out)
+        let f = v.footprint(p);
+        let others: Vec<Vec3> = f.spots(Side::Driver, f.boxed(v.hull), f.door_z).map(|s| Vec3::new(s.at.x, 16.9 - GROUND, s.at.y)).collect();
+        assert!(v.door_spot_dry_or_wet(p, Side::Driver, &others, left, all).is_none(), "{others:?}");
     }
 
     /// The hummer's footprint across the ground (#678, `ground_box`): its middle the box's, half its width and length, the driver's door

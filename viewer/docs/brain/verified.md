@@ -903,3 +903,38 @@ todo/28-tutorial's takes:
   (`fp_lift`); the aim (`want_aim`, play.rs) still turns the barrel as if the model's root stood where it was before the lift, its lift lower than it is drawn (Tex 0.17 m
   low, an Ugly 0.12 m high; the shots don't use it, they go from the muzzle to the aim point); the crouch clips' lifts are up to 6 cm above the game's `root-height` (the
   demo's lowest vertex); Flint's lift isn't read. `cargo build --bins` clean, `cargo test` 151 in the lib (1 ignored), 916 in the bin (the merge of main fff532b).
+* **#923, a squadmate in the line of fire** ([sight-and-contacts.md](sight-and-contacts.md) "The muzzle corridor"; e34, the recipes of
+  [burst-gate.md](burst-gate.md), muted, in the background, 15 fps captures, the build before it, 6671b585, against this one). Tex stands
+  9 to 16 m ahead of Hawk and Brutus, between them and the Shrike Heavy they fire at up the slope.
+  **Both faults were Reloaded's own.** The corridor met a 1.9 m cylinder, over which Tex's head stands 0.33 m; and a refused gun went to the
+  camera's ray, 5 degrees over the target, read a clear line from there in the next frame and fired from the aimed pose into him, each
+  time it was ready.
+  **Eighteen runs**, nine of Stand Ground and nine of Cover Me, the Shrike put in 0.1 s later in each (3.0 to 3.8 s), 600 frames; each round's
+  two lines tested again as it left, with the game's rule:
+
+  | | Stand Ground, before | now | Cover Me, before | now |
+  |---|---|---|---|---|
+  | the members' bolts | 572 | 509 | 380 | 361 |
+  | on the Shrike | 377 | 304 | 228 | 254 |
+  | **on Tex** | **50** | **38** | **35** | **13** |
+  | ... both lines blocked as it left | 16 | 0 | 5 | 0 |
+  | ... the line to the head clear, the round to the hips through him | 32 | 31 | 23 | 12 |
+  | ... met by his cylinder alone, past his parts | 2 | 7 | 7 | 1 |
+
+  With the first fault alone put right it was 58, 12 of them with both lines blocked. No member hit another. **What is left is the game's own
+  rule**: it fires when either line is clear and sends the round at the hips (FUN_00057360), and its answer to a round that strikes a
+  squadmate, the shooter's step aside in Cover Me and Fire At Will, isn't here yet ([not-done.md](not-done.md)). Whether its members hit Tex as
+  often before they step isn't filmed: the shot would be e34 with Tex between Hawk and a Shrike Heavy up the slope, once in Stand Ground and
+  once in Cover Me. One run says little: by the Shrike's time, Stand Ground had 4, 11, 21, 6 and 8 on Tex and then none, and has 17, 1, 13 and
+  7 and then none; Cover Me 7, 7, 14, 6 and 1, and 1, 7, 2, 0 and 3.
+  **Everything a line can meet**: the hit parts of all 195 character types lie in spheres of their own; Tex's surfaces never leave the
+  sphere his parts are looked for in, Brutus's by 1.7 cm at most (2 poses of 1980), Hawk's by 5.7, Flint's by 8.5, the Shrike Heavy's by 16 (the
+  game keeps the sphere of the pose of its first use, so a pose can leave that one too). The list costs 13 to 21 microseconds a step (m09_a, e01, mp1 with seven bots).
+  **The deathmatch bots, who fire by the same check, are no worse**: fourteen free-for-all matches (seven maps, two draws of the bots, 180 s): hits on foes
+  6235 before and 6221 now, on someone other than the target 113 and 84, kills 386 and 375, none on a friend, there being none; twenty-one of four against
+  four (seven maps, three line-ups): on foes 8825 and 9250, kills 551 and 565, on their own side 124 and 129, for 790 and 595 points of
+  damage, in 108 and 90 separate moments.
+  **What else changes**: thirteen of the usual runs, every picture and every state line: e01, e05, m09_a, m05_c, sdm_e34 (three ways) and
+  mp1 without bots, not one of 3450 pictures; e34, the tutorial, e23, and a bots' match and a staged fight on sdm_e34 part where a member's line first
+  meets somebody's parts, and nowhere before it. `cargo test`: `the_muzzle_corridor_meets_a_head_over_the_cylinder`,
+  `a_refused_gun_stays_on_its_target`, `a_bodys_hit_parts_are_held_as_they_are_posed`.
