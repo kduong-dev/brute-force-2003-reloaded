@@ -58,8 +58,9 @@ const SYNTHETIC: i64 = 24;
 /// as stored the Supermutant; `Game::flesh`). Its world-materials entry is FLESH_HUMAN's (the same
 /// hit effects and sounds per ammo type) but for the debris bundle h_14559f7c: blood_puff#1,
 /// bloodsplat_s#1 and giblet#1, green (#129; spec §6.1). Its blood decals follow the game's rule
-/// (`game_decals`): the product owner's scope for #129 is the Shrikes, the rest is #150's.
-const SHRIKE: i64 = 23;
+/// (`game_decals`): the product owner's scope for #129 is the Shrikes, the rest is #150's. The
+/// first-person view tells the Shrikes who carry a cannon by it (`first_person::handle_hold`, #1010).
+pub(super) const SHRIKE: i64 = 23;
 /// The game's blood decals (`game_decals`, FUN_00124af0 / FUN_00124f60): the first list's decal
 /// goes down when the hit's amount is at least this share of the max hit points (0x3a4f94) or at
 /// least the hit points left; the second list's while it lives at this share (0.1); the second's

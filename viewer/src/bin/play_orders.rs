@@ -83,12 +83,24 @@ const GUARD_KNEEL: f32 = 0.3;
 /// walks the route with FUN_00026d80 at 2.0. Take08: Hawk's first GUARD row (30.85 s) is 2.00 m
 /// across from the point (-72.66, -80.21 against -70.78, -79.53), 1.84 m once she settles.
 const MOVE_OUT_ARRIVE: f32 = 2.0;
-/// The move MOVE_OUT asks for on its route: the dash (FUN_00045fa0 passes FUN_0004d970 mode 4; 3
-/// while it faces a target of its aim record, not done). FUN_0004d840 lowers it near the route's
-/// end and at its corners (play_routes.rs `pace_near`): take08's Hawk went from the dash to a run
-/// 5.6 m out and to a walk 2.8 m out (FUN_00058590's 6.0 and 3.2 m at the watch's 10 Hz; read as
-/// her locomotion's before #344's second fix round).
-const MOVE_OUT_MODE: i32 = 4;
+/// The move MOVE_OUT asks for on its route with no contact's sight ray clear: the dash
+/// (FUN_00045fa0 passes FUN_0004d970 mode 4; `RUN_MODE` while one is). FUN_0004d840 lowers it near
+/// the route's end and at its corners (play_routes.rs `pace_near`): take08's Hawk went from the
+/// dash to a run 5.6 m out and to a walk 2.8 m out (FUN_00058590's 6.0 and 3.2 m at the watch's
+/// 10 Hz; read as her locomotion's before #344's second fix round).
+pub(super) const MOVE_OUT_MODE: i32 = 4;
+/// The move Move To asks for while its enemy's sight ray is clear (FUN_0004d970 mode 3, the run),
+/// so its gun can come up and it fires as it goes: ATTACK_MOVE_OUT's update FUN_00045990 passes it
+/// while the enemy its goal was drawn for has +0x80 bit 3 in its contact entry (and runs the attack
+/// check only then), 4 otherwise; MOVE_OUT's FUN_00045fa0 the same for the brain's target, once it
+/// has also been seen for over 0.5 s in a row since the goal started (the entry's +0x14:
+/// FUN_00054950 adds dt to it while seen and zeroes it while not, 0x23f20 zeroes it at each goal
+/// start). The 0.5 s isn't modelled: with an enemy taken as its target the goal that runs is
+/// ATTACK_MOVE_OUT. Take08: Hawk, in ATTACK_MOVE_OUT, dashed (MT 8) from t 12.69 to 13.09, her
+/// ray bit not set, then ran (MT 34) with her gun up from 13.19 and fired 7 rounds on her way. A
+/// guess at why it wasn't: out of reach (the dash ended 37.0-36.6 m from the Shrike).
+/// (#924: the squad dashed all the way, which lowers the gun, `can_aim`, so it fired nothing.)
+const RUN_MODE: i32 = 3;
 /// Without a level's points (the test map's floor, no route to walk) MOVE_OUT's straight walk is
 /// given up when it hasn't come this much closer (m) in STALL_TIME s, after STALL_GRACE s in the
 /// mode (a kneeling member stands up first: 0.77 s in take08): the demo's, which the game has no
@@ -132,7 +144,13 @@ pub fn personality_of(u: &Player, game: &Game) -> u32 {
 
 /// The personality EVT_TURRET's GOAL_ATTACK_GUARD is drawn from for `u`, as `think` runs the goal (#619), None when `u`
 /// answers it with no goal at all:
-///  - an AI squad member's is its mode's (`personality_of`);
+///  - an AI squad member's is its mode's (`personality_of`), looked up as FUN_00018390 gives a brain's mode its own
+///    (#712, `brain::personality_of`): a mode the type names none for, or one personality.xml lacks, takes the type's
+///    personality-freewill, else `default`. The four, the squad deathmatch types and the classes name every mode's;
+///    a campaign enemy's type put into a slot (the T menu) names its freewill one alone, so it answers a turret by it.
+///    That fallback for a slot member is Reloaded's own (only Reloaded puts such a type into a slot: the T menu and the
+///    presets' tuned members), and only EVT_TURRET takes it: the member's other events, its low health and its idle
+///    look up `personality_of` alone, which has no entry for a mode the type names none for;
 ///  - a test map NPC that follows (it reaches `think` through `follow::npc_follows`) and is a **dummy** never fires
 ///    (#364's rule), a turret no exception: None. The turret pass still makes its contact and posts the event;
 ///  - one set to fight answers by the game's rule (`goals::npc_turret_personality`, the one a standing NPC takes too: a fresh
@@ -141,7 +159,7 @@ pub fn personality_of(u: &Player, game: &Game) -> u32 {
 ///    are the types that name one), any other type's FREEWILL personality, the placement's else the type's
 ///    (`goals::npc_personality`). 126 of the 128 types have the entry by it.
 fn turret_personality(u: &Player, game: &Game) -> Option<u32> {
-    let Some(npc) = u.npc else { return Some(personality_of(u, game)) };
+    let Some(npc) = u.npc else { return Some(brain::personality_of(game, personality_of(u, game), game.character_type(u.kind)).0) };
     npc.fight.then(|| goals::npc_turret_personality(u, game))
 }
 
@@ -484,7 +502,8 @@ pub(super) fn hold(m: &mut Player) {
 /// MOVE_OUT (Move To): GOAL_MOVE_OUT's walk to the point (its start 0x45d00, its update
 /// FUN_00045fa0), on a route (play_routes.rs `move_out`, #335: over the level's world points to
 /// the cursor's point, at 2 m; the route round a friend in the way and the 2 s stuck handling are
-/// the AI update's, before this) at the dash (FUN_0004d970 mode 4), slowed near the route's end and
+/// the AI update's, before this) at the dash (FUN_0004d970 mode 4), or at the run while a contact's
+/// sight ray is clear (`RUN_MODE`, #924), slowed near the route's end and
 /// at its corners (FUN_0004d840, play_routes.rs `pace_near`), steered through the AI's avoidance
 /// (#344, play_avoid.rs). (The game runs
 /// instead while brain+0x3c4 bit 10 is set: the character inside one of the level record's +0x114
@@ -535,7 +554,9 @@ fn move_out(m: &mut Player, dt: f32, target: Option<Vec3>, toward: Option<Vec3>,
     };
     // (its pace near its way's end: FUN_0004d840 on the route, `pace_near`; the straight walk's end without one, `pace_to`)
     let g = graph.as_deref();
-    dash_to(m, to, |m| match (g, point) {
+    // (its move: the run while a contact is in sight, FUN_00045990 and FUN_00045fa0, so the gun is up for the attack check)
+    let mode = if m.sensor.any_ray_clear() { RUN_MODE } else { MOVE_OUT_MODE };
+    dash_to(m, to, mode, |m| match (g, point) {
         (Some(g), _) => routes::pace_near(m, g),
         (None, Some(p)) => routes::pace_to(m, p),
         _ => {}
@@ -543,10 +564,12 @@ fn move_out(m: &mut Player, dt: f32, target: Option<Vec3>, toward: Option<Vec3>,
 }
 
 /// MOVE_OUT's run (`move_out`, FUN_00045fa0) toward `to` (the steering target: its route's, or the point on the test map's straight walk;
-/// None stands), firing at `target` and turning to `toward` as `gate` left them. `near` is the pace near its way's end (FUN_0004d840:
+/// None stands) asking for the move `mode` (FUN_0004d970's: `MOVE_OUT_MODE` or `RUN_MODE`), firing at `target` and turning to `toward`
+/// as `gate` left them. `near` is the pace near its way's end (FUN_0004d840:
 /// `routes::pace_near` on a route, `routes::pace_to` on a straight walk), run only while it has a way to go. Since #678 a squad mate's run to
 /// a door of the player's hummer is the same run (play_vehicle_boarding.rs `walk`).
-pub(super) fn dash_to(m: &mut Player, to: Option<Vec3>, near: impl FnOnce(&mut Player), dt: f32, target: Option<Vec3>, toward: Option<Vec3>) {
+pub(super) fn dash_to(m: &mut Player, to: Option<Vec3>, mode: i32, near: impl FnOnce(&mut Player), dt: f32, target: Option<Vec3>,
+                      toward: Option<Vec3>) {
     m.jump_pressed = false;
     m.dodge_pressed = false;
     m.dodge_request = None;
@@ -559,12 +582,12 @@ pub(super) fn dash_to(m: &mut Player, to: Option<Vec3>, near: impl FnOnce(&mut P
     // it by the upper body as it runs on its way); the step's move is in its "camera"'s frame, so
     // it's made after the fire's turn. Its way: the steering target through the AI's avoidance
     // (#344, play_avoid.rs `steer`, FUN_000255d0 as MOVE_OUT calls it at 0x45cb6); then its pace
-    // (FUN_0004d970 as FUN_00045fa0 calls it: the dash asked, and with its fifth argument set
-    // FUN_0004d840 near the route's end or a corner, `pace_near`); its heading, the last frame's
+    // (FUN_0004d970 as FUN_00045fa0 calls it: `mode` asked, the dash or the run, and with its fifth
+    // argument set FUN_0004d840 near the route's end or a corner, `pace_near`); its heading, the last frame's
     // move, turned toward its way at most 200 degrees a second (FUN_00019af0, `move_turn`), sized by
     // the lower of the move asked and the level
     let dir = to.map(|t| avoid::steer(m, t).0);
-    m.router.asked = MOVE_OUT_MODE;
+    m.router.asked = mode;
     if dir.is_some() {
         near(m);
     }
@@ -1031,6 +1054,21 @@ mod tests {
         assert!(!c.set_mode(Mode::Guard, None));
     }
 
+    /// #924: Move To dashes while no contact's sight ray is clear and runs while one is (FUN_00045990 and FUN_00045fa0 ask FUN_0004d970
+    /// for mode 4 or 3), so that a member's gun can come up at the run (`can_aim`) and it fires on its way, as take08's Hawk did.
+    #[test]
+    fn move_out_runs_while_a_contact_is_in_sight() {
+        let mut m = Player::new(3);
+        (m.command.mode, m.command.point) = (Mode::MoveOut, Some(Vec3::new(0.0, 0.0, -30.0)));
+        let who = Who::Npc(0, 0);
+        assert!(m.sensor.remember(who, Vec3::new(0.0, 1.0, -20.0)));
+        for (clear, mode) in [(false, MOVE_OUT_MODE), (true, RUN_MODE), (false, MOVE_OUT_MODE)] {
+            m.sensor.set_lines(who, clear, false);
+            move_out(&mut m, 1.0 / 30.0, None, None, None);
+            assert_eq!(m.router.asked, mode, "the contact's ray clear: {clear}");
+        }
+    }
+
     /// Events are queued by number for the next update.
     #[test]
     fn events_are_queued() {
@@ -1223,12 +1261,22 @@ mod tests {
         let ai = |squad: bool, personalities: [u32; 6]| CharacterType { player_type: squad, ai: TypeAi { personalities, ..Default::default() }, ..Default::default() };
         game.character_types.insert(both, ai(true, [freewill, follow, 0, 0, 0, 0]));
         game.character_types.insert(alone, ai(false, [freewill, 0, 0, 0, 0, 0]));
+        // (personality.xml has all three: FUN_00018390 looks a mode's up in it)
+        for p in [freewill, follow, placed] {
+            game.personalities.insert(p, Default::default());
+        }
         let mut u = Player::new(0);
         u.kind = both;
         assert_eq!(turret_personality(&u, &game), Some(follow), "a squad member: its mode's, FOLLOW");
         u.command.mode = Mode::Wingman;
-        assert_eq!(turret_personality(&u, &game), Some(0), "a member in a mode the type names nothing for: no entry, as before");
+        assert_eq!(turret_personality(&u, &game), Some(freewill), "a member in a mode the type names nothing for: the type's FREEWILL (#712)");
+        u.kind = alone;
         u.command.mode = Mode::Follow;
+        assert_eq!(turret_personality(&u, &game), Some(freewill), "a campaign enemy's type in a slot, no FOLLOW: its FREEWILL (#712)");
+        game.personalities.remove(&freewill);
+        assert_eq!(turret_personality(&u, &game), Some(brain::DEFAULT_PERSONALITY), "a FREEWILL personality.xml lacks: `default`");
+        game.personalities.insert(freewill, Default::default());
+        u.kind = both;
         u.npc = Some(testtools::Npc { id: 1, fight: true, face: 0.0, follow: true });
         assert_eq!(turret_personality(&u, &game), Some(follow), "a follower set to fight, a squad type: FOLLOW's");
         u.enemy.personality = placed;
