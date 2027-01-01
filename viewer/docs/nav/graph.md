@@ -562,6 +562,8 @@ AI never walks an arena, so how a route takes a pad is Reloaded's own:
   * Either way only where its body **gets onto the plate** as the walk steers it at the middle (`gets_onto`, play_nav.rs `body_onto`). It needn't get to the
     middle: on the 0.35 m of floor between the plate and the north wall inside the arch of mp8's pad at (-51.4, -25.8) that wall keeps it from there, but it is on the
     plate's corner first.
+  * The way **by the pad comes back by its pair**: what it wanted is mostly on the side it left, so it warps out and then back, and stands in
+    front of the plate. One held at the plate's corner in front of it can be sent through and back in the same way.
 * **A character's own point** is never a pad's point or entry (`Graph::pad_node`): whoever stands on
   a pad takes a point beside it ([own-point.md](own-point.md)).
 * **The walk** takes an entry as reached once the warp has put the character within PAD_ARRIVE
@@ -855,7 +857,9 @@ BF_MAP=mp6 BF_DEATHMATCH=1 BF_TEST_HEALTH=5000 BF_TRIGGER_LOG=1 BF_CAMERA_LOG=1 
     BF_TEST_WARP="1,bot1,16.61,-24.51,,31.8"`, 465 frames; and live with `BF_FRAME_CAP=60`), at 25 places: three behind each of mp6's pads and of mp7's (-5.8, -5.5), mp3's
     (-59.6, 16.0), mp2's (-0.9, 57.5) and mp8's (-51.4, -25.8), and mp6's (12.5, 5.3). With the walk round a plate and the stop at it alone he was on the spot with his legs
     going for up to 3.3 s, and #869's rule put him on. Now for 0.8 s at most, at 15 and at 60 fps, and never put on. Unless he finds the player there and fights, he is gone
-    after 2.0 s at the median and 5.5 s at the most, from 9 of the 25 by the warp. (Five of the places the recipe gives are in the rock or a pillar of the arch. Put into it he
+    after 2.0 s at the median and 5.5 s at the most, from 9 of the 25 by the warp: that is the time to the first warp. A bot behind mp6's pad
+    at (-40.4, 42.8) at 60 fps can turn off the back of the plate again on its way back and go round by the pads a second time, and is out for good at 11 s.
+    (Five of the places the recipe gives are in the rock or a pillar of the arch. Put into it he
     can be held for 2 to 3 s, as on a build with none of #942 to #944, so they were moved to the nearest place where a body can stand.)
   * **At random places** round every arena's pads, within 3 m of a plate and where a body can stand, bots put down one after the other for 6 s each, hunting someone
     elsewhere or in a fight: of 3,170, 22 were held for 2 s near the pad and 12 put on (of 3,169 with the walk round and the stop alone, 74 and 73). Six of the 22 were at
