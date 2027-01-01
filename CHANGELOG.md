@@ -6,6 +6,10 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ## [Unreleased]
 
+### Fixed
+
+- Shots, and the AI's line of sight, no longer pass now and then through a wall or a rock they only just clip. The last grenades that could fly through a closed door bounce off it too.
+
 ## [0.2.2] - 2027-01-01
 
 Menus, profiles and fixes: a Profile tab in Options, names typed on your keyboard, and bots that keep off
