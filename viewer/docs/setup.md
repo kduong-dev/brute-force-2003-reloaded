@@ -52,6 +52,15 @@ screen is as before (`start_boot` waits up to 250 ms for the look, so its pictur
 The window's icon (play_icon.rs) is looked for on a thread too. Look again works the same way, and lets the
 player give the folder up after a second ("The pages", Welcome, #873).
 
+With the title or a page up, the window's thread waits for no folder that may not answer (#1026). It asks
+what the boot's look found, which is kept for the run (game_dir.rs `Kept`,
+[game-files.md](game-files.md) "The order"): OPTIONS' Game Folder, the credits and the movies read from
+that folder, and nothing before its place is touched again. A folder picked in Browse is looked at on a
+thread ("The pages", below). The disc an import manifest names, and whether a copy would be made inside the
+folder in use, are looked up on a thread the window waits a quarter of a second for (`LOOK_SOON`): without
+an answer the disc is filled in when it comes ("OPTIONS' Game Folder", below), and the two folders are
+compared by their names.
+
 ## The pages
 
 The page number and the six squares at the top right are the step (`Page::step`); a page has its words,
@@ -138,13 +147,16 @@ its buttons (Browse ..., in the body) and Back and the way on in the row under t
    things.", the one an earlier setup chose), **Browse...** and **Use the usual place** (when the folder
    isn't it). A folder picked that holds other things gets a `Brute Force` folder of its own in it
    (`game_folder_in`: an empty folder, one that doesn't exist yet, or one with a copy in it is used as it
-   is). When that `Brute Force` folder is there already (`How::Picked`'s `there`, looked at as the folder
-   is picked), the page says so: "The Brute Force folder in the one you chose is there already: the game's
-   files go into it, and the rest of what it holds is left as it is." (#828: it said "A new folder" of it
-   too). That is what the copy does there (import.md "Importing again"): what an earlier copy of the same
-   disc left whole is kept, the disc's other files are copied over any of the same name, the files an
-   earlier copy of another disc left that this one hasn't are taken away, and nothing else is touched. The
-   folder is looked at on a thread (`survey`, for the disc chosen) and the page says:
+   is). It is looked at on a thread before it is chosen (`looking_at`, #1026: a network folder that can't
+   be reached holds one some 21 s, and held the window as long): until it answers, the page says "Looking
+   at the folder you chose..." and Next is off. When that `Brute Force` folder is there already
+   (`How::Picked`'s `there`, looked at as the folder is picked), the page says so: "The Brute Force folder in
+   the one you chose is there already: the game's files go into it, and the rest of what it holds is left as
+   it is." (#828: it said "A new folder" of it too). That is what the copy does there (import.md
+   "Importing again"): what an earlier copy of the same disc left whole is kept, the disc's other files are
+   copied over any of the same name, the files an earlier copy of another disc left that this one hasn't are
+   taken away, and nothing else is touched. The folder is looked at on a thread (`survey`, for the disc
+   chosen) and the page says:
    * "Space needed: about 3.40 GB (the game's files 1.17 GB, the movies 1.60 GB, the Game Demos launcher
      0.64 GB). Free on the drive: 101.20 GB." (`space_lines`: the import's plan there, with what an
      earlier copy left counted out, and the movies' and launcher's plans), then "Reloaded can write here,
@@ -298,6 +310,17 @@ opened: `latest-<pid>.log` when `latest.log` couldn't be renamed away, its whole
 `%LOCALAPPDATA%\BruteForceReloaded\logs` (an exe in a folder that can't be written), and the exe by its
 own name; a release run with no log file says neither.
 
+**The boot's own thread** (the look for the files, then the read of them: play_menu.rs `boot_thread`) can
+stop the same way (#1027). The window's thread took a thread that had stopped for one with nothing to say
+yet (`hear`'s `try_recv().ok()`), and the boot screen stayed up for good. Now `spawn_boot` keeps the panic's
+words before the thread's channel closes, and `hear` says `Stopped` when it finds the channel closed with an
+answer still owed. A page of its own takes the boot screen's place, or the setup's when the boot runs behind
+it (`Came::Stopped`, `stopped`): "Reloaded couldn't start", "It met an error it didn't expect while reading
+the game's files, and it can't go on.", the error's words (the first 300 characters of a long one), "Quit,
+then start Reloaded again.", where the error is said too, and Quit alone (Esc and B press it; a drop isn't
+taken). A run with no screen for a player exits with 1. The console, or the log, has the panic's own line and
+`startup: the thread that reads the game's files stopped without an answer: <words>`.
+
 ### The bar and the time left
 
 The bar is the share of the whole: each step weighs the time it is guessed to take at the fits
@@ -321,8 +344,12 @@ holds above the legends). A on the row (or a click on its value) opens the setup
 (play_menu.rs `change_folder` and `FolderSetup`; play_setup.rs `open_change`, `Came::Change`):
 
 * It opens on **Where the game's files go**, the folder in use named ("The game's files are in this folder
-  now:"), with the disc chosen from that folder's import manifest (`import.toml`'s `source`) when that
-  image or folder is still there; else on **Your Brute Force disc**, whose Back is **Back to OPTIONS**.
+  now:"; the one the boot found, not looked at again: #1026), with the disc chosen from that folder's import
+  manifest (`import.toml`'s `source`) when that image or folder is still there; else on **Your Brute Force
+  disc**, whose Back is **Back to OPTIONS**. The window waits a quarter of a second for the manifest's disc
+  (`LOOK_SOON`): one that takes longer (a disk starting up, a network share that can't be reached) leaves
+  the disc page up, which says "Looking for the disc they were copied from..." and fills it in when it
+  answers, unless a disc was chosen meanwhile (#1026).
   When the check of the manifest's disc refuses it (the image there now isn't Brute Force, say, or the
   check met an error), the setup goes on to **Your Brute Force disc**, which says why, its Back **Back to
   OPTIONS** (`poll`, #829: the folder page stayed, and once a folder was chosen it said "Checking the
@@ -530,7 +557,10 @@ already (an image named first: the game starts with them, #763's review).
   would make, at the start of that part's work on its thread (`fail_if_asked`): `check` the disc's check,
   `survey` the folder's, `copy` the import before it copies, `convert` the import once the files are in,
   before the movies and the launcher, `browse` a Browse's (a test run opens no dialog, so with this a
-  `BF_TEST_PICK` pick goes through a thread as the dialog's does, and panics on it). Every time, or with `:<times>` its first that many times only
+  `BF_TEST_PICK` pick goes through a thread as the dialog's does, and panics on it), `boot-look` the boot's
+  thread before its look for the files answers, `boot-read` that thread after it, as it reads them (#1027: the
+  page that says the start failed; with `BF_MISSING_SHOT` or a `BF_TEST_SETUP` step, as a run with no screen
+  for a player exits with 1). Every time, or with `:<times>` its first that many times only
   (`survey:1`: the page after a refusal, the folder chosen again, #833's review). So a test sees the words
   the pages have for an error Reloaded didn't expect (above), in a debug build and in a release build,
   which names its log. Another part, or a `<times>` that isn't a whole number, ends the run with 1 as the
@@ -541,6 +571,40 @@ screen came out black at its 10th frame now and then, and this setup's "can't re
 its 10th and 14th frames once on a busy machine (drawn at its 16th), so shots and steps wait for the 20th.
 
 ## How it was checked
+
+### #1026 and #1027 (v0.2.3)
+
+Against the exe of main at 7ba269b2 (v0.2.2), each run with `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`,
+scratch `BF_SAVES_DIR`, `BF_MAPS_DIR`, APPDATA and LOCALAPPDATA, and the window sent an empty message every
+50 ms as for #872 below, with other builds running beside the runs. Each run named its own address under
+`192.0.2.x` (a test network that answers nothing), so that Windows had no failure of it kept. The longest
+answers after the change are those of the window's opening, 0.3 to 0.6 s, the same as before.
+
+* **#1026**, no copy but in the folder the install file names: Browse on the folder page picking a folder on
+  another such share held the window 21.0 s; after, no answer over 0.25 s while it looked, the page saying
+  "Looking at the folder you chose..." with Next off.
+* With an older copy beside the exe, more than a minute after the boot's look: CREDITS held the window
+  21.1 s, and after, no answer was over 0.25 s and the movie played; OPTIONS' GAME FILES tab, 21.0 s and then
+  none over 0.25 s; A on its Game Folder, with an import manifest naming a disc on a share that answers
+  nothing, 21.0 s and then 0.25 s (the quarter second it waits), the disc page up saying "Looking for the disc
+  they were copied from..." and, once the share gave up, still with no disc chosen.
+* A disc that is there but answers after that quarter second is filled into the disc page when it does, and
+  a disc chosen meanwhile stays: the test `a_late_disc_is_filled_in`, and in the game with the import manifest's
+  read held up for 6 s (filled in) and 9 s (the other choice stays).
+* The same folder chosen again (Game Folder copying into the folder the install file names, which had none
+  when the run started) is looked at again, so the run reads the new copy and not the older one: the test
+  `what_is_kept_and_for_how_long`, with the rest of what is kept. In the game, the older copy renamed or its
+  tutorial spoilt, the tutorial loads from the chosen folder.
+* Look again, then Esc on the missing-files page: 0.6 s at most before and after, four runs each; the 4.3 s
+  the ticket reports wasn't seen.
+* A local folder: the window at 1.5 to 2.0 s and the title at 1.8 to 2.3 s with both exes (five runs each,
+  alternating; the very first, before the files were cached, took 5 s).
+* **#1027**: `BF_TEST_SETUP_FAIL=boot-look` with `BF_MISSING_SHOT`, and `boot-read` with
+  `BF_TEST_SETUP=shot:page;esc`, showed the page, whose Quit (Esc) ends the run, with the panic's line and
+  `startup: ... stopped without an answer` on the console; `boot-read` with no setup hook said the line and
+  exited with 1.
+
+`cargo test --lib --bin bf_play`: the library's 331 (3 ignored) and bf_play's 2088 (4 ignored).
 
 ### #840, #841, #872 and #873 (v0.2.2)
 
