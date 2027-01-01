@@ -101,6 +101,7 @@
 //! changes, each use, its events, the walk-overs and the vanish timers.
 
 use super::*;
+use bevy::ecs::schedule::{ExecutorKind, ScheduleLabel};
 use bf_viewer::bf::hash::h;
 use bf_viewer::level_scene::Placed;
 
@@ -353,6 +354,15 @@ pub(super) fn round_sweep(world: &mut World) -> usize {
     going.len()
 }
 
+/// What else offers the use key on foot, once the panels, the consoles and the lying guns have had their turn: a system here puts
+/// its prompt on the panel if nothing has it (play_chopper_board.rs `door_prompt`, a transport's doors). `use_target` runs the
+/// schedule with its commands, at the sync point bevy keeps after it, and so before all that is ordered after `use_target`: the
+/// usables' hold (`usables::activate`), the prompt's drawing (`hints::draw`) and the characters' step (`update_player`).
+/// **Reloaded's own.** It is a schedule of its own because bevy sorts `Update` anew for each system added there, and others then
+/// change places with each other (viewer/docs/testtools/captures.md).
+#[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
+pub(super) struct UseOffers;
+
 /// The lying guns found once the level's objects are in; each frame after the panels' and
 /// consoles' target (play_usables.rs `target`) and before the characters' step, the target, the
 /// prompt, the ring and the hold (`use_target`); after the step, the walk-overs (`walk_over`), the clips' events (`swap`) and
@@ -366,7 +376,11 @@ pub fn plugin(app: &mut App) {
     }).after(setup))
         .add_systems(Update, (find_guns, use_target).chain().after(doors).before(update_player).run_if(in_state(AppState::Playing)))
         .add_systems(Update, (walk_over, swap, vanish).chain().after(update_player).before(play_sounds).before(update_weapons)
-            .run_if(in_state(AppState::Playing)));
+            .run_if(in_state(AppState::Playing)))
+        // (one thread: a few small systems, always in the same order)
+        .edit_schedule(UseOffers, |s| {
+            s.set_executor_kind(ExecutorKind::SingleThreaded);
+        });
 }
 
 /// The level's lying guns, once its objects are in (as play_pickups.rs `find_pickups` waits for
@@ -655,12 +669,13 @@ pub(super) fn character_name(p: &Player, game: &Game) -> String {
 
 /// Each frame after `doors`: the controlled character's target among the lying guns (see the
 /// module notes), the prompt for it, the ring, and the hold that starts a use; BF_TEST_SWAP's X.
-/// `_commands` queues nothing: it holds a sync point. A system with a deferred parameter has bevy
-/// put one after it, ahead of the systems ordered after it (`usables::activate`, `hints::draw`,
-/// `update_player`); without it (#946 took the vanish timer's removal out of here) `Update` has a
-/// sync point less and runs in another order (`BF_SCHEDULE_DUMP`, testtools/captures.md).
+/// Its one command runs what else offers the use key (`UseOffers`), and holds a sync point. A system
+/// with a deferred parameter has bevy put one after it, ahead of the systems ordered after it
+/// (`usables::activate`, `hints::draw`, `update_player`); without it (#946 took the vanish timer's
+/// removal out of here) `Update` has a sync point less and runs in another order
+/// (`BF_SCHEDULE_DUMP`, testtools/captures.md).
 #[allow(clippy::too_many_arguments)]
-pub(super) fn use_target(_commands: Commands, time: Res<Time>, mut guns: ResMut<Guns>, mut player: ResMut<Player>, squad: Res<Squad>,
+pub(super) fn use_target(mut commands: Commands, time: Res<Time>, mut guns: ResMut<Guns>, mut player: ResMut<Player>, squad: Res<Squad>,
               game: Res<GameData>, mut use_panel: ResMut<UsePanel>, lying: Query<(Entity, &LyingGun, &Transform, &Visibility)>) {
     let dt = frame_dt(&time);
     let t = player.sim_time;
@@ -777,6 +792,7 @@ pub(super) fn use_target(_commands: Commands, time: Res<Time>, mut guns: ResMut<
     if !super::turret_control::connected() {
         ring(&mut use_panel, dt);
     }
+    commands.run_schedule(UseOffers);
 }
 
 /// The ring's zoom (`Ring`, the widget's update 0xa9bf0 with the controller's 0xa9510): toward
@@ -1520,6 +1536,35 @@ pub(crate) mod tests {
         }
         let (prompt, ring) = first.unwrap();
         (prompt, ring, world.resource::<Player>().gun_use.as_ref().filter(|u| u.target == gun).map(|u| u.slot))
+    }
+
+    /// What else offers the use key (`UseOffers`) has its turn after the lying guns and before all that is ordered after `use_target`:
+    /// its prompt is on the panel for that, and a gun's stays where there is one.
+    #[test]
+    fn what_else_offers_the_use_key_comes_before_what_follows() {
+        #[derive(Resource, Default)]
+        struct Drawn(Option<Prompt>);
+        let offered = || Some(Prompt::Special { glyph: true, text: "to close the door.".into() });
+        let (mut world, gun) = lying_before(armed(vec![held(1, false)], 0), data(0, MARINE), 1, |_| vec![]);
+        world.init_resource::<Drawn>();
+        let mut offers = Schedule::new(UseOffers);
+        offers.add_systems(move |mut panel: ResMut<UsePanel>| {
+            if panel.prompt.is_none() {
+                panel.prompt = offered();
+            }
+        });
+        world.add_schedule(offers);
+        let mut update = Schedule::default();
+        update.add_systems((use_target, (|panel: Res<UsePanel>, mut drawn: ResMut<Drawn>| drawn.0 = panel.prompt.clone()).after(use_target)));
+        let mut frame = |world: &mut World| {
+            // (play.rs `doors` clears the panel each frame)
+            world.insert_resource(UsePanel::default());
+            update.run(world);
+            world.resource::<Drawn>().0.clone()
+        };
+        assert!(matches!(frame(&mut world), Some(Prompt::Swap { .. })), "the gun's own");
+        world.despawn(gun);
+        assert_eq!(frame(&mut world), offered());
     }
 
     /// #946, Reloaded's own: a pickup under way on a lying gun holds its vanish timer, a squad member's as his does, and one that

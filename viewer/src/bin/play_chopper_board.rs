@@ -32,7 +32,8 @@
 //!
 //! **Where it runs.** `step` is called from play.rs `step_player` after `vehicle_seated::pose`: while a move plays it
 //! replaces the pose and places the root at the animated root (so the camera and the drawn body follow it), with the
-//! body's input off (play_script.rs `blocks_input`). `finish_or_board`, `chair_seats`, `part_motion`, `door_prompt` and `ring_hud` run
+//! body's input off (play_script.rs `blocks_input`). `door_prompt` runs in `UseOffers` (play_weapon_pickups.rs: after the panels' and the
+//! lying guns' prompts, before the prompt is drawn). `finish_or_board`, `chair_seats`, `part_motion` and `ring_hud` run
 //! in `CockpitUpdate` (after the ride's controls and the frame's steps, before the cockpit's own systems): they finish a move, board at the
 //! chopper's steps (the transport's mates into its chairs), keep the transport's sitters on its chairs where it is now (putting out any
 //! that died, left the world, a script took or that were ordered to Move To), move the door and
@@ -348,19 +349,19 @@ fn finish(a: &Active, player: &mut Player, seen: Option<Seen>, game: &Game) {
 #[derive(Resource, Default)]
 pub(super) struct Board { hold: f32, target: Option<(u32, usize)>, latch: bool }
 
-/// The move systems in `CockpitUpdate`: before the cockpit's own (`fit`).
+/// The transport's doors' prompt among what else offers the use key (`UseOffers`), and the move systems in `CockpitUpdate`, before the
+/// cockpit's own (`fit`). None of them is in `Update`, nor is the map's end a system of its own (`leave_map`): one more in a schedule that
+/// others share changes their order (viewer/docs/testtools/captures.md).
 pub(super) fn plugin(app: &mut App) {
     app.init_resource::<Board>()
-        .add_systems(OnEnter(AppState::Playing), reset)
-        // (the prompt is drawn by play_hints.rs `draw` in Update: set it after the targets, before the draw)
-        .add_systems(Update, door_prompt.after(super::weapon_pickups::use_target).before(super::triggers::hints::prompt_set)
-            .run_if(in_state(AppState::Playing)))
+        .add_systems(super::weapon_pickups::UseOffers, door_prompt)
         .add_systems(super::cockpit::CockpitUpdate, (finish_or_board, chair_seats, part_motion, ring_hud).chain()
             .before(super::cockpit::fit).run_if(in_state(AppState::Playing)));
 }
 
-/// A map starts: no move, no doors, no rigs kept from the last one (`ACTIVE` would otherwise block the body's controls on the next map).
-fn reset(mut board: ResMut<Board>) {
+/// Leaving the map (play.rs `end_play`: a level's end, a restart, a quit): no move, no doors, no rigs are kept for the next one (`ACTIVE`
+/// would otherwise block the body's controls there).
+pub(super) fn leave_map(board: &mut Board) {
     *board = Board::default();
     if let Ok(mut a) = ACTIVE.lock() { *a = None; }
     if let Ok(mut s) = SEEN.lock() { *s = None; }

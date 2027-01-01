@@ -1533,7 +1533,7 @@ fn end_play(mut commands: Commands, before: Option<Res<Before>>, all: MapEntitie
             mut turret: ResMut<turret_control::TurretControl>, mut hidden: ResMut<hud::HudHidden>, mut ride: ResMut<vehicles::VehicleControl>,
             mut driving: ResMut<driving::Driving>, mut hum: ResMut<vehicle_sound::Hum>, mut righting: ResMut<vehicle_righting::Righting>,
             (mut stats, game, me, mates): (ResMut<stats::Stats>, Option<Res<GameData>>, Option<Res<Player>>, Option<Res<Squad>>),
-            mut fleet: ResMut<chopper::Fleet>, mut after: profile_stats::AfterGame) {
+            (mut fleet, mut board): (ResMut<chopper::Fleet>, ResMut<chopper_board::Board>), mut after: profile_stats::AfterGame) {
     // (the player's stats go with the world: folded into the running total, #214, play_stats.rs, and added
     // to the made profile's saved stats, "Saving...", #745, play_profile_stats.rs: the game's 0x7d6e0)
     let (mode, world) = stats::fold(&mut stats, game.as_deref().map(|g| &g.0), me.as_deref(), mates.as_deref());
@@ -1550,8 +1550,9 @@ fn end_play(mut commands: Commands, before: Option<Res<Before>>, all: MapEntitie
     vehicle_righting::leave_map(&mut righting);
     // (and the sound of the hummers: play_vehicle_sound.rs)
     vehicle_sound::leave_map(&mut hum);
-    // (and the choppers' flights, #562: play_chopper.rs)
+    // (and the choppers' flights, #562: play_chopper.rs; the climb in or out under way and the transports' doors: play_chopper_board.rs)
     chopper::leave_map(&mut fleet);
+    chopper_board::leave_map(&mut board);
     despawn_map(&mut commands, before.as_deref(), &all);
     world::Arena::uninstall();
     commands.insert_resource(ClearColor(Color::BLACK));

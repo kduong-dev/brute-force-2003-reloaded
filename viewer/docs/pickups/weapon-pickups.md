@@ -380,6 +380,6 @@ and `todo/reference/DNA + Weapon Pickups.mp4`.
     (the fourth needs the game's data: `cargo test --bin bf_play -- --ignored a_new_body_holds`).
     e34 with a fight (Flint leading, 300 frames) and a deathmatch on mp1 without a creature (450
     frames) are picture for picture as on main. The schedules are main's (`BF_SCHEDULE_DUMP=1` on
-    mp1, sorted by schedule, 781 lines, no line differing): `use_target` keeps a `Commands` it
-    queues nothing with, for its sync point; without it `Update` had one sync point less and ran in
-    another order.
+    mp1, sorted by schedule, 781 lines, no line differing): `use_target` keeps a `Commands`, for its
+    sync point; without it `Update` had one sync point less and ran in another order. (It queued nothing
+    with it then. Since #973 it runs what else offers the use key at that sync point: `UseOffers`.)

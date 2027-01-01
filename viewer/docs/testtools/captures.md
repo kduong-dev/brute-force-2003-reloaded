@@ -292,7 +292,13 @@ tutorial, up to half a level on sdm_e34), which hid small regressions and made e
   firing run was main's to the frame). Its drawing runs in a schedule of its own before `PostUpdate` (`PauseSettingsUpdate`),
   its input is a call from the pause menu's `input` (a `ParamSet` holds what the two share), its map-end reset a call from
   the pause menu's `end`; every schedule main has is main's to the system, and e34's fight with no menu opened is main's to
-  the frame and to the `state` line, ids aside ([../play/pause-menu.md](../play/pause-menu.md)). `BF_SCHEDULE_DUMP=1` of a build
+  the frame and to the `state` line, ids aside ([../play/pause-menu.md](../play/pause-menu.md)).
+  So does the prompt at a transport's doors (#973, play_chopper_board.rs `door_prompt`), which has to run after the lying guns' (`use_target`)
+  and before the prompt is drawn: as a system between them in `Update`, with an empty one there to order it by, and with a map-start reset
+  in `OnEnter(Playing)`, it moved others in both (79 of `Update`'s 337 and 14 of `OnEnter(Playing)`'s 75, measured together with the
+  large ships' prompt in the same place), and e34's six mines were laid a frame later. It runs in a schedule of its own
+  (play_weapon_pickups.rs `UseOffers`) that `use_target` runs with its commands, at the sync point bevy has after it anyway; the reset is a
+  call from play.rs `end_play`. `BF_SCHEDULE_DUMP=1` of a build
   against main's, schedule by schedule, shows such a move. The dump lists the schedules in an order that changes from run to
   run (a hash map's; the same build's two runs differ), so group the lines by schedule before the diff: `grep ^SCHED log |
   sort -s -k2,2` keeps each schedule's own order.

@@ -5878,7 +5878,9 @@ word "climb") over the whole move at the HUD's place (play_chopper_board.rs). **
 * **The transport's passenger doors** are the game model's own panels: the triangles in the boxes the design cut (30 on the left, 35 on
   the right of the model's parts) are cut out of the hull's parts and hung on nodes of their own, and both
   are **open at the start**: they slide 2.5 m along the hull to the tail. Walking up to a door offers "Hold [X] to close the door." ("to
-  open the door." when shut); the 0.3 s hold toggles it and the panel slides shut or open in 0.8 s.
+  open the door." when shut); the 0.3 s hold toggles it and the panel slides shut or open in 0.8 s. A panel's, a console's or a lying
+  gun's prompt goes first: the door's is offered after them, in a schedule of its own (play_weapon_pickups.rs `UseOffers`; why it has one is in
+  [../testtools/captures.md](../testtools/captures.md)).
 * **The transport's ladder**: a ladder of our own at the design's place (rails x +-0.24, rungs every 0.3 m from the cabin floor up to the
   cockpit floor) and the four cabin chairs at the design's places are drawn inside. On foot on the left side ahead of the door, with the
   left door open, the transport's usable offers "Hold [X] to climb." (the hull's collision keeps a body about 2.2 m from the ladder's
