@@ -18,7 +18,8 @@
 //! queued or being compiled (`PipelineCache::waiting_pipelines`) and how many there are in all;
 //! the cover goes once the count has been zero and the total unchanged for `STABLE_FRAMES`
 //! frames in a row, and at least `MIN_FRAMES` frames after the map started (the level's first
-//! materials are queued over its first frames), or after `GIVE_UP` s whatever the count says.
+//! materials are queued over its first frames). It also goes, whatever the count says, after
+//! `GIVE_UP` s in which the render world got no further, and after `HARD_END` s in all (`Patience`).
 //!
 //! Details found in the review rounds:
 //!  - The cover is UI, and bevy_ui's own pipeline (`ui_pipeline`) compiles on the first UI node drawn:
@@ -36,9 +37,9 @@
 //!    in all 14 frames; with the input stopped it was 10.9, 9.9, 7.1, 1.7 ... down to 0 by frame 7).
 //!
 //! The game's own timing isn't known (no take shows its load past the first LOADING screen), so
-//! the three numbers are guesses: a few frames of margin, which the captures in menu.md's
+//! the numbers are guesses: a few frames of margin, which the captures in menu.md's
 //! "Verified" showed enough (no blue frame after the cover; the first level's wait 0.45-1.2 s, a
-//! later level's the 6-frame minimum, 0.17 s).
+//! later level's the 6-frame minimum, 0.17 s), and time-outs far longer than any wait seen.
 //!
 //! What follows the cover (#266): the game's level start (FUN_0007f960) ends with a 1 s fade from
 //! black on the app's clock, so the screen stays black under the cover (play_mission.rs
@@ -46,14 +47,18 @@
 //! goes and the held clock is let go: the level comes out of black over one second of the game's
 //! clock, and the title card's clock (play_title.rs) starts with it.
 //!
-//! **The uploads** (#1058; viewer/docs/testtools/memory.md): a map's images and meshes, all new on its first frame,
-//! go to the graphics card `UPLOAD` bytes a frame while the cover is up, and the cover waits for them. In one frame,
+//! **The uploads** (#1058; viewer/docs/testtools/memory.md): a map's images, all new on its first frame, go to
+//! the graphics card `UPLOAD` bytes a frame while the cover is up, and the cover waits for them. In one frame,
 //! as bevy sends them by default, mp1's 520 images are thousands of copies in one command buffer, and wgpu
 //! records each frame's in whichever of its command pools comes up: a pool grows to the most it ever held and the
 //! driver never gets that back (wgpu-hal's vulkan/command.rs `reset_all` resets a pool without releasing it), so
 //! nearly every restart blew up one more of them. In smaller frames each pool stays smaller. Once the cover has gone
 //! there is no limit: a picture first needed in play is there in its frame, as before. And a run that is made to repeat
 //! (BF_CAPTURE) has none at all: with one it didn't repeat (play_determinism.rs).
+//! The meshes' bytes aren't held back: bevy copies all of them in their first frame, limit or not (bevy_render's
+//! mesh/allocator.rs, `allocate_and_free_meshes`). What waits behind the images is a mesh's record (`RenderMesh`), without
+//! which it isn't drawn: its bytes count against the limit as if they were sent then, so a map with many meshes takes
+//! more frames for them.
 //!
 //! Test hooks: `BF_WARMUP_LOG=1` prints when the cover goes up and comes down and how long the
 //! wait was and how many pipelines the level needed; `BF_CAPTURE_EARLY=1` (play.rs `capture`)
@@ -77,15 +82,26 @@ const MIN_FRAMES: u32 = 6;
 /// Frames in a row with nothing compiling and no new pipeline before the level counts as ready.
 /// A guess: it only has to outlast the frames between queueing a pipeline and the next one.
 const STABLE_FRAMES: u32 = 4;
-/// How much of a starting map's images and meshes goes to the graphics card in a frame, bytes (see the module
-/// notes; bevy stops after the one that passes it). Reloaded's own, from the driver's memory measured at each stage of
+/// How much of a starting map's images goes to the graphics card in a frame, bytes (see the module notes, for its
+/// meshes too; bevy stops after the one that passes it). Reloaded's own, from the driver's memory measured at each stage of
 /// the frame: over 16 restarts of mp1 sending the images added 17 to 21 MB to it with no limit, 6 at 8 MB a frame, 3 at
 /// 4, 2 at 2 and 1 at 1, and a restart's cover stayed up 6, 10, 15, 25 and 40 frames. Over 41 restarts it was 39 MB with
 /// no limit and 4 at 4 MB a frame.
 const UPLOAD: usize = 4 << 20;
-/// Seconds after which the cover goes whatever the render world says (a pipeline that never
-/// finishes, a window with no GPU to count): no reason to wait this long is known, so it is long.
+/// Seconds without the render world getting any further after which the cover goes whatever it says
+/// (a pipeline that never finishes, a window with no GPU to count): no reason to wait this long is
+/// known, so it is long. Until #1058 it was counted from the map's start, the frame the map loads in
+/// included: with other programs busy that one took 17.6 s on sdm_e34, and the cover went after it.
 const GIVE_UP: f32 = 15.0;
+/// Seconds after which the cover goes though the render world still gets further, so that it can't
+/// stay up for good (something that sends an image of `UPLOAD` bytes every frame, say). A guess: at
+/// `LONGEST_FRAME` a frame it leaves 120 of them, and a restart needs 15 (mp1) to 33 (the campaign's
+/// e34). A run's first start has taken 204, in 6.7 s.
+const HARD_END: f32 = 120.0;
+/// The most one frame counts for in those two, s. The frame the map loads in, a hitch or a PC that
+/// slept is one frame, in which the render world had one chance to get further. A guess: a frame of
+/// the wait took 0.25 s at most on average on a busy PC (sdm_e34's 22 in under 5.6 s).
+const LONGEST_FRAME: f32 = 1.0;
 /// The cover's draw order: over every HUD and menu layer (the highest is the console's 200,
 /// play_mission.rs `CONSOLE_Z`).
 const COVER_Z: i32 = 1000;
@@ -115,19 +131,90 @@ struct ProbeData {
     stable: AtomicU32,
     /// the total last frame (the stable count starts over when it changes)
     last_total: AtomicU32,
+    /// the frames in which the render world got further (`Patience`)
+    steps: AtomicU32,
     /// the UI's pipeline has compiled (the cover can be drawn)
     ui_ready: AtomicBool,
+}
+
+impl ProbeData {
+    /// The end of a frame of the render world's: the pipelines waiting and in all, and whether it sent all it may of
+    /// the map's images (`UPLOAD`). Such a frame counts as one still waiting: there may be more to send, and
+    /// materials to come with it. It got further if it did that, or if either count changed.
+    fn frame(&self, waiting: u32, total: u32, sending: bool) {
+        let before = (self.waiting.swap(waiting, Ordering::Relaxed), self.last_total.swap(total, Ordering::Relaxed));
+        self.total.store(total, Ordering::Relaxed);
+        if waiting == 0 && before.1 == total && !sending {
+            self.stable.fetch_add(1, Ordering::Relaxed);
+        } else {
+            self.stable.store(0, Ordering::Relaxed);
+        }
+        if sending || before != (waiting, total) {
+            self.steps.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+}
+
+/// How long the cover has waited, as `GIVE_UP` and `HARD_END` count it: a frame is `LONGEST_FRAME` at most.
+#[derive(Default)]
+struct Patience {
+    /// seconds in all
+    waited: f32,
+    /// seconds since the render world last got further
+    still: f32,
+    /// its count of the frames in which it did (`ProbeData::steps`), as last seen
+    steps: u32,
+}
+
+impl Patience {
+    /// A frame of the wait, `seconds` after the last one, with the render world's count as it is now: why the cover
+    /// has waited long enough, if it has.
+    fn frame(&mut self, seconds: f32, steps: u32) -> Option<End> {
+        let seconds = seconds.min(LONGEST_FRAME);
+        self.waited += seconds;
+        self.still = if steps == self.steps { self.still + seconds } else { 0.0 };
+        self.steps = steps;
+        if self.still >= GIVE_UP {
+            Some(End::Still)
+        } else {
+            (self.waited >= HARD_END).then_some(End::TooLong)
+        }
+    }
+}
+
+/// Why the cover goes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum End {
+    /// The level is ready to be seen.
+    Ready,
+    /// The render world got no further for `GIVE_UP` s.
+    Still,
+    /// `HARD_END` s have gone by.
+    TooLong,
+}
+
+impl End {
+    /// What BF_WARMUP_LOG says of it after the counts.
+    fn said(self) -> &'static str {
+        match self {
+            End::Ready => "",
+            End::Still => ", gave up: nothing new for too long",
+            End::TooLong => ", gave up: too long in all",
+        }
+    }
 }
 
 /// The cover's state while a map starts: its entity, how many frames and seconds the wait has
 /// lasted (the game's clock is held meanwhile, so these are the app's own; the seconds are the
 /// machine's, from `started`: under a capture the app's clock steps by the capture's step a frame,
-/// play_determinism.rs, and `GIVE_UP` is a time-out on how long the render world takes).
+/// play_determinism.rs, and the time-outs are on how long the render world takes).
 #[derive(Resource, Default)]
 struct Cover {
     entity: Option<Entity>,
     frames: u32,
     seconds: f32,
+    /// what the time-outs count
+    patience: Patience,
     /// the machine's clock when the wait began
     started: Option<std::time::Instant>,
     log: bool,
@@ -137,9 +224,24 @@ struct Cover {
     saved: bool,
 }
 
+impl Cover {
+    /// A frame of the wait, `seconds` after the last one (the first: after the map started, so the frame it loaded
+    /// in): why the cover goes now, if it does.
+    fn frame(&mut self, seconds: f32, p: &ProbeData) -> Option<End> {
+        let ui_ready = p.ui_ready.load(Ordering::Relaxed);
+        if ui_ready {
+            self.frames += 1;
+        }
+        let out = self.patience.frame(seconds, p.steps.load(Ordering::Relaxed));
+        if ui_ready && self.frames >= MIN_FRAMES && p.stable.load(Ordering::Relaxed) >= STABLE_FRAMES {
+            return Some(End::Ready);
+        }
+        out
+    }
+}
+
 /// Render world, every frame: the pipeline cache's counts into the `Probe` (after the frame's
-/// pipeline queue has been processed, `RenderSet::Cleanup`). A frame that sent all it may (`UPLOAD`) counts as
-/// one still waiting: there may be more to send, and materials to come with it.
+/// pipeline queue has been processed, `RenderSet::Cleanup`), and whether it sent all it may (`ProbeData::frame`).
 fn probe(cache: Res<PipelineCache>, probe: Res<Probe>, uploads: Res<RenderAssetBytesPerFrameLimiter>) {
     // the UI's own pipeline (bevy_ui's, labelled "ui_pipeline") has compiled: until it has, nothing
     // of the cover can be drawn (it compiles on the first UI node drawn, so on a start that
@@ -148,18 +250,8 @@ fn probe(cache: Res<PipelineCache>, probe: Res<Probe>, uploads: Res<RenderAssetB
     let ui_ready = cache.pipelines().any(|p| matches!(p.state, bevy::render::render_resource::CachedPipelineState::Ok(_))
         && matches!(&p.descriptor, bevy::render::render_resource::PipelineDescriptor::RenderPipelineDescriptor(d) if d.label.as_deref() == Some("ui_pipeline")));
     probe.inner.ui_ready.store(ui_ready, Ordering::Relaxed);
-    let waiting = cache.waiting_pipelines().count() as u32;
-    let total = cache.pipelines().count() as u32;
-    let p = &probe.inner;
-    p.waiting.store(waiting, Ordering::Relaxed);
-    p.total.store(total, Ordering::Relaxed);
-    let last = p.last_total.swap(total, Ordering::Relaxed);
     let sending = uploads.max_bytes.is_some_and(|most| uploads.bytes_written.load(Ordering::Relaxed) >= most);
-    if waiting == 0 && last == total && !sending {
-        p.stable.fetch_add(1, Ordering::Relaxed);
-    } else {
-        p.stable.store(0, Ordering::Relaxed);
-    }
+    probe.inner.frame(cache.waiting_pipelines().count() as u32, cache.pipelines().count() as u32, sending);
 }
 
 /// One cover: black over the window with the LOADING ring and word (when the front end's art is
@@ -192,6 +284,7 @@ fn begin(mut commands: Commands, mut cover: ResMut<Cover>, probe: Res<Probe>, as
     cover.saved = false;
     cover.frames = 0;
     cover.seconds = 0.0;
+    cover.patience = Patience { steps: probe.inner.steps.load(Ordering::Relaxed), ..default() };
     cover.started = Some(std::time::Instant::now());
     cover.log = std::env::var("BF_WARMUP_LOG").is_ok();
     if cover.log {
@@ -223,16 +316,13 @@ fn wait(mut commands: Commands, mut cover: ResMut<Cover>, probe: Res<Probe>, tim
             camera.is_active = ui_ready;
         }
     }
-    cover.seconds = cover.started.map_or(cover.seconds + time.delta_secs(), |t| t.elapsed().as_secs_f32());
-    if ui_ready {
-        cover.frames += 1;
-    }
-    let p = &probe.inner;
-    let ready = ui_ready && cover.frames >= MIN_FRAMES && p.stable.load(Ordering::Relaxed) >= STABLE_FRAMES;
-    if ready || cover.seconds >= GIVE_UP {
+    let before = cover.seconds;
+    cover.seconds = cover.started.map_or(before + time.delta_secs(), |t| t.elapsed().as_secs_f32());
+    let (seconds, p) = (cover.seconds - before, &probe.inner);
+    if let Some(end) = cover.frame(seconds, p) {
         if cover.log {
             println!("warmup: cover down after {} frames, {:.2} s ({} pipelines, {} waiting{})", cover.frames, cover.seconds,
-                     p.total.load(Ordering::Relaxed), p.waiting.load(Ordering::Relaxed), if ready { "" } else { ", gave up" });
+                     p.total.load(Ordering::Relaxed), p.waiting.load(Ordering::Relaxed), end.said());
         }
         commands.entity(entity).try_despawn();
         for mut camera in &mut main {
@@ -272,4 +362,70 @@ pub fn plugin(app: &mut App) {
         .add_systems(OnEnter(AppState::Playing), begin)
         .add_systems(Update, (menu::animate_ring, wait).run_if(in_state(AppState::Playing)))
         .add_systems(OnExit(AppState::Playing), end);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// How long sdm_e34's load frame took in the run whose cover went after it (#1058), s.
+    const LOAD_FRAME: f32 = 17.6;
+
+    /// A wait, frame by frame: how long each took (s) and what the render world had at its end (the pipelines waiting and
+    /// in all, and whether it sent all it may). The frames and seconds after which the cover went, and why; None: it is
+    /// up when the frames end.
+    fn wait_out(ui_ready: bool, frames: impl IntoIterator<Item = (f32, u32, u32, bool)>) -> Option<(u32, f32, End)> {
+        let (mut cover, p) = (Cover::default(), ProbeData::default());
+        p.ui_ready.store(ui_ready, Ordering::Relaxed);
+        let (mut n, mut gone) = (0, 0.0);
+        for (seconds, waiting, total, sending) in frames {
+            (n, gone) = (n + 1, gone + seconds);
+            if let Some(end) = cover.frame(seconds, &p) {
+                return Some((n, gone, end));
+            }
+            p.frame(waiting, total, sending);
+        }
+        None
+    }
+
+    /// A slow PC's start of sdm_e34 is waited for to its end, a minute and a half of it: the load frame, 21 more
+    /// that send images (the PC sleeps through the last), two that compile pipelines and the settled ones, 1.5 s each.
+    #[test]
+    fn a_slow_load_is_waited_for() {
+        let sending = |seconds| (seconds, 0, 60, true);
+        let settled = (1.5, 0, 65, false);
+        let mut frames = vec![sending(LOAD_FRAME)];
+        frames.extend([sending(1.5); 20]);
+        frames.push(sending(30.0));
+        frames.extend([(1.5, 5, 65, false), (1.5, 2, 65, false)]);
+        frames.extend([settled; 10]);
+        let (n, seconds, end) = wait_out(true, frames).expect("the cover goes");
+        assert_eq!((n, end), (1 + 21 + 2 + STABLE_FRAMES + 1, End::Ready));
+        assert!(seconds > 80.0, "{seconds}");
+    }
+
+    /// A start whose render world gets no further is given up `GIVE_UP` s after the last time it did, and no
+    /// sooner: with one pipeline that never compiles, and with no graphics card to draw the cover at all.
+    #[test]
+    fn no_progress_is_given_up() {
+        for (ui_ready, still) in [(true, (0.1, 1, 60, false)), (false, (0.1, 0, 0, false))] {
+            let frames = [(LOAD_FRAME, still.1, still.2, false)].into_iter().chain(std::iter::repeat_n(still, 1000));
+            let (_, seconds, end) = wait_out(ui_ready, frames).expect("the cover goes");
+            assert_eq!(end, End::Still);
+            // (the load frame is a second of it where the render world hadn't moved before)
+            let waited = seconds - LOAD_FRAME;
+            assert!((GIVE_UP - LONGEST_FRAME - 0.05..GIVE_UP + 0.25).contains(&waited), "{waited} s after the load frame");
+        }
+    }
+
+    /// One that gets further every frame and is never done ends too, at any speed: `HARD_END` s, or as many frames of
+    /// `LONGEST_FRAME` where they are longer.
+    #[test]
+    fn progress_for_ever_ends_too() {
+        let (_, seconds, end) = wait_out(true, std::iter::repeat_n((1.0 / 60.0, 0, 60, true), 10_000)).expect("the cover goes");
+        assert_eq!(end, End::TooLong);
+        assert!((seconds - HARD_END).abs() < 0.5, "{seconds}");
+        let (n, _, end) = wait_out(true, std::iter::repeat_n((5.0, 0, 60, true), 10_000)).expect("the cover goes");
+        assert_eq!((n, end), ((HARD_END / LONGEST_FRAME) as u32, End::TooLong));
+    }
 }

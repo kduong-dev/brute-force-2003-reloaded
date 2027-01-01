@@ -1831,9 +1831,15 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   (`PAUSE_LOADING`: the level's script and the AI start when the screen goes). It comes down once the
   render world (`probe`, in `RenderSet::Cleanup`) has had no pipeline waiting to compile
   (`PipelineCache::waiting_pipelines`) and no new one for `STABLE_FRAMES` (4) frames, at least
-  `MIN_FRAMES` (6) frames after the start, or after `GIVE_UP` (15 s) whatever it says. The game hides
-  its load behind LOADING the same way; its own timing past the first screen isn't measured, so the
-  frame counts are guesses. A capture (`BF_CAPTURE`) starts once the cover is down, so the recipes'
+  `MIN_FRAMES` (6) frames after the start. Whatever the render world says, it also comes down after 15 s
+  (`GIVE_UP`) in which that got no further (sent no full frame of images, finished or queued no pipeline)
+  and after 120 s in all (`HARD_END`), where no frame counts for more than a second. Until #1058 it was
+  15 s from the start of the frame the map loads in. A busy PC can need that for the one frame (17.6 s on
+  sdm_e34), and the level could then show before its images were there. Checked on sdm_e34 with the game
+  held to two processors it shared with 14 busy loops: its start of 22 s and its restart of 49 s were waited
+  for, where the build before gave up at 15 s with 19 pipelines still compiling and after one frame of
+  31 s. The game hides its load behind LOADING the same way; its own timing past the first screen isn't
+  measured, so the numbers are guesses. A capture (`BF_CAPTURE`) starts once the cover is down, so the recipes'
   warm-up and frame counts are unchanged, and a capture's first frames equal the ones with no cover
   (`read_input` isn't stopped by the cover's hold: a tutorial `BF_TEST_GOTO` capture with and without
   the cover differs by 0.00 mean luma in all 14 frames; with the input stopped it was 10.9, 9.9, 7.1,
@@ -1867,7 +1873,7 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   one from the map's first frame (`BF_CAPTURE_EARLY=1`) still can't, the cover's length, and so the
   frame the level comes out of black at, being the machine's (3 runs of the tutorial's first 60
   frames: 54 and 51 of 60 differ from the first). `BF_WARMUP_LOG=1` prints the wait (frames, seconds,
-  pipelines); `BF_CAPTURE_EARLY=1` captures from the map's first frame, no warm-up and no wait for
+  pipelines, and "gave up" where the time ran out); `BF_CAPTURE_EARLY=1` captures from the map's first frame, no warm-up and no wait for
   the character, to see the cover and the start.
   Since #266 the level comes out of black as the cover goes: the game's level start ends with a
   1 s fade from black on its clock ([mission.md](mission.md) "A level's start"), so the first
@@ -1877,12 +1883,14 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   the cover and the ramp (`BF_CAPTURE_EARLY=1` at 30 a second: the ring in frames 0-23, the
   ramp 2.1 to 47.1 in frames 24-53), and the one frame of the HUD before the letterbox on m01_a
   is dim under it.
-  Since #1058 the map's images and meshes go to the graphics card behind the cover 4 MB a frame
-  (`UPLOAD`, bevy's `RenderAssetBytesPerFrame`; no limit once it is down, or under `BF_CAPTURE`, whose
-  runs didn't repeat with one), and a frame that sent all it may counts as one still waiting. Sent in one
-  frame, they left the graphics driver holding a little more memory after nearly every start
-  ([testtools/memory.md](testtools/memory.md)). A restarted mp1's cover stays up 15 frames in place of 6:
-  0.83 s in place of 0.73, the medians of 41 restarts each on a busy PC.
+  Since #1058 the map's images go to the graphics card behind the cover 4 MB a frame (`UPLOAD`, bevy's
+  `RenderAssetBytesPerFrame`; no limit once it is down, or under `BF_CAPTURE`, whose runs didn't repeat
+  with one), and a frame that sent all it may counts as one still waiting. Sent in one frame, they left
+  the graphics driver holding a little more memory after nearly every start
+  ([testtools/memory.md](testtools/memory.md)). The meshes' bytes are all copied in the first frame, which
+  bevy doesn't limit; only their records wait behind the images, counted as if they were sent then. A
+  restarted mp1's cover stays up 15 frames in place of 6: 0.83 s in place of 0.73, the medians of 41
+  restarts each on a busy PC. sdm_e34's stays 27 and the campaign's e34's 32 to 33, in place of 6 too.
 * **Up and Down** (#950, `play_campaign_menus.rs` `step_pick`). Every list of buttons or rows goes
   round: Down on the last goes to the first and Up on the first to the last, with the move sound
   `h_ed2b5e99`. It is the game's rule, read from its code: a menu's own input 0x100250 takes Up and

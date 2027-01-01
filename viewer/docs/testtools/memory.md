@@ -82,10 +82,17 @@ is what is in neither the heaps nor the driver's reservation):
 | 79-81 | 1,481 | 624 | 61 | 189 | 607 |
 | 97-99 | 1,487 | 624 | 65 | 191 | 607 |
 
-A line fitted to it, the 64 MB swing taken out, rises by 2.6 MB a restart up to map 22, by 0.5 from there to map
-42, by nothing to map 62 and by 0.25 from map 42 to the end; v0.2.2's by 9.0 and then 3.8 over its 41. From map 40
-on it is the heap's spare part that goes up and down (46 to 70 MB). The entities, assets and wgpu's objects at map
-101 are as many as at map 2.
+Lines fitted to these runs, the 64 MB swing taken out, rise by this much a restart, MB:
+
+| Maps | v0.2.2, 41 restarts | now, 41 restarts | now, 100 restarts |
+|---|---|---|---|
+| 2-22 | 9.0 | 2.9 | 2.6 |
+| 22-42 | 3.8 | 1.4 | 0.5 |
+| 42-62 | | | 0.0 |
+| 42-101 | | | 0.25 |
+
+From map 40 on it is the heap's spare part that goes up and down (46 to 70 MB). The entities, assets and wgpu's
+objects at map 101 are as many as at map 2.
 
 The other ways round, ten times each, averages of maps 2-4 and 9-11:
 
