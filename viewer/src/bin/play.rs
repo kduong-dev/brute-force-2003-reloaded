@@ -1229,6 +1229,8 @@ pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::R
     if test_map {
         testsquad::start(&game, &mut player, &mut squad, deathmatch);
     }
+    // (#938) a match's start, a replayed one's too: the controlled character's weapon panel opens with both switch sounds
+    player.panel_due = weapon_panel::match_start(multiplayer, &rules);
     // (the map's squad slots, which the test tools' squad menu changes and the map editor's play
     // makes its squad from)
     commands.insert_resource(testsquad::Roster::of(&player, &squad));
@@ -2253,6 +2255,8 @@ mod special_use;
 mod power_blade;
 #[path = "play_weapon_pickups.rs"]
 mod weapon_pickups;
+#[path = "play_weapon_panel.rs"]
+mod weapon_panel;
 #[path = "play_pickup_spawns.rs"]
 mod pickup_spawns;
 #[path = "play_powerups.rs"]
@@ -4321,6 +4325,12 @@ struct Player {
     reload_wanted: bool,
     /// seconds the HUD keeps the full weapon list open (after a switch)
     hud_list: f32,
+    /// (#938) a new character's weapon panel, due to open on the world's first step: at a match's start, the next
+    /// round and a deathmatch's respawn (play_weapon_panel.rs `Start`)
+    panel_due: Option<weapon_panel::Start>,
+    /// (#938) seconds left of the held gun's name at a character's start, which the other guns' rows go a second
+    /// sooner than (play_weapon_panel.rs `open`, `NAME_TIME`)
+    panel_left: f32,
     /// the controls panel shows (H toggles it; the test map's, `update_hud`): the Help Line setting
     /// is its start state (`Settings::help_line`, #510: `spawn_test_map` takes it as a map starts,
     /// and a change of it sets this at once, `read_input`)
@@ -4677,7 +4687,7 @@ impl Player {
             height: 0.0, vy: 0.0, air_velocity: Vec3::ZERO, last_velocity: Vec3::ZERO, facial: Default::default(), sim_time: 0.0,
             move_input: Vec2::ZERO, sprint: false, walk: false, aim: false, jump_pressed: false, jump_buffer: 0.0, dodge_pressed: false,
             next_surface: false, fire: false, switch_pressed: false, twist: 0.0,
-            weapon: 0, weapon_dirty: true, holding: true, switching: None, stow: StowPlaces::default(), second: None, ammo: vec![], regen: vec![], reloading: None, grenades: vec![], medkits: 0, others: vec![], stocked: false, item: None, carry: None, carry_item: None, item_use: false, using: None, item_in_hand: false, item_used: false, item_let_go: false, use_face: false, vision_assist: false, medkit_kind: 0, use_stack: Item::Medkit, test_medkit_used: false, throw_held: false, charge: 0.0, meter_after: (0.0, 0.0), place_latch: false, throwing: None, ai_throw: false, pending_release: None, thrown: vec![], select: None, asks: vec![], replay: HashMap::new(), voice: None, voice_priority: 0, speaking: 0.0, health: 100.0, max_health: 100.0, bio: 0.0, stamina: 100.0, max_stamina: 100.0, skill: Default::default(), powers: Default::default(), dead: false, vaporised: false, vaporise: None, ragdoll: None, shoves: vec![], death_push: Vec3::ZERO, killer: None, killer_slot: false, killer_turret: false, last_world: vec![], seated: None, thrown_out: None, radar_contact: 1, crouch_wanted: false, still_time: 0.0, kneel_jitter: 0.0, face_yaw: None, dodge_request: None, dodge_side: None, dodge_stance: 0, dive_from: None, idle_pause: 0, idle_left: 0.0, blood: vec![], thud: false, body_at: None, dead_for: 0.0, dna_done: false, prev_xz: Vec2::ZERO, sliding: 0.0, slide_amount: 0.0, slide_active: false, slide_vel: Vec3::ZERO, slide_yaw: 0.0, fall_from: 0.0, was_air: false, face: None, face_drop: 0.0, slide_on: false, slide_fx: None, pool_done: false, reload_pressed: false, use_held: false, reload_wanted: false, hud_list: 0.0, show_help: false, switch_sound_in: -1.0, cooldown: 0.0, aim_hold: 0.0, muzzle_off: 0.0, aim_weight: 0.0, mirror: 0.0, hand: 0.0, reach: Default::default(), aim_residual: 0.0, aim_turned: 0.0, arm_aim: Default::default(), recoil: 0.0, flash: 0.0, lift_now: 0.0,
+            weapon: 0, weapon_dirty: true, holding: true, switching: None, stow: StowPlaces::default(), second: None, ammo: vec![], regen: vec![], reloading: None, grenades: vec![], medkits: 0, others: vec![], stocked: false, item: None, carry: None, carry_item: None, item_use: false, using: None, item_in_hand: false, item_used: false, item_let_go: false, use_face: false, vision_assist: false, medkit_kind: 0, use_stack: Item::Medkit, test_medkit_used: false, throw_held: false, charge: 0.0, meter_after: (0.0, 0.0), place_latch: false, throwing: None, ai_throw: false, pending_release: None, thrown: vec![], select: None, asks: vec![], replay: HashMap::new(), voice: None, voice_priority: 0, speaking: 0.0, health: 100.0, max_health: 100.0, bio: 0.0, stamina: 100.0, max_stamina: 100.0, skill: Default::default(), powers: Default::default(), dead: false, vaporised: false, vaporise: None, ragdoll: None, shoves: vec![], death_push: Vec3::ZERO, killer: None, killer_slot: false, killer_turret: false, last_world: vec![], seated: None, thrown_out: None, radar_contact: 1, crouch_wanted: false, still_time: 0.0, kneel_jitter: 0.0, face_yaw: None, dodge_request: None, dodge_side: None, dodge_stance: 0, dive_from: None, idle_pause: 0, idle_left: 0.0, blood: vec![], thud: false, body_at: None, dead_for: 0.0, dna_done: false, prev_xz: Vec2::ZERO, sliding: 0.0, slide_amount: 0.0, slide_active: false, slide_vel: Vec3::ZERO, slide_yaw: 0.0, fall_from: 0.0, was_air: false, face: None, face_drop: 0.0, slide_on: false, slide_fx: None, pool_done: false, reload_pressed: false, use_held: false, reload_wanted: false, hud_list: 0.0, panel_due: None, panel_left: 0.0, show_help: false, switch_sound_in: -1.0, cooldown: 0.0, aim_hold: 0.0, muzzle_off: 0.0, aim_weight: 0.0, mirror: 0.0, hand: 0.0, reach: Default::default(), aim_residual: 0.0, aim_turned: 0.0, arm_aim: Default::default(), recoil: 0.0, flash: 0.0, lift_now: 0.0,
             spin: 0.0, spin_angle: 0.0, shots: vec![], launches: vec![], pending_hits: vec![], shots_fired: 0, fire_state: Default::default(),
             surface: usize::MAX, foot_prev: [1.0; 2], sound_queue: vec![], rng: 0x1234_5678, step_mute: 0.0,
             cam_yaw: 0.0, cam_pitch: 0.0, rig: Default::default(), head_height: 2.0,
@@ -4754,6 +4764,13 @@ impl Player {
             self.holding = true;
             self.weapon_dirty = true;
         }
+    }
+
+    /// The weapon list opens for `HUD_LIST_TIME`: at a switch, a second gun drawn or stowed, and a special use's stow
+    /// and grab. In the game each of these changes a row of the panel, and a change to a gun sets both the panel's
+    /// timers anew (FUN_000cbec0), so a character's start's list and name end here too (#938, `panel_left`).
+    fn open_list(&mut self) {
+        (self.hud_list, self.panel_left) = (HUD_LIST_TIME, 0.0);
     }
 
     /// A grenade throw (or set-down) cut short - by a hit reaction, or control handed over - before
@@ -5398,6 +5415,9 @@ fn squad_control(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     player.show_help = help;
     player.weapon_dirty = true;
     player.hud_list = 0.0;
+    // (#938) a start's list and name end here too: Reloaded's own. In the game each squad member's HUD entry has a
+    // panel of its own, its timers running from the round's start; Reloaded keeps the one panel
+    (player.panel_left, player.panel_due) = (0.0, None);
     player.fire_state.drop_pull();
     for m in squad.0.iter_mut() {
         m.move_input = Vec2::ZERO;
@@ -9327,7 +9347,7 @@ fn start_switch(p: &mut Player, l: &Loaded) -> bool {
         p.sound_queue.push((SWITCH_SOUNDS[0], 0.9));
         p.switch_sound_in = SWITCH_SOUND_GAP;
     }
-    p.hud_list = HUD_LIST_TIME;
+    p.open_list();
     if to < 2 && l.switch_clips[to].is_some() {
         p.switching = Some(Switching { to, time: 0.0, dropped: false, grabbed: false });
         p.aim_hold = 0.0;
@@ -9523,6 +9543,12 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
 
     // ---- weapons: switch and fire ----
     let armed = !l.weapons.is_empty();
+    // (#938) a new character's panel opens as the world first runs: at the round's cut, or as the LOADING cover goes
+    if dt > 0.0 && p.controlled {
+        if let Some(start) = p.panel_due.take() {
+            weapon_panel::open(p, l, start);
+        }
+    }
     // (not the key's during a weapon pickup: its own switch is the use's, play_weapon_pickups.rs)
     if p.switch_pressed && p.gun_use.is_none() {
         start_switch(p, l);
@@ -9600,6 +9626,7 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     // and its events (play_weapon_pickups.rs)
     weapon_pickups::step(p, l, game, dt);
     p.hud_list -= dt;
+    p.panel_left -= dt;
     // ---- ammo: a reload (started by play_ammo.rs, which empties the clip at once: the HUD
     // shows 0, in red) plays the stance's reload clip; the clip is full again at its
     // magazine-in event
@@ -12693,6 +12720,32 @@ mod tests {
             }
             assert!(swung > 2.5 && p.weapon == 1, "the clip took the gun behind the body ({swung} rad) and the other gun came to hand");
             assert!(off < 0.1, "controlled {controlled}, {fps} fps: the body went {off} rad off its heading");
+        }
+    }
+
+    /// #938: a new character's weapon panel (`Player::panel_due`) opens on the first step the world runs, for the
+    /// controlled character: nothing while it is held (`dt` 0, as under the LOADING cover), both switch sounds as it
+    /// runs, once. An AI member's makes nothing, and a switch ends a start's list.
+    #[test]
+    fn a_start_opens_the_panel_as_the_world_runs() {
+        let (l, game) = two_gun_body();
+        let mut world = World::new();
+        let mut state = bevy::ecs::system::SystemState::<Query<&mut Transform>>::new(&mut world);
+        let mut step = |p: &mut Player, dt: f32| step_player(p, &l, &game, &[], dt, &mut state.get_mut(&mut world));
+        let heard = |p: &Player| p.sound_queue.iter().map(|x| x.0).collect::<Vec<_>>();
+        for controlled in [true, false] {
+            let mut p = Player::new(3);
+            (p.controlled, p.panel_due) = (controlled, Some(weapon_panel::Start::Loud));
+            step(&mut p, 0.0);
+            assert!(heard(&p).is_empty() && p.panel_left <= 0.0, "controlled {controlled}: the world is held");
+            let start = if controlled { SWITCH_SOUNDS.to_vec() } else { vec![] };
+            for frame in 0..2 {
+                step(&mut p, 1.0 / 15.0);
+                assert_eq!(heard(&p), start, "controlled {controlled}, frame {frame}: both at once, once");
+                assert_eq!(p.panel_left > 0.0, controlled);
+            }
+            assert!(start_switch(&mut p, &l));
+            assert!(p.panel_left <= 0.0, "controlled {controlled}: a switch ends the start's list");
         }
     }
 

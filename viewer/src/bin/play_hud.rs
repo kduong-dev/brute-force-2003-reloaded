@@ -1931,7 +1931,10 @@ fn update_hud_widgets(
     (blink, gen): (Res<AmmoBlink>, Res<HudGen>),
 ) {
     let Some(l) = player.loaded.as_ref() else { return };
-    let list = player.hud_list > 0.0;
+    // (#938) a character's start: the other guns' rows' alpha while its list is up, and the held gun's name's
+    // (play_weapon_panel.rs; both 0 but at a start)
+    let (start_rows, start_name) = (super::weapon_panel::list_alpha(player.panel_left), super::weapon_panel::alpha(player.panel_left));
+    let list = player.hud_list > 0.0 || start_rows > 0.0;
     // the gun in hand's row, then (in Tex's berserk) the second hand's: both in a hand, both
     // tinted as held, two rows for as long as it's drawn (#35 take01 6.0 s, take04 8.5 s: "99
     // Regen" over "36 / 200"); the list after a switch adds the rest
@@ -1943,6 +1946,10 @@ fn update_hud_widgets(
     let held = |w: usize| !stowed && (w == player.weapon || Some(w) == second);
     let mut order: Vec<usize> = (0..l.weapons.len()).collect();
     order.sort_by_key(|&i| (i != player.weapon, Some(i) != second));
+    // (#938) a start's list is of the guns: an empty slot's stand-in (it carries the next gun's name) has no row in it
+    if player.hud_list <= 0.0 && start_rows > 0.0 {
+        order.retain(|&i| i == player.weapon || !l.weapons[i].empty);
+    }
     order.truncate(if list { WEAPON_ROWS } else if stowed { 0 } else if second.is_some() { 2 } else { 1 });
     // a world point on the HUD's 640 x 480 screen (4:3, centred in the window), through the view
     // this frame draws: the camera's Transform as the cameras have just set it (it's a root, so
@@ -2059,6 +2066,8 @@ fn update_hud_widgets(
                 let def = &l.weapons[w].def;
                 let clip = player.ammo.get(w).map_or(0, |a| a[0]);
                 let tint = if held(w) { AMMO_ORANGE } else { MESSAGE_BLUE };
+                // (#938) a start's other rows fade out as its list's time ends; a switch's list goes at once
+                let fade = if player.hud_list > 0.0 || held(w) { 1.0 } else { start_rows };
                 match *part {
                     Part::Panel(_) => {
                         show(&mut vis, true);
@@ -2066,6 +2075,10 @@ fn update_hud_widgets(
                             let want = if blink.red(w) { red } else { white };
                             if img.image != *want {
                                 img.image = want.clone();
+                            }
+                            let c = Color::WHITE.with_alpha(fade);
+                            if img.color != c {
+                                img.color = c;
                             }
                         }
                     }
@@ -2084,24 +2097,33 @@ fn update_hud_widgets(
                                 n.height = height;
                             }
                         }
+                        // (faint under a pickup's name only: a start's name lies over a whole icon, todo/800 take01)
                         let faint = if r == 0 && name_shown && !list { ICON_UNDER_NAME + (1.0 - ICON_UNDER_NAME) * (1.0 - name_alpha) } else { 1.0 };
                         if let (Some(mut img), Some(h)) = (img, h) {
                             if img.image != h { img.image = h; }
-                            let c = Color::srgba(1.0, 1.0, 1.0, faint);
+                            let c = Color::srgba(1.0, 1.0, 1.0, faint * fade);
                             if img.color != c { img.color = c; }
                         }
                     }
                     Part::Name(r) => {
-                        show(&mut vis, list || (r == 0 && name_shown));
-                        let tint = if list { tint } else { tint.with_alpha(name_alpha) };
-                        set(text, &def.label, Some(tint));
+                        show(&mut vis, list || (r == 0 && (name_shown || start_name > 0.0)));
+                        // (a switch's list names every gun in full; a start's held gun is named a second past its list
+                        // (#938); a pickup's name fades at its own end)
+                        let alpha = if player.hud_list > 0.0 {
+                            1.0
+                        } else if r == 0 {
+                            start_name.max(if name_shown { name_alpha } else { 0.0 })
+                        } else {
+                            fade
+                        };
+                        set(text, &def.label, Some(if alpha < 1.0 { tint.with_alpha(alpha) } else { tint }));
                     }
                     _ => {
                         show(&mut vis, true);
                         // (an infinite clip is -1 in the game: the demo keeps it at 1)
                         let game_clip = if infinite_clip(def) { -1 } else { clip };
                         let count = ammo_text(def.ammo_regen, def.magazine, game_clip, reserve.get(def.ammo_type), &regen_word);
-                        set(text, &count, Some(tint));
+                        set(text, &count, Some(if fade < 1.0 { tint.with_alpha(fade) } else { tint }));
                     }
                 }
             }
@@ -3191,6 +3213,62 @@ mod tests {
         assert_eq!(frame(true, [true, false], false), (hint_at(60.0), name_at(20.0)));
         assert_eq!(frame(true, [true, true], false), (hint_at(60.0), name_at(40.0)));
         assert_eq!(frame(true, [false, true], false), (hint_at(20.0), name_at(20.0)));
+    }
+
+    /// #938: at a character's start both rows show with their names and counts, the other gun's fading out over the last
+    /// half second of the list's 2 s and the held gun's name a second after it; with no start the held row shows alone,
+    /// unnamed, and a switch's list is both rows whole, as before. An empty slot's stand-in has no row in a start's list.
+    #[test]
+    fn a_starts_list_fades_the_other_row_and_keeps_the_held_name() {
+        use bevy::ecs::system::RunSystemOnce;
+        use super::super::weapon_pickups::tests::{armed, held};
+        let mut world = World::new();
+        world.insert_resource(GameData(Game::empty(default())));
+        let mut other = held(1, false);
+        other.def.label = "Confed LZR-50".into();
+        world.insert_resource(armed(vec![held(1, false), other], 0));
+        world.insert_resource(super::super::ammo::Reserve::default());
+        world.insert_resource(super::super::ammo::SwitchHint::default());
+        world.init_resource::<super::super::ammo::HeldName>();
+        world.init_resource::<super::super::triggers::hints::HintLines>();
+        world.init_resource::<super::super::UsePanel>();
+        world.init_resource::<Assets<Image>>();
+        world.init_resource::<HudImages>();
+        world.init_resource::<StaminaBar>();
+        world.init_resource::<super::super::reticle::Reticle>();
+        world.init_resource::<AmmoBlink>();
+        world.init_resource::<HudGen>();
+        world.resource_mut::<HudGen>().panel = Some([default(), default()]);
+        // each row's panel sprite, name and count
+        let rows = [0, 1].map(|r| {
+            let text = || game_text("", LABEL_X, LABEL_TOP, LABEL_CAP, MESSAGE_BLUE, Align::Left);
+            [world.spawn((ImageNode::default(), Part::Panel(r), Visibility::Hidden)).id(),
+             world.spawn((text(), Part::Name(r), Visibility::Hidden)).id(),
+             world.spawn((text(), Part::Ammo(r), Visibility::Hidden)).id()]
+        });
+        // one frame with these times left: per row, the alpha of its panel, name and count, None where not drawn
+        let frame = |world: &mut World, start: f32, switch: f32| {
+            let mut p = world.resource_mut::<super::super::Player>();
+            (p.panel_left, p.hud_list) = (start, switch);
+            world.run_system_once(update_hud_widgets).expect("update_hud_widgets");
+            rows.map(|[panel, name, count]| {
+                let shown = |e: Entity| world.get::<Visibility>(e) == Some(&Visibility::Inherited);
+                let text = |e: Entity| shown(e).then(|| world.get::<GameText>(e).unwrap().color.alpha());
+                (shown(panel).then(|| world.get::<ImageNode>(panel).unwrap().color.alpha()), text(name), text(count))
+            })
+        };
+        let all = |a: f32| (Some(a), Some(a), Some(a));
+        let unnamed = (Some(1.0), None, Some(1.0));
+        let none = (None, None, None);
+        let cut = super::super::weapon_panel::NAME_TIME;
+        assert_eq!(frame(&mut world, cut, 0.0), [all(1.0), all(1.0)], "at the cut");
+        assert_eq!(frame(&mut world, 1.25, 0.0), [all(1.0), all(0.25)], "the list half faded");
+        assert_eq!(frame(&mut world, 1.0, 0.0), [all(1.0), none], "the list gone, the name still up");
+        assert_eq!(frame(&mut world, 0.25, 0.0), [(Some(1.0), Some(0.25), Some(1.0)), none], "the name half faded");
+        assert_eq!(frame(&mut world, 0.0, 0.0), [unnamed, none], "over");
+        assert_eq!(frame(&mut world, 0.0, 1.0), [all(1.0), all(1.0)], "a switch's list");
+        world.insert_resource(armed(vec![held(1, false), held(1, true)], 0));
+        assert_eq!(frame(&mut world, cut, 0.0), [all(1.0), none], "no row for an empty slot");
     }
 }
 
