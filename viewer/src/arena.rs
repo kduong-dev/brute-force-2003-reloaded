@@ -2639,6 +2639,26 @@ impl Arena {
         true
     }
 
+    /// What `look` finds while object `object` (made movable, `movable`) is at `to` instead of where it is. It is back there
+    /// afterwards, and that was no move of it: whoever stands on it is still carried by its last one (`carry`), which
+    /// `move_object` there and back would have it forget. One that isn't movable, or is broken, stays where it is meanwhile.
+    /// bf_play's play_ship_flight.rs looks so for a place to stand in a large ship that leans, as she will be once level.
+    pub fn with_object_at<T>(&self, object: u32, to: Mat4, look: impl FnOnce() -> T) -> T {
+        let put = |to: Mat4| {
+            let mut moving = self.moving.write().unwrap_or_else(|e| e.into_inner());
+            let o = moving.iter_mut().find(|o| o.object == object && !o.breakable.is_some_and(|b| self.is_broken(b)))?;
+            let was = std::mem::replace(&mut o.at, to);
+            o.place();
+            Some(was)
+        };
+        let was = put(to);
+        let found = look();
+        if let Some(was) = was {
+            put(was);
+        }
+        found
+    }
+
     /// Placed object `object`'s collision taken out of the arena for good (#622: a piece, turret or
     /// stand the map editor's selection deleted, whose undo puts a new one in under a new number):
     /// its bodies, found as `movable` finds them, are left out of the static index (`detached`) and
@@ -5611,6 +5631,25 @@ mod tests {
         assert!(a.move_object(0, Mat4::from_translation(Vec3::new(0.6, 0.5, -0.1))));
         a.settle_moves();
         assert_eq!(a.carry(0.6, 0.0, 3.0, Mover::Ai), None);
+    }
+
+    /// An object looked at somewhere else (`with_object_at`) is met there and nowhere else meanwhile, and after it where it was, with its last
+    /// move still to carry whoever stands on it. One that isn't movable is met where it is throughout.
+    #[test]
+    fn a_look_at_an_object_elsewhere_is_no_move_of_it() {
+        let a = arena_with_object();
+        let top = |x: f32| a.floor_at(x, 0.0, 2.5, Mover::Player).unwrap().0;
+        let (here, nowhere) = (top(0.0), top(10.0));
+        assert!(here > nowhere);
+        let away = Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0));
+        assert_eq!(a.with_object_at(0, away, || (top(0.0), top(10.0))), (here, nowhere), "not movable yet");
+        assert_eq!(a.movable(0, Mat4::IDENTITY), Ok(()));
+        assert!(a.move_object(0, Mat4::from_translation(Vec3::new(0.25, 0.0, 0.0))));
+        assert_eq!(a.with_object_at(0, away, || (top(0.0), top(10.0))), (nowhere, here));
+        assert_eq!((top(0.25), top(10.0)), (here, nowhere));
+        assert_eq!(a.moving_place(0), Some(Mat4::from_translation(Vec3::new(0.25, 0.0, 0.0))));
+        a.settle_moves();
+        assert!(a.carry(0.25, 0.0, 2.5, Mover::Ai).unwrap().distance(Vec2::new(0.25, 0.0)) < 1e-6, "its own move still carries");
     }
 
     /// The flat floor at 0 with the map editor's ground (#194): 16 cells of 0.5 m a side from

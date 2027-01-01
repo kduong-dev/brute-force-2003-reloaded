@@ -73,7 +73,7 @@ struct Sitter {
 
 /// Who sits in the ships, each in a seat of his own, the one who flies among them.
 static SITTERS: Mutex<Vec<Sitter>> = Mutex::new(vec![]);
-/// Who has just got up, until his camera has taken it up (`got_up`).
+/// The player, who has just got up, until his camera has taken it up (`got_up`).
 static UP: Mutex<Option<Who>> = Mutex::new(None);
 
 impl Sitter {
@@ -193,10 +193,10 @@ pub(super) fn forget() {
     *UP.lock().unwrap() = None;
 }
 
-/// Whether `p` has just got up from a seat in a ship, asked once: his first-person view goes on the way he looked from there
+/// Whether the player `p` has just got up from a seat in a ship, true once: his first-person view goes on the way he looked from there
 /// (play_first_person.rs `step_out`).
 pub(super) fn got_up(p: &Player) -> bool {
-    UP.lock().unwrap().take() == Some(p.who())
+    UP.lock().unwrap().take_if(|who| *who == p.who()).is_some()
 }
 
 /// The heading of a ship whose frame is turned `turn` (radians, as a character's), or None with her nose so far up or down that it has none.
@@ -264,35 +264,53 @@ fn hold(p: &mut Player, feet: Vec3, yaw: f32) {
 }
 
 /// Takes `p` out of his seat in a ship: he stands with his feet at `feet` and faces `yaw`, and looks on as he did. Before his step, which has him on his
-/// feet in the same frame; after it `put_out` does the rest.
-pub(super) fn stand(p: &mut Player, feet: Vec3, yaw: f32) {
+/// feet in the same frame; after it `put_out` does the rest. `plays`: he is the player, whose camera is told of it (`got_up`); of a mate it isn't, as the
+/// player may have got up in the same frame.
+fn stand(p: &mut Player, feet: Vec3, yaw: f32, plays: bool) {
     leave(p.who());
     hold(p, feet, yaw);
     camera::cut_walled(p);
-    *UP.lock().unwrap() = Some(p.who());
+    if plays {
+        *UP.lock().unwrap() = Some(p.who());
+    }
+}
+
+/// The player and everybody else.
+fn everybody<'a>(player: &'a Player, squad: &'a Squad) -> impl Iterator<Item = &'a Player> {
+    std::iter::once(player).chain(&squad.0)
+}
+
+/// What `who` must keep clear of who gets up, of `all` there are: each place that one of them takes up (his hips', play_vehicle_riders.rs `takes_up`), and
+/// whether he is dead. Who sits in anything is in nobody's way.
+fn around<'a>(who: Who, all: impl Iterator<Item = &'a Player>) -> Vec<(Vec3, bool)> {
+    let others = all.filter(|m| m.who() != who && !vehicle_riders::aboard(m));
+    others.flat_map(|m| vehicle_riders::takes_up(m).into_iter().map(move |at| (at, m.dead))).collect()
 }
 
 /// Where he stands who sits in seat `s` and gets up (his feet, the world's), his ship `object` in the arena and her frame at `frame`: beside the seat
-/// (`rooms::Seat::beside`), and in nobody, or if there is no other place, in nobody who lives. None with no room.
-fn room(a: &world::Arena, s: &Sitter, object: u32, frame: &Transform, player: &Player, squad: &Squad) -> Option<Vec3> {
-    let others = || std::iter::once(player).chain(&squad.0).filter(|m| m.who() != s.who && !vehicle_riders::aboard(m));
-    let meets = |feet: Vec3, m: &Player| vehicle_riders::takes_up(m).iter()
-        .any(|at| at.xz().distance(feet.xz()) < 2.0 * RADIUS && (at.y + GROUND - feet.y).abs() < HEIGHT);
-    let clear_of = |dead: bool| s.place().beside(a, object, frame, s.from, |feet| others().any(|m| (dead || !m.dead) && meets(feet, m)));
+/// (`rooms::Seat::beside`), and in none of `others` (`around`), or if there is no other place, in none of them who lives. None with no room.
+fn room(a: &world::Arena, s: &Sitter, object: u32, frame: &Transform, others: &[(Vec3, bool)]) -> Option<Vec3> {
+    let meets = |feet: Vec3, at: Vec3| at.xz().distance(feet.xz()) < 2.0 * RADIUS && (at.y + GROUND - feet.y).abs() < HEIGHT;
+    let clear_of = |dead: bool| s.place().beside(a, object, frame, s.from, |feet| others.iter().any(|&(at, is_dead)| (dead || !is_dead) && meets(feet, at)));
     clear_of(true).or_else(|| clear_of(false))
 }
 
-/// `room` for `who`, who has the controls and leaves them (play_ship_flight.rs `station`).
-pub(super) fn way_out(a: &world::Arena, who: Who, object: u32, frame: &Transform, player: &Player, squad: &Squad) -> Option<Vec3> {
-    room(a, sitters().iter().find(|s| s.who == who)?, object, frame, player, squad)
+/// `room` for `who`, who has the controls and leaves them (play_ship_flight.rs `station`), in his ship as she will be for it, level, with her frame at
+/// `frame`: who stands aboard goes with her there from where she has him now, with it at `now`.
+pub(super) fn way_out(a: &world::Arena, who: Who, object: u32, frame: &Transform, now: &Transform, player: &Player, squad: &Squad) -> Option<Vec3> {
+    let s = sitters().into_iter().find(|s| s.who == who)?;
+    let turn = frame.compute_affine() * now.compute_affine().inverse();
+    let gone_with = |at: Vec3| turn.transform_point3(at + Vec3::Y * GROUND) - Vec3::Y * GROUND;
+    let others: Vec<_> = around(who, everybody(player, squad)).into_iter().map(|(at, dead)| (gone_with(at), dead)).collect();
+    room(a, &s, object, frame, &others)
 }
 
 /// `p`, who flies, gets up: with his feet at `place` (`way_out`), or without one, his ship gone, from where he had her deck under him. He looks ahead,
-/// as the view from behind her, which was his, has shown him nothing of where he looked.
-pub(super) fn leave_the_controls(p: &mut Player, place: Option<Vec3>) {
+/// as the view from behind her, which was his, has shown him nothing of where he looked. `plays` as `stand` has it: the player may be somebody else by then.
+pub(super) fn leave_the_controls(p: &mut Player, place: Option<Vec3>, plays: bool) {
     let Some(s) = sitter(p) else { return };
     let (feet, ahead) = (place.unwrap_or(s.deck()), s.heading + s.place().facing());
-    stand(p, feet, ahead);
+    stand(p, feet, ahead, plays);
     p.cam_yaw = ahead;
 }
 
@@ -449,9 +467,9 @@ pub(super) fn offer(o: Offer) {
         }
         let Some((_, station)) = stations.get(s.ship).ok().filter(|_| pressed) else { return };
         let Some(frame) = frames.get(station.frame()).ok().map(GlobalTransform::compute_transform) else { return };
-        match room(&arena, &s, station.object(), &frame, &player, &squad) {
+        match room(&arena, &s, station.object(), &frame, &around(s.who, everybody(&player, &squad))) {
             Some(feet) => {
-                stand(&mut player, feet, s.heading + s.place().facing());
+                stand(&mut player, feet, s.heading + s.place().facing(), true);
                 // (the press ends before it can begin anything else)
                 pilot.spend();
                 hold.spend();
@@ -540,7 +558,8 @@ pub(super) fn keep((mut player, mut squad): (ResMut<Player>, ResMut<Squad>), gam
             else if frame.is_none() { Some("the ship is gone") }
             else { vehicle_riders::out_reason(m, controlled || up, false) };
         if let Some(why) = why {
-            let feet = frame.zip(station).and_then(|(f, (station, _))| room(&arena, &s, station.object(), &f, &player, &squad)).unwrap_or_else(|| s.deck());
+            let others = around(s.who, everybody(&player, &squad));
+            let feet = frame.zip(station).and_then(|(f, (station, _))| room(&arena, &s, station.object(), &f, &others)).unwrap_or_else(|| s.deck());
             put_out(&s, feet, why, &arena, &mut player, &mut squad, &mut bodies, &mut transforms);
             continue;
         }
@@ -587,9 +606,7 @@ fn put_out(s: &Sitter, feet: Vec3, why: &str, arena: &world::Arena, player: &mut
         vehicle_seated::stand_up(m, bodies, transforms);
         return;
     }
-    let who = controlled.then(|| m.who());
-    stand(m, feet, s.heading + s.place().facing());
-    *UP.lock().unwrap() = who;
+    stand(m, feet, s.heading + s.place().facing(), controlled);
     vehicle_seated::stand_up(m, bodies, transforms);
     vehicle_riders::place_root(m, transforms);
     if let Some(mut is) = m.loaded.as_ref().and_then(|l| bodies.get_mut(l.root).ok()) {
@@ -728,6 +745,27 @@ pub(super) fn plugin(app: &mut App) {
 mod tests {
     use super::*;
 
+    /// The seats for one test, with nobody in them, until it drops this. Who sits and who has got up (SITTERS, UP) are the process's, and the tests run side
+    /// by side: each that changes them has this first (`alone`). Other modules' tests ask after both without it (`vehicle_riders::rides`,
+    /// play_first_person.rs `step_out`), by who somebody is, so nobody here has a character number of theirs: 31 and up are these tests' own.
+    struct Alone {
+        _one: std::sync::MutexGuard<'static, ()>,
+    }
+
+    impl Drop for Alone {
+        fn drop(&mut self) {
+            forget();
+        }
+    }
+
+    /// See `Alone`.
+    fn alone() -> Alone {
+        static ONE: Mutex<()> = Mutex::new(());
+        let one = Alone { _one: ONE.lock().unwrap_or_else(|e| e.into_inner()) };
+        forget();
+        one
+    }
+
     /// The hold sits him down once it has lasted, in whatever frames that is; let go it begins again, and so it does at another seat; the press that has
     /// sat him down, or got him up, does nothing more until it ends.
     #[test]
@@ -752,7 +790,7 @@ mod tests {
     /// The player is told how to get up for a while from when he sits down, and again when he is given another who sits.
     #[test]
     fn he_is_told_how_to_get_up() {
-        let (mut hold, one, other) = (Hold::default(), Who::Squad(21), Who::Squad(22));
+        let (mut hold, one, other) = (Hold::default(), Who::Squad(31), Who::Squad(32));
         assert!(hold.told(one, 10.0) && hold.told(one, 10.0 + TOLD - 0.1) && !hold.told(one, 10.0 + TOLD));
         assert!(hold.told(other, 30.0) && !hold.told(other, 30.0 + TOLD) && hold.told(other, 1.0), "a new session");
     }
@@ -774,11 +812,12 @@ mod tests {
     }
 
     /// Who sits is a passenger in his seat, and who flies isn't one; once the player is somebody else that one is a passenger at the controls, until the player
-    /// is him again; and nobody is anything once he has got up. Uses character numbers (21, 22) that no other test does, as the list is the process's.
+    /// is him again; and nobody is anything once he has got up.
     #[test]
     fn a_pilot_left_in_his_seat_is_a_passenger() {
+        let _seats = alone();
         let ship = Entity::PLACEHOLDER;
-        let (mut pilot, mut other) = (somebody(21), somebody(22));
+        let (mut pilot, mut other) = (somebody(31), somebody(32));
         sit(&mut pilot, (ship, Model::Phoenix), 0, Transform::IDENTITY, None, true, false);
         sit(&mut other, (ship, Model::Phoenix), 1, Transform::IDENTITY, Some(Vec3::ZERO), false, false);
         assert!(!sits(&pilot) && flies(&pilot) == Some(Model::Phoenix) && seat_of(&pilot).is_none() && points(&pilot).is_none());
@@ -796,11 +835,12 @@ mod tests {
     }
 
     /// Who sits has his place at the seat's hips, in a ship that is anywhere and turned; who gets up stands where he is put and looks on as he did, and
-    /// his camera is told of it once. Another body with his name, a new round's, sits nowhere.
+    /// his camera is told of it once, whoever else gets up in the same frame. Another body with his name, a new round's, sits nowhere.
     #[test]
     fn his_place_is_the_seats() {
+        let _seats = alone();
         let frame = Transform::from_xyz(40.0, 12.0, -7.0).with_rotation(Quat::from_rotation_y(1.0));
-        let mut p = Player { cam_yaw: 2.0, ..somebody(23) };
+        let (mut p, mut mate) = (Player { cam_yaw: 2.0, ..somebody(33) }, somebody(34));
         sit(&mut p, (Entity::PLACEHOLDER, Model::Atlas), 6, frame, None, false, false);
         let hips = frame.compute_affine().inverse().transform_point3(p.position);
         // (the left wall's front seat in the gunner's room, which faces across the ship)
@@ -810,9 +850,39 @@ mod tests {
         assert!(deck_in(&p, Entity::PLACEHOLDER) == Some(seat));
         change(p.who(), |s| s.body = Some(Entity::from_raw(7)));
         assert!(sits(&p), "his model is in another's hands");
-        stand(&mut p, Vec3::new(1.0, 2.0, 3.0), 0.5);
+        sit(&mut mate, (Entity::PLACEHOLDER, Model::Atlas), 7, frame, None, false, false);
+        stand(&mut p, Vec3::new(1.0, 2.0, 3.0), 0.5, true);
         assert!(!sits(&p) && p.position == Vec3::new(1.0, 2.0 - GROUND, 3.0) && (p.yaw, p.cam_yaw) == (0.5, 2.0));
-        assert!(got_up(&p) && !got_up(&p));
+        stand(&mut mate, Vec3::new(4.0, 2.0, 3.0), 0.5, false);
+        assert!(!sits(&mate) && !got_up(&mate) && got_up(&p) && !got_up(&p));
+    }
+
+    /// A pilot who gets up in a ship that leans is set down in her as she will be, level, and clear of who stands aboard where she will have him then.
+    #[test]
+    fn he_gets_up_in_the_ship_as_she_will_be() {
+        let _seats = alone();
+        // (a deck and nothing else, under the pilot's seat, with room all round the chair; she leans as far as she does in a turn, play_ship_flight.rs `vtol`)
+        let seat = Model::Phoenix.seats()[0].at;
+        let corner = |x: f32, z: f32| seat + Vec3::new(x, 0.0, z);
+        let deck = [([corner(-4.0, -4.0), corner(-4.0, 4.0), corner(4.0, 4.0)], 2u8), ([corner(-4.0, -4.0), corner(4.0, 4.0), corner(4.0, -4.0)], 2u8)];
+        let level = Transform::from_xyz(20.0, 30.0, 5.0);
+        let leans = level.with_rotation(Quat::from_rotation_z(-0.45));
+        let (a, ship) = world::Arena::flat(0.0).with_piece(&deck, leans.compute_matrix());
+        assert_eq!(a.movable(ship, leans.compute_matrix()), Ok(()));
+        let mut pilot = somebody(35);
+        let who = pilot.who();
+        sit(&mut pilot, (Entity::PLACEHOLDER, Model::Phoenix), 0, leans, None, true, false);
+        let place = |others: Vec<Player>| {
+            a.with_object_at(ship, level.compute_matrix(), || way_out(&a, who, ship, &level, &leans, &pilot, &Squad(others)))
+        };
+        let free = place(vec![]).expect("room on a level deck");
+        assert!((free.y - level.transform_point(seat).y).abs() < 1e-3, "on the deck as it is when level: {free}");
+        // (somebody is in the way where the deck will have taken him, and not where he is now)
+        let here = |feet: Vec3| Player { position: feet - Vec3::Y * GROUND, ..somebody(36) };
+        let now = leans.transform_point(level.compute_affine().inverse().transform_point3(free));
+        assert!(now.distance(free) > 1.0);
+        assert!(place(vec![here(now)]).is_some_and(|feet| feet.distance(free) > 1.0), "he will stand there");
+        assert_eq!(place(vec![here(free)]), Some(free));
     }
 
     /// The hook reads as its doc says; a value that doesn't read is none.

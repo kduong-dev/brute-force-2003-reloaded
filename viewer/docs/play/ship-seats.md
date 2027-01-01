@@ -47,7 +47,8 @@ No seat but the pilot's has any controls, and the gunner's and the copilot's no 
 * **In the seat** he looks round with the mouse or the right stick. He can't shoot, throw, use a skill or an item, or switch guns there, and his hands
   lie on his thighs.
 * **The pilot** sits in his chair, and is drawn there. He flies as before (hold E, G for the legs, R for the ramp). Press E to leave the controls: he
-  stands beside his chair, looking ahead. In the air the ship falls then, as before.
+  stands beside his chair, looking ahead, and a ship that leans is level for it at once. In the air she falls then, as before. Where there is no room to
+  stand he keeps the controls, and she flies on leaning as she did (`way_out`, `Arena::with_object_at`).
 * **A change of character** leaves the other one sitting. A passenger just stays. The pilot stays at the controls too: on the ground nothing happens,
   and in the air the ship slows down and hovers where she is with her engines on. As soon as the player is him again he has the controls.
 * **Orders**: a squad mate who is told to move somewhere gets up first, and in the air only once the ship stands on the ground. Nobody sits down by
@@ -151,7 +152,7 @@ At 15 frames a second in captures (`BF_CAPTURE`), on flat with `BF_PHOENIX=60,0`
   for 49 of a Shrike flown with the first-person view on, where a mate who stood at the follow camera was see-through and is whole now ("Nobody fades before
   him").
 * **Unit tests** in play_ship_seats.rs: the hold and the press, the nearest free seat, a pilot left in his seat and taken up again, his place in a turned
-  ship, the hook; in play_ship_flight.rs the free look's ends.
+  ship and beside his chair in one that leans, the hook; in play_ship_flight.rs the free look's ends.
 
 ### Guessed, not done, found
 

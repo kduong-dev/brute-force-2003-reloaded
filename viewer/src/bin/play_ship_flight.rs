@@ -444,20 +444,31 @@ fn pilots_seat(commands: &mut Commands, seat: PilotsSeat) {
             pilot.ride = Some(r);
             return;
         }
-        if let (Some(level), Ok((_, s, mut at))) = (r.level.filter(|_| airborne.contains(r.root)), stations.get_mut(r.root)) {
-            let from = *at;
-            at.rotation = level;
-            lift(&arena, s.object, &from, &at, std::iter::once(&mut *player).chain(squad.0.iter_mut()), None);
-            shift(&arena, s.object, &from, &at);
-        }
-        // (beside his chair, in a ship that is level now. With no room there he keeps the controls, and the next frame of flight leans her again)
+        // (beside his chair, in a ship that is level for it: he looks for the place in her so before she is. With no room there he keeps the controls, and
+        // neither she nor anybody aboard has moved)
         let who = PILOT.lock().unwrap().unwrap_or(player.who());
-        let place = stations.get(r.root).ok().filter(|_| crewed && !lost)
-            .and_then(|(_, s, at)| ship_seats::way_out(&arena, who, s.object, &frame_of(r.root, s, at, &frames), &player, &squad));
+        let level = r.level.filter(|_| airborne.contains(r.root));
+        let place = stations.get(r.root).ok().filter(|_| crewed && !lost).and_then(|(_, s, now)| {
+            let then = level.map_or(*now, |level| now.with_rotation(level));
+            let [frame, leans] = [&then, now].map(|at| frame_of(r.root, s, at, &frames));
+            let look = || ship_seats::way_out(&arena, who, s.object, &frame, &leans, &player, &squad);
+            // (she may lie in the arena's cells: `shift`)
+            if level.is_some() && arena.movable(s.object, now.compute_matrix()).is_ok() {
+                arena.with_object_at(s.object, then.compute_matrix(), look)
+            } else {
+                look()
+            }
+        });
         if crewed && !ended && place.is_none() {
             panel.message = Some((ship_seats::NO_ROOM.into(), 2.0));
             pilot.ride = Some(r);
             return;
+        }
+        if let (Some(level), Ok((_, s, mut at))) = (level, stations.get_mut(r.root)) {
+            let from = *at;
+            at.rotation = level;
+            lift(&arena, s.object, &from, &at, std::iter::once(&mut *player).chain(squad.0.iter_mut()), None);
+            shift(&arena, s.object, &from, &at);
         }
         // Shrikes can be exactly at their powered hover floor with no Airborne marker.
         if !lost && r.flying && (airborne.contains(r.root) || stations.get(r.root).is_ok_and(|(_, s, _)| s.craft.shrike())) {
@@ -466,9 +477,11 @@ fn pilots_seat(commands: &mut Commands, seat: PilotsSeat) {
         }
         // (the body in the seat, which isn't the player's any more after a change of character. A dead pilot's is put out of it by
         // play_ship_seats.rs `keep`)
+        let own = player.who();
         if let Some(body) = std::iter::once(&mut *player).chain(squad.0.iter_mut()).find(|u| piloting(u) && !u.absent && !u.dead) {
             if ship_seats::flies(body).is_some() {
-                ship_seats::leave_the_controls(body, place);
+                let plays = body.who() == own;
+                ship_seats::leave_the_controls(body, place, plays);
             } else if !crewed {
                 testtools::teleport(body, r.back, r.yaw);
             }
