@@ -1968,6 +1968,8 @@ fn main() {
         .add_plugins(pair_table::plugin)
         // (the memory log and the hook that plays a match again, #1058: systems only with those hooks)
         .add_plugins(memory::plugin)
+        // (two leaks of bevy's renderer closed, #1058: one in the render world, one in `Last`)
+        .add_plugins(render_leaks::plugin)
         .init_resource::<UsePanel>()
         .init_resource::<AiHits>()
         .init_resource::<GameRandom>()
@@ -2337,6 +2339,8 @@ mod sound_classes;
 mod determinism;
 #[path = "play_memory.rs"]
 mod memory;
+#[path = "play_render_leaks.rs"]
+mod render_leaks;
 #[path = "play_first_person.rs"]
 mod first_person;
 #[path = "play_turrets.rs"]
