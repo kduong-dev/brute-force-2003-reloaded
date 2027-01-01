@@ -9,8 +9,15 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   2 s), with the selected word white over a faint, larger echo, and its description beside the
   logo. CAMPAIGN leads to the campaign path, MULTIPLAYER to a submenu of DEATHMATCH and SQUAD
   DEATHMATCH (below), EDITOR to the map editor's own menu (#309, below), OPTIONS to the settings
-  (#507, below), CREDITS to the credits. **This is not the game's list.** The game's main menu is CAMPAIGN,
-  DEATHMATCH, SQUAD DEATHMATCH, OPTIONS, CREDITS (game-options `h_f228042f`, take01), with
+  (#507, below), CREDITS to the credits. **CAMPAIGN's description** is the game's (h_f35a957d), its
+  line breaks made spaces and its Xbox words Reloaded's (#793, the product owner's D2; `play_menu.rs`
+  `main_about`, `play_multiplayer_menu.rs` `reloaded_words`): "Create a campaign, start an
+  instant-action campaign, resume an in-progress campaign, or host/join a session over a network,
+  of up to 4 players." (the game's "over a System Link network"). CREDITS' is the game's as it is, and
+  the other three are Reloaded's own (test `the_main_menu_says_reloaded_words`; shots with
+  `BF_MENU_SCREEN=main BF_MENU_PICK=0..4 BF_MENU_SHOT=<png>`). **This is not the game's list.** The
+  game's main menu is CAMPAIGN, DEATHMATCH, SQUAD DEATHMATCH, OPTIONS, CREDITS (game-options
+  `h_f228042f`, take01), with
   DEATHMATCH and SQUAD DEATHMATCH leading to its mode panels. The demo departs from it twice, both
   the product owner's choices: it groups the two deathmatch modes under MULTIPLAYER (#310), and it
   adds EDITOR (#193). Both are the demo's own entries, below.

@@ -442,15 +442,17 @@ const XBOX_CONSOLE: (&str, &str) = ("one Xbox console", "one PC");
 /// (h_e76f4da1, "Leave System Link game?"), CAMPAIGN TYPE's descriptions (h_186b7d31 "... on one
 /// Xbox.", h_1919859b and h_0a4f864d "... on 2 to 4 Xbox consoles over System Link."), WAITING FOR
 /// PEERS' host line (h_f8f5f38a, "Xbox 1 (Host)\nYour Xbox Console") and its rows' names ("Xbox %d",
-/// h_0aa82cee).
-const XBOX_WORDS: [(&str, &str); 5] =
+/// h_0aa82cee), and the main menu's CAMPAIGN description (h_f35a957d, "... host/join a session over a
+/// System Link network, ...", #793), which `SYSTEM_LINK` alone would make "a a network network".
+const XBOX_WORDS: [(&str, &str); 6] =
     [("Leave System Link game?", "Leave the network game?"), ("Xbox consoles", "PCs"), ("one Xbox", "one PC"), ("Your Xbox Console", "Your PC"),
-     ("Xbox ", "PC ")];
+     ("Xbox ", "PC "), ("a System Link network", "a network")];
 
-/// A game text with its Xbox words in Reloaded's (D2), the same on the submenu, the panels, CAMPAIGN
-/// TYPE and HOST SESSION's pages (#788): "one PC" for "one Xbox console", the words of `XBOX_WORDS`,
-/// "a network" for "System Link". The string table is English (bf::character reads
-/// string-table-en.xmb), so the game's words are found as they are.
+/// A game text with its Xbox words in Reloaded's (D2), the same on the main menu (#793), the submenu,
+/// the panels, CAMPAIGN TYPE and HOST SESSION's pages (#788): "one PC" for "one Xbox console", the
+/// words of `XBOX_WORDS`, "a network" for "System Link". The string table is English (bf::character
+/// reads string-table-en.xmb), so the game's words are found as they are, but a phrase the table
+/// breaks over lines is found only once the text is one paragraph.
 pub(super) fn reloaded_words(text: &str) -> String {
     let mut text = text.replace(XBOX_CONSOLE.0, XBOX_CONSOLE.1);
     for (game, own) in XBOX_WORDS {
