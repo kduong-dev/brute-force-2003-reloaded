@@ -51,6 +51,10 @@
 //!     after #763's import). An error a page reports names where its own words are: the console, or a
 //!     release build's log file (play_release.rs `said_where`, #833).
 //!
+//! **A start that failed** (#1027, `Came::Stopped`, `stopped`): when the boot's thread stops without an answer
+//! (a panic), a page of its own in the boot screen's place, or in the setup's, says so with the error's words,
+//! and has Quit alone.
+//!
 //! **Where the choice is kept**: in the saves' install file (`%APPDATA%\BruteForceReloaded\saves\
 //! install.toml`, its `[game-files]` section: play_saves.rs `GameFiles`), written as the copy starts, when
 //! the folder isn't `game` beside the exe (choosing that one again clears it). bf_play reads it as it
@@ -165,8 +169,10 @@ pub const FAIL_HOOK: &str = "BF_TEST_SETUP_FAIL";
 /// FAIL_HOOK's parts: `check` the disc's check (`choose_disc`), `survey` the folder's (`start_work`), `copy`
 /// the import's thread before it copies, `convert` that thread once the files are in, before the movies
 /// (play_import.rs `Running::start`), `browse` a Browse's (`browse`: with it, a BF_TEST_PICK pick goes
-/// through a thread, as the dialog's does).
-const FAIL_PARTS: [&str; 5] = ["check", "survey", "copy", "convert", "browse"];
+/// through a thread, as the dialog's does), `boot-look` and `boot-read` the boot's thread, before its
+/// look for the files answers and after it, as it reads them (play_menu.rs `boot_thread`, #1027: the page
+/// that says the start failed).
+const FAIL_PARTS: [&str; 7] = ["check", "survey", "copy", "convert", "browse", "boot-look", "boot-read"];
 /// How many times FAIL_HOOK's part has panicked in the run, for its `<times>` (`fail_if_asked`).
 static FAILED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
@@ -411,6 +417,9 @@ enum Came {
     /// OPTIONS' Game Folder (#801, play_settings_menu.rs): the game's files, in `current`, copied from the
     /// disc into another folder while the menu is up (`open_change`)
     Change { current: PathBuf },
+    /// the boot's thread stopped without an answer (#1027, `stopped`), with an error in `why`'s words: the
+    /// page says so, and has Quit alone
+    Stopped { why: String },
 }
 
 /// How the folder on the third page was chosen, which the page says under it.
@@ -1491,6 +1500,27 @@ pub fn looked(world: &mut World, found: bool) {
     }
 }
 
+/// Puts up the page of a start that failed (#1027: the boot's thread stopped without an answer, `why` its
+/// error's words, play_game_files.rs `stopped`), on `screen` or in the place of the setup's page when it is up
+/// (the boot after a copy, or Look again). It has Quit alone: nothing goes on without that thread.
+pub fn stopped(world: &mut World, screen: Entity, why: &str) {
+    let came = Came::Stopped { why: why.to_string() };
+    let mut setup = world.remove_resource::<Setup>().unwrap_or_else(|| {
+        world.insert_resource(ClearColor(look::BACKDROP));
+        Setup::new(screen, came.clone(), None, None)
+    });
+    setup.came = came;
+    // (what the page that was up waited on goes with it)
+    setup.booting = false;
+    setup.again = None;
+    setup.asked_at = None;
+    setup.copy = None;
+    setup.status = None;
+    setup.picking = None;
+    setup.go(Page::Welcome);
+    world.insert_resource(setup);
+}
+
 /// Puts the setup up for OPTIONS' Game Folder over the menu (#801; play_menu.rs runs it then, `ChangeFolder`):
 /// the game's files in use (`current_copy`) copied from the disc into another folder. It opens on its
 /// folder page when the disc they were copied from is still there (the folder's import manifest names it,
@@ -1586,6 +1616,7 @@ impl Setup {
             Came::Named { present: Some(home) } => format!("an image named, the game's files in {}", game_dir::shown(home)),
             Came::Named { present: None } => "an image named".to_string(),
             Came::Change { current } => format!("their folder changed from {}", game_dir::shown(current)),
+            Came::Stopped { .. } => "the start failed".to_string(),
         }, if setup.auto { ": a test run, which goes on by itself" } else { "" });
         setup
     }
@@ -1941,6 +1972,10 @@ impl Setup {
     fn take_drop(&mut self, source: PathBuf) {
         if self.copying() || (self.booting && !self.looking_long()) {
             println!("setup: {} dropped while the copy runs or the game starts: not taken", game_dir::shown(&source));
+            return;
+        }
+        if matches!(self.came, Came::Stopped { .. }) {
+            println!("setup: {} dropped, but the start failed: not taken", game_dir::shown(&source));
             return;
         }
         if self.message.is_some() {
@@ -2517,6 +2552,14 @@ impl Setup {
             }
             return;
         }
+        // (a start that failed has only Quit, #1027: with BF_MISSING_SHOT the page is saved first)
+        if matches!(self.came, Came::Stopped { .. }) {
+            if std::env::var_os(game_files::SHOT_HOOK).is_none() {
+                eprintln!("setup: the start failed, so this run ends here");
+                std::process::exit(1);
+            }
+            return;
+        }
         // (BF_TEST_PICK's picks: Browse for the disc on its page with none chosen, and once for the folder)
         let pick = self.picks.as_ref().is_some_and(|p| !p.is_empty());
         let browse = match self.page {
@@ -2634,6 +2677,10 @@ impl Setup {
     /// are off and it says so.
     fn page_content(&self) -> Content {
         let mut c = Content { step: self.page.step(), ..Default::default() };
+        if let Came::Stopped { why } = &self.came {
+            stopped_page(why, super::release::said_where(), &mut c);
+            return c;
+        }
         if let Some((title, lines)) = &self.message {
             // (BF_DATA_DIR's: the trouble's words, no step, and Quit)
             c.step = 0;
@@ -3105,6 +3152,22 @@ impl Setup {
     }
 }
 
+/// The page of a start that failed (#1027, `Came::Stopped`): that Reloaded met an error it didn't expect while
+/// it read the game's files, the error's words (the first 300 characters of a long one), where they are said
+/// too (`said`, play_release.rs `said_where`), and Quit. Reloaded's own words.
+fn stopped_page(why: &str, said: Option<String>, c: &mut Content) {
+    c.step = 0;
+    c.title = "Reloaded couldn't start".into();
+    c.lines.push((Look::Warn, "It met an error it didn't expect while reading the game's files, and it can't go on.".into()));
+    let start: String = why.chars().take(300).collect();
+    c.lines.push((Look::Note, if start.len() < why.len() { format!("{start}...") } else { start }));
+    c.lines.push((Look::Text, "Quit, then start Reloaded again.".into()));
+    if let Some(said) = said {
+        c.after.push((Look::Note, format!("The error is said {said} too.")));
+    }
+    c.nav.push(Button::new(QUIT, "Quit").right());
+}
+
 /// The first page when the files aren't in the folder the install file names (`Came::Gone`, #801's review:
 /// a returning player whose drive is unplugged): that folder, what is wrong with it (its drive isn't there,
 /// it isn't there, or it is there without the files; or, the page being drawn again as things change, that
@@ -3512,6 +3575,42 @@ mod tests {
             setup.go(Page::Welcome);
             assert!(setup.pick_failed.is_none());
         }
+    }
+
+    /// A start that failed (#1027): a page that says so with the error's words and has Quit alone, which ends
+    /// the run; a drop changes nothing; it takes the place of a page that was up (the boot after a copy), and a
+    /// long error's words are cut.
+    #[test]
+    fn a_start_that_failed_says_so_and_quits() {
+        let mut world = World::new();
+        world.init_resource::<Assets<Font>>();
+        world.init_resource::<Events<AppExit>>();
+        let screen = world.spawn_empty().id();
+        stopped(&mut world, screen, "the boot's thread met a bug");
+        let mut setup = world.remove_resource::<Setup>().expect("the page is up");
+        let c = setup.content();
+        assert_eq!(c.title, "Reloaded couldn't start");
+        assert!(c.lines.iter().any(|(l, t)| *l == Look::Warn && t.contains("didn't expect")), "{:?}", c.lines);
+        assert!(c.lines.iter().any(|(_, t)| t == "the boot's thread met a bug"), "{:?}", c.lines);
+        assert_eq!(c.buttons().map(|b| (b.id, b.enabled)).collect::<Vec<_>>(), vec![(QUIT, true)]);
+        assert!(c.back, "Esc and B quit");
+        assert_eq!(setup.default_focus(&c), Some(QUIT));
+        setup.take_drop(PathBuf::from("disc.iso"));
+        assert!(setup.source.is_none() && setup.check.is_none() && setup.page == Page::Welcome);
+        setup.draw(&mut world, c);
+        setup.press(&mut world, QUIT);
+        assert_eq!(world.resource::<Events<AppExit>>().len(), 1, "Quit ends the run");
+        // (in the place of the page that was up, whose own waits end)
+        let mut setup = Setup::new(screen, Came::Missing, None, None);
+        setup.go(Page::Done);
+        setup.booting = true;
+        world.insert_resource(setup);
+        stopped(&mut world, screen, &"x".repeat(1000));
+        let setup = world.resource::<Setup>();
+        assert!(!setup.booting && setup.page == Page::Welcome && matches!(setup.came, Came::Stopped { .. }));
+        let c = setup.content();
+        assert!(c.lines.iter().any(|(_, t)| *t == format!("{}...", "x".repeat(300))), "{:?}", c.lines);
+        assert_eq!(c.title, "Reloaded couldn't start");
     }
 
     #[test]

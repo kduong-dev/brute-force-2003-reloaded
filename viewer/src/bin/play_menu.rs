@@ -1804,6 +1804,9 @@ enum BootSays {
     /// that didn't read: play_game_files.rs, #762) with the folder an import writes into
     /// (`import::offered`, which reads folders too)
     Read(Result<Booted, (Trouble, Option<PathBuf>)>),
+    /// no message of the thread's: it stopped before the answer it owed, with an error in these words
+    /// (#1027: `hear` says so when the channel has closed)
+    Stopped(String),
 }
 
 /// The thread's look for the game's files (`boot_thread`'s first word).
@@ -1827,6 +1830,10 @@ struct Booting {
     found: Option<Option<PathBuf>>,
     /// what the boot screen says while the look takes long (`waiting`)
     words: Option<Entity>,
+    /// `boot_thread`'s `load`: the thread owes a `Read` after its `Looked`
+    load: bool,
+    /// the words of the error the thread stopped with, kept before its channel closes (`spawn_boot`)
+    why: Arc<std::sync::Mutex<Option<String>>>,
 }
 
 /// An image named first on the command line (an .iso dropped on the exe, play_import.rs `named`,
@@ -1971,8 +1978,8 @@ fn boot_pictures(commands: &mut Commands, images: &mut Assets<Image>, boot: Enti
 /// window's thread, since a game folder on a network share that can't be reached holds each look some 21 s
 /// (#872, #873). With nobody listening (a look not waited for), it stops.
 fn boot_thread(load: bool) -> Booting {
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
+    spawn_boot(load, move |tx| {
+        super::setup::fail_if_asked("boot-look");
         let found = game_dir::find();
         let data = found.as_ref().map_or_else(|missing| missing.expected.clone(), Clone::clone);
         // (the boot screen's pictures: default.xbe's own, beside the data folder as on the disc, #381)
@@ -1988,6 +1995,7 @@ fn boot_thread(load: bool) -> Booting {
         if !load {
             return;
         }
+        super::setup::fail_if_asked("boot-read");
         // (a player's run, whose check `main` left to this look: play_game_files.rs `check`)
         if let Ok(dir) = &found {
             if super::game_files::screen_wanted(true) {
@@ -2014,8 +2022,26 @@ fn boot_thread(load: bool) -> Booting {
             Booted { menu, movies, briefing, fonts, unlocks: super::saves::SaveDefaults::unlocks(&dir) }
         }).map_err(|error| Trouble::Unreadable { data: dir, error }));
         let _ = tx.send(BootSays::Read(booted.map_err(|trouble| (trouble, super::import::offered()))));
+    })
+}
+
+/// `boot_thread`'s thread, running `work` with the channel it answers on. The words of an error it stops
+/// with (a panic) are kept before the channel closes, for `hear` to say once it finds it closed (#1027: the
+/// window's thread took a thread that had stopped for one with nothing to say yet, and the boot screen
+/// stayed up for good).
+fn spawn_boot(load: bool, work: impl FnOnce(&std::sync::mpsc::Sender<BootSays>) + Send + 'static) -> Booting {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let why = Arc::new(std::sync::Mutex::new(None));
+    let kept = why.clone();
+    std::thread::spawn(move || {
+        if let Err(panic) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&tx))) {
+            let words = panic.downcast_ref::<&str>().map(ToString::to_string).or_else(|| panic.downcast_ref::<String>().cloned());
+            *kept.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = words;
+        }
+        // (the channel closes only now, with the words in place)
+        drop(tx);
     });
-    Booting { says: std::sync::Mutex::new(rx), since: std::time::Instant::now(), found: None, words: None }
+    Booting { says: std::sync::Mutex::new(rx), since: std::time::Instant::now(), found: None, words: None, load, why }
 }
 
 /// The boot each frame: what its thread has said, its look (`heard_look`) then what it read (`booted`).
@@ -2030,8 +2056,13 @@ fn finish_boot(world: &mut World) {
     // (an image named first: the setup with it, once the thread has looked for the files, which its first
     // page names)
     if world.contains_resource::<ImportFirst>() {
-        if let Some(BootSays::Looked(looked)) = hear(world) {
-            heard_look(world, looked);
+        match hear(world) {
+            Some(BootSays::Looked(looked)) => heard_look(world, looked),
+            Some(BootSays::Stopped(why)) => {
+                stopped(world, &why);
+                return;
+            }
+            _ => {}
         }
         let Some(present) = world.get_resource::<Booting>().and_then(|b| b.found.clone()) else {
             waiting(world);
@@ -2067,14 +2098,38 @@ fn finish_boot(world: &mut World) {
                 booted(world, read);
                 return;
             }
+            BootSays::Stopped(why) => {
+                stopped(world, &why);
+                return;
+            }
         }
     }
     waiting(world);
 }
 
-/// What the boot's thread has said next, if it has.
+/// What the boot's thread has said next, if it has, or `Stopped` once it has ended without the answer it
+/// owed (#1027). A look alone (`load` false) owes its `Looked` and no more.
 fn hear(world: &World) -> Option<BootSays> {
-    world.get_resource::<Booting>().and_then(|b| b.says.lock().ok().and_then(|says| says.try_recv().ok()))
+    let booting = world.get_resource::<Booting>()?;
+    let heard = booting.says.lock().ok()?.try_recv();
+    match heard {
+        Ok(said) => Some(said),
+        Err(std::sync::mpsc::TryRecvError::Disconnected) if booting.load || booting.found.is_none() => {
+            let why = booting.why.lock().ok().and_then(|mut why| why.take());
+            Some(BootSays::Stopped(why.unwrap_or_else(|| "it ended without saying why".into())))
+        }
+        Err(_) => None,
+    }
+}
+
+/// The boot's thread has stopped without its answer (#1027): the boot screen goes, and the setup's page that
+/// says what went wrong, with Quit, comes up in its place (play_game_files.rs `stopped`).
+fn stopped(world: &mut World, why: &str) {
+    world.remove_resource::<Booting>();
+    world.remove_resource::<ImportFirst>();
+    drop_boot_screen(world);
+    let screen = world.resource::<Ui>().screen;
+    super::game_files::stopped(world, screen, why);
 }
 
 /// The thread's look has answered: the words that said it was looking gone, and the boot screen's pictures
@@ -3573,6 +3628,60 @@ pub(crate) use repeat::{HeldRows, UpDown};
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A boot thread that stops without its answer is heard as `Stopped`, with its error's words, not taken for
+    /// one with nothing to say yet (#1027: the boot screen stayed up for good). A thread still at work says
+    /// nothing, and a look alone (`load` false) owes its look's answer and no more.
+    #[test]
+    fn a_boot_thread_that_stops_is_heard() {
+        fn looked() -> BootSays {
+            BootSays::Looked(Looked { present: None, xbe: PathBuf::from("default.xbe"), blocks: None })
+        }
+        /// The next thing the thread says, waited for.
+        fn next(world: &World) -> BootSays {
+            let since = std::time::Instant::now();
+            loop {
+                if let Some(said) = hear(world) {
+                    return said;
+                }
+                assert!(since.elapsed() < std::time::Duration::from_secs(10), "the thread said nothing");
+                std::thread::yield_now();
+            }
+        }
+        let stopped_with = |said: BootSays, words: &str| matches!(said, BootSays::Stopped(why) if why == words);
+        let mut world = World::new();
+        // (still at work: nothing yet; then it ends without a word)
+        let (go, held) = std::sync::mpsc::channel::<()>();
+        world.insert_resource(spawn_boot(true, move |_| {
+            let _ = held.recv();
+        }));
+        assert!(hear(&world).is_none(), "a thread at work has nothing to say yet");
+        drop(go);
+        assert!(stopped_with(next(&world), "it ended without saying why"));
+        // (an error before any answer: its words, a literal's and a formatted one's)
+        world.insert_resource(spawn_boot(true, |_| panic!("a panic on purpose, for a test")));
+        assert!(stopped_with(next(&world), "a panic on purpose, for a test"));
+        world.insert_resource(spawn_boot(true, |_| panic!("a panic on purpose, number {}", 7)));
+        assert!(stopped_with(next(&world), "a panic on purpose, number 7"));
+        // (an error after the look's answer: the answer first, then the stop)
+        world.insert_resource(spawn_boot(true, |tx| {
+            let _ = tx.send(looked());
+            panic!("after the look");
+        }));
+        assert!(matches!(next(&world), BootSays::Looked(_)));
+        world.resource_mut::<Booting>().found = Some(None);
+        assert!(stopped_with(next(&world), "after the look"));
+        // (a look alone that has answered has said its all, its thread gone)
+        world.insert_resource(spawn_boot(false, |tx| {
+            let _ = tx.send(looked());
+        }));
+        assert!(matches!(next(&world), BootSays::Looked(_)));
+        world.resource_mut::<Booting>().found = Some(None);
+        while Arc::strong_count(&world.resource::<Booting>().why) > 1 {
+            std::thread::yield_now();
+        }
+        assert!(hear(&world).is_none(), "not a stop");
+    }
 
     /// Walks `steps` from `start` (the screen shown before the first, none at the menu's first),
     /// asserting each open's step back (true) or forward (false).

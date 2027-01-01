@@ -6,6 +6,10 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ## [Unreleased]
 
+### Fixed
+
+- If Reloaded met an error it didn't expect while reading the game's files as it started, the loading screen stayed up for good. It now says what went wrong and offers Quit, and the error is in the log.
+
 ## [0.2.2] - 2027-01-01
 
 Menus, profiles and fixes: a Profile tab in Options, names typed on your keyboard, and bots that keep off

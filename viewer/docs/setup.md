@@ -298,6 +298,17 @@ opened: `latest-<pid>.log` when `latest.log` couldn't be renamed away, its whole
 `%LOCALAPPDATA%\BruteForceReloaded\logs` (an exe in a folder that can't be written), and the exe by its
 own name; a release run with no log file says neither.
 
+**The boot's own thread** (the look for the files, then the read of them: play_menu.rs `boot_thread`) can
+stop the same way (#1027). The window's thread took a thread that had stopped for one with nothing to say
+yet (`hear`'s `try_recv().ok()`), and the boot screen stayed up for good. Now `spawn_boot` keeps the panic's
+words before the thread's channel closes, and `hear` says `Stopped` when it finds the channel closed with an
+answer still owed. A page of its own takes the boot screen's place, or the setup's when the boot runs behind
+it (`Came::Stopped`, `stopped`): "Reloaded couldn't start", "It met an error it didn't expect while reading
+the game's files, and it can't go on.", the error's words (the first 300 characters of a long one), "Quit,
+then start Reloaded again.", where the error is said too, and Quit alone (Esc and B press it; a drop isn't
+taken). A run with no screen for a player exits with 1. The console, or the log, has the panic's own line and
+`startup: the thread that reads the game's files stopped without an answer: <words>`.
+
 ### The bar and the time left
 
 The bar is the share of the whole: each step weighs the time it is guessed to take at the fits
@@ -530,7 +541,10 @@ already (an image named first: the game starts with them, #763's review).
   would make, at the start of that part's work on its thread (`fail_if_asked`): `check` the disc's check,
   `survey` the folder's, `copy` the import before it copies, `convert` the import once the files are in,
   before the movies and the launcher, `browse` a Browse's (a test run opens no dialog, so with this a
-  `BF_TEST_PICK` pick goes through a thread as the dialog's does, and panics on it). Every time, or with `:<times>` its first that many times only
+  `BF_TEST_PICK` pick goes through a thread as the dialog's does, and panics on it), `boot-look` the boot's
+  thread before its look for the files answers, `boot-read` that thread after it, as it reads them (#1027: the
+  page that says the start failed; with `BF_MISSING_SHOT` or a `BF_TEST_SETUP` step, as a run with no screen
+  for a player exits with 1). Every time, or with `:<times>` its first that many times only
   (`survey:1`: the page after a refusal, the folder chosen again, #833's review). So a test sees the words
   the pages have for an error Reloaded didn't expect (above), in a debug build and in a release build,
   which names its log. Another part, or a `<times>` that isn't a whole number, ends the run with 1 as the

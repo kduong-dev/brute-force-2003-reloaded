@@ -165,6 +165,10 @@ voices and the menu's music), and the levels (no `.tgz` but `common.tgz`):
 `game files: the copy in <folder> has no data\sounds\: Reloaded goes on without the levels' sounds and
 music`. Each loader still says what it didn't find, as before. A whole copy prints nothing.
 
+**The boot's thread stopping with an error** (a bug, #1027) is none of these: the setup puts up a page that
+says so with the error's words, and Quit ([setup.md](setup.md), "An error Reloaded didn't expect"), and a run
+with no screen for a player exits with 1.
+
 The schedule is the one Reloaded had without it: the setup is put up and run (its input, the drops and
 the import's progress read) by `finish_boot` (an exclusive system already in `Update`'s boot chain),
 with no system of its own. OPTIONS' Game Folder puts it up over the menu through play_menu.rs
