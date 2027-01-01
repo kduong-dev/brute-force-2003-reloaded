@@ -12,6 +12,7 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ### Fixed
 
+- In squad deathmatch, the other team now comes out to find your team and fights when it meets you, like the bots in deathmatch. Before, it stood at its start until you walked up to it. It's a stand-in until the other team plays as a squad, with a leader the others follow.
 - In squad deathmatch, joining Team 2 now starts your squad on Team 2's side of the map, as in the original. Before, you started on Team 1's.
 - In squad deathmatch, the Shrike Raiders now start with their Hunter Lord's three Sonic grenades, as in the original.
 - Most hand guns, several grenades, some pickups and a number of level objects are now drawn with their detailed models up close: in the hand, on the ground and in the map editor's pictures. Before, they had the rough models the original only uses far away.

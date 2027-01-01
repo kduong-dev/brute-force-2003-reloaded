@@ -3166,6 +3166,12 @@ fn warp(tr: &mut Triggers, i: usize, objects: &[u32], level: &Level, spawns: &Sq
         if u.dead {
             continue;
         }
+        if !warps(u, throw::squad_deathmatch()) {
+            if tr.log {
+                println!("t {shown:.2}: {by}: {} not warped: a squad deathmatch's bot (#936)", tr.label(name));
+            }
+            continue;
+        }
         let feet = on_ground(at, world::Mover::of(controlled));
         u.position = feet - Vec3::Y * GROUND;
         u.prev_xz = feet.xz();
@@ -3195,6 +3201,15 @@ fn warp(tr: &mut Triggers, i: usize, objects: &[u32], level: &Level, spawns: &Sq
                      if fade > 0.0 { format!(" (its {fade} s fade-in not drawn)") } else { String::new() });
         }
     }
+}
+
+/// Whether a teleporter (`warp`) takes `u`: anyone but a bot of a squad deathmatch (`sdm`; a character with a bot's
+/// brain, play_brain.rs `Brain::bot`). Reloaded's own, and **temporary** with the other team's hunt (#936, until #856
+/// makes that team a squad). sdm_e34's walk graph has no way back from the platform its teleporter's pad leads to (the
+/// graphs with pads in them are the deathmatch arenas', #858), so a hunting bot that stepped on the pad was left on it
+/// for the rest of the round. The pads' own events run as before, and a player or a squad member is warped as ever.
+fn warps(u: &Player, sdm: bool) -> bool {
+    !(sdm && u.brain.as_ref().is_some_and(|b| b.is_bot()))
 }
 
 /// The character a warp-trigger's object `name` is in the world (`warp`), and whether it's the
@@ -3562,6 +3577,19 @@ mod tests {
         assert!(matches!(&tr.acts[..], [Act::Warp { trigger: 1, objects }] if *objects == vec![7]));
         assert!(tr.live[1].t.objects.is_empty());
         assert!(tr.listeners.get(&7).is_none_or(|l| l.is_empty()));
+    }
+
+    /// #936: a teleporter takes everyone but a squad deathmatch's bot, whose walk graph may have no way back (sdm_e34's).
+    /// Elsewhere a bot is warped (the deathmatch arenas' pads are in their graphs, #858), and so is a character with no
+    /// bot's brain in a squad deathmatch.
+    #[test]
+    fn a_teleporter_leaves_a_squad_deathmatchs_bot_where_it_is() {
+        use bf_viewer::bf::character_type::CharacterType;
+        let mut bot = Player::new(0);
+        brain::bot(&mut bot, &Game::empty(Default::default()), &CharacterType::default(), "squad bot 3".into());
+        assert!(!warps(&bot, true), "a squad deathmatch's bot stays where it is");
+        assert!(warps(&bot, false), "a deathmatch arena's bot goes by its pads");
+        assert!(warps(&Player::new(0), true), "the player and the squad as ever");
     }
 
     /// #858's review: a character counted into a teleporter pad's plate while it's off (the pair's

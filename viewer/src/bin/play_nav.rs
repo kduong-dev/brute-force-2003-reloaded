@@ -141,6 +141,11 @@ fn start(mut nav: ResMut<Nav>, map: Res<MapLevel>, mut test: ResMut<RouteTest>, 
     if let (true, Some(g), Some(m)) = (arena, graph.as_mut(), &current) {
         patch_arena(g, &m.0, objects, level_triggers, doors.as_deref(), log);
     }
+    // (#936: a squad deathmatch's bots keep off the links a character can't walk, which stay for the squad)
+    let sdm = matches!((&current, &game), (Some(m), Some(d)) if throw::squad_deathmatch_map(&d.0, &m.0));
+    if let (true, Some(g)) = (sdm, graph.as_mut()) {
+        refuse_unwalkable(g, objects, doors.as_deref(), log);
+    }
     *nav = Nav { graph, log };
     *test = RouteTest { arena, ..RouteTest::default() };
 }
@@ -151,6 +156,33 @@ fn log_graph(g: &Graph, what: &str) {
     let one_way = g.nodes.iter().enumerate().map(|(i, n)| n.links.iter().filter(|&&k| !g.nodes[k as usize].links.contains(&(i as u32))).count()).sum::<usize>();
     let no_skip = g.nodes.iter().filter(|n| n.state & nav::NO_SKIP != 0).count();
     println!("{what}: {} points, {links} links ({one_way} one way), {no_skip} with h_ed6a7490 (no look-ahead skip)", g.nodes.len());
+}
+
+/// The links of a squad deathmatch map's graph that its bots keep off (#936, Reloaded's own; temporary with their
+/// hunt, until #856): those a character can't walk by the arenas' test of the data's links (`walkable`, the doors
+/// open while it tests, as `patch_arena` does), which a bot's search leaves out (`nav::Graph::refuse`, play_routes.rs
+/// `search`). The graph isn't pruned as an arena's is: the player's squad walks it too, and stays as it was. The
+/// game's campaign AI walks these graphs; a hunting bot was held at their ledges and slides and fell off them
+/// (before this, on sdm_e01 63 stucks and 8 put on by #869's rule in 20 bot-minutes, and on sdm_m07 six falls
+/// of 10 m).
+fn refuse_unwalkable(g: &mut Graph, objects: &[bf_viewer::bf::level::Placement], doors: Option<&Doors>, log: bool) {
+    let Some(a) = world::arena() else { return };
+    let was: Vec<bool> = doors.map_or(vec![], |d| d.list.iter().map(|s| s.open()).collect());
+    for i in 0..was.len() {
+        a.set_door_open(i, true);
+    }
+    let clock = std::time::Instant::now();
+    let refused = g.refuse(|from, to| walkable(&a, objects, from, to, false, Floor::Under));
+    for (i, &open) in was.iter().enumerate() {
+        a.set_door_open(i, open);
+    }
+    if log {
+        println!("route graph: {} links a squad deathmatch's bot keeps off (#936), found in {:.0} ms", refused.len(), clock.elapsed().as_secs_f64() * 1e3);
+        for d in &refused {
+            let (from, to) = (&g.nodes[d.from as usize], &g.nodes[d.to as usize]);
+            println!("  h_{:08x} {:.1} -> h_{:08x} {:.1} ({:.1} m): {}", from.name, from.at, to.name, to.at, d.length, d.why);
+        }
+    }
 }
 
 /// A link of one of Reloaded's own walk points (`OwnWalkPoint`), both ways: to a point of the level's,

@@ -95,13 +95,13 @@ pub fn plugin(app: &mut App) {
 static SQUAD_DEATHMATCH: AtomicBool = AtomicBool::new(false);
 
 /// `SQUAD_DEATHMATCH`.
-fn squad_deathmatch() -> bool {
+pub(super) fn squad_deathmatch() -> bool {
     SQUAD_DEATHMATCH.load(Ordering::Relaxed)
 }
 
 /// Whether `map` is one of the game's squad deathmatch maps (campaign-bf.xmb `Type` h_efb18d28, by its
 /// file or one of its zones, as play_damage.rs `multiplayer_map`).
-fn squad_deathmatch_map(game: &Game, map: &str) -> bool {
+pub(super) fn squad_deathmatch_map(game: &Game, map: &str) -> bool {
     let map = map.to_lowercase();
     game.campaign.iter().any(|l| l.kind == LEVEL_SQUAD_DEATHMATCH && (l.file == map || l.zones.contains(&map)))
 }
@@ -905,9 +905,10 @@ fn give_hook(player: &Player, squad: &mut ResMut<Squad>, kits: Option<&grenade::
 }
 
 /// BF_TEST_SQUAD_BRAINS=1 (#855): each character of the match's other squads (set to fight, with no brain)
-/// gets a deathmatch bot's brain (play_brain.rs `bot`) as it is made, and again after a round makes it again:
-/// nothing else gives a squad deathmatch's characters one, so their goals' throws can't be run there. Named
-/// "squad bot <n> (<type>)", which the other hooks find (`BF_TEST_GRENADES=squad bot,Frag:3`).
+/// gets a deathmatch bot's brain (play_brain.rs `bot`) as it is made, and again after a round makes it again.
+/// A squad deathmatch's have one from the match's start since #936 (play_bots.rs `give_squad_brains`), so there
+/// the hook changes nothing; it is for another map's squads (a hook's bot squads). Named "squad bot <n> (<type>)",
+/// which the other hooks find (`BF_TEST_GRENADES=squad bot,Frag:3`).
 fn squad_brains_hook(squad: &mut ResMut<Squad>, game: &Game) {
     if std::env::var("BF_TEST_SQUAD_BRAINS").is_err() {
         return;

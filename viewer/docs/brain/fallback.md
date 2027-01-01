@@ -117,8 +117,9 @@ starts it.
   (`fallback::guarded`): the guard has no target to give it (an event would only be refused for want
   of one and burn a draw).
 * **Squad types** (a test map NPC of Brutus, Flint, Hawk or Tex set to fight, a level's marine) have
-  no drive in the demo (`go` moves enemy types only): they never start it and stand and fire as
-  before.
+  no drive in the demo (`go` moves enemy types and bots only: a squad type with a bot's brain has one since
+  #936, [bots.md](bots.md#the-other-team-hunts-in-squad-deathmatch-936-temporary-until-856)): they never start it and
+  stand and fire as before.
 * **Not here**: F2b's Ugly stood up (its crouch's transition, mot 6, 46, then BACKSTEP) before it
   backed off, 0.12 s after the post that drew the fallback and 1.2 s before its BACKSTEP; the demo
   starts the walk in the frame of the post and plays BACKSTEP 0.3 s on (the drive lets the crouch go

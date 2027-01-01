@@ -550,6 +550,16 @@ pub fn enemy(u: &Player) -> bool {
     u.own_type()
 }
 
+/// Whether the drive moves `u`: an enemy of a type of its own (`enemy`), or a character with a bot's brain of a
+/// squad type (#936: a squad deathmatch's other team, Brute Force's among them, and its bot squads, play_bots.rs
+/// `give_squad_brains`), whose walks would otherwise move nothing (play_goals.rs `go`). It walks, runs and dodges
+/// by its type's MOTION clips and speeds, as a deathmatch bot does, and stands and fights on the squad's own gaits
+/// (`spawn_unit` loads the table for it and leaves its gait clips). What hits do to it is as before: `damaged` is
+/// an enemy's alone. **Temporary** with that hunt, until #856 makes the other team a squad.
+pub fn driven(u: &Player) -> bool {
+    enemy(u) || u.brain.as_ref().is_some_and(|b| b.is_bot())
+}
+
 /// Whether `u` is reacting to a hit (its event due, or the reaction playing): a hit meanwhile
 /// starts no reaction, its event waits for this one's end (`State::queued`; take 12's and take
 /// 14's hits during a stun drew none).
@@ -875,7 +885,7 @@ fn react(u: &mut Player, l: &Loaded, goal: i64, face: Option<f32>, log: bool) {
 /// own inputs are dropped (it doesn't fire, aim or turn by them). What to play, if anything.
 pub fn step(u: &mut Player, l: &Loaded, game: &Game, dt: f32) -> Option<Scripted> {
     u.enemy.steered = false;
-    if !enemy(u) {
+    if !driven(u) {
         return None;
     }
     let log = std::env::var("BF_ENEMY_LOG").is_ok();
@@ -1131,7 +1141,7 @@ fn steer(u: &mut Player, l: &Loaded, t: Option<&CharacterType>, d: Drive, dt: f3
 /// The step `step_player` moves a driven or sliding enemy by (world), from its eased velocity;
 /// slowing to a stop once the drive is over. None while nothing moves it this way.
 pub fn glide(u: &mut Player, scripted: Option<&Scripted>, dt: f32) -> Option<Vec3> {
-    if !enemy(u) || scripted.is_some_and(|s| s.by_root) {
+    if !driven(u) || scripted.is_some_and(|s| s.by_root) {
         return None;
     }
     // (no drive: the slide to a stop, at SLOW_DOWN)

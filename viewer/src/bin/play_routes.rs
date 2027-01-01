@@ -1310,13 +1310,20 @@ pub(super) fn pad_turn(turn: nav::PadTurn, entry: String) -> String {
 const PAD_SHUT: f32 = 10.0;
 
 /// The graph's plan for `m` from its own point `own` to `to` (`nav::Graph::plan`, `within` as `plan_within` takes it), a teleporter pad it gave up a moment ago
-/// left out (#944, `Router::shut`): its entry marked `AVOID` for the search, as `blocker` marks a friend's point.
+/// left out (#944, `Router::shut`): its entry marked `AVOID` for the search, as `blocker` marks a friend's point. A bot's search keeps off the links of a squad
+/// deathmatch map that a character can't walk (#936, `nav::Graph::bot_refused`); where no way goes round them, it takes them as the data has them.
 fn search(m: &Player, g: &mut Graph, own: Option<u32>, to: Dest, within: Option<f32>) -> Result<(Route, nav::Found), NoRoute> {
     let shut = m.router.shut.filter(|&(_, until)| m.sim_time < until).map(|(entry, _)| (entry, g.nodes[entry as usize].state));
     if let Some((entry, state)) = shut {
         g.nodes[entry as usize].state = state | nav::AVOID;
     }
-    let found = g.plan(m.position, own, to, within, &ray);
+    g.for_bot = bot(m) && !g.bot_refused.is_empty();
+    let mut found = g.plan(m.position, own, to, within, &ray);
+    if g.for_bot && found.is_err() {
+        g.for_bot = false;
+        found = g.plan(m.position, own, to, within, &ray);
+    }
+    g.for_bot = false;
     if let Some((entry, state)) = shut {
         g.nodes[entry as usize].state = state;
     }
@@ -2491,6 +2498,27 @@ mod tests {
             m.position.x = x(k);
             stuck(None, m, g, 1.0 / 15.0);
         }
+    }
+
+    /// #936: a bot's plan keeps off the graph's refused links (2 to 3: round by 5), and takes them where no other way
+    /// goes (2 to 5 refused too); the squad's plan keeps to the data's.
+    #[test]
+    fn a_bots_plan_goes_round_the_refused_links() {
+        let mut g = line();
+        g.bot_refused = [(1, 2)].into();
+        let mut m = Player::new(2);
+        m.position = Vec3::new(12.0, 0.0, 0.0);
+        m.router.own.point = Some(1);
+        let route = |m: &mut Player, g: &mut Graph| {
+            plan(m, g, Dest::Point(5), "test").unwrap();
+            names(g, m.router.walker.as_ref().unwrap())
+        };
+        assert_eq!(route(&mut m, &mut g), [3, 4, 7], "the squad's way");
+        m.router.bot = true;
+        assert_eq!(route(&mut m, &mut g), [5, 7]);
+        g.bot_refused.insert((1, 4));
+        assert_eq!(route(&mut m, &mut g), [3, 4, 7], "no way round: the data's");
+        assert!(!g.for_bot);
     }
 
     /// On the line, a member past 2 (its own point) on its way to 3 that comes no closer than its

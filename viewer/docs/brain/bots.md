@@ -74,8 +74,8 @@ contact it stood where it started).
   GOAL_PURSUE 419 times, held at a corner 328 of them, Edward Kingman's approach 96 times. Now the
   let-go runs once, when an NPC that followed stops following, and a route lasts until its goal plans
   again (the bots' own brains: the Molotov Mutant's 13 plans in 22 s, 3 s apart). The bots have brains
-  now, so this is for the NPCs without one: a squad deathmatch's bot squads and the other team's
-  squad, the test map's NPCs set to fight. **Not for one of the squad's four types** (#854's review):
+  now, so this is for the NPCs without one: the test map's NPCs set to fight (and, till #936, a
+  squad deathmatch's bot squads and the other team's squad). **Not for one of the squad's four types** (#854's review):
   no drive moves a squad type's brainless NPC (play_goals.rs `go`: its walk moves nothing), so the
   route its fight plans is never walked. Kept, it held a bot squad's Brutus, Hawk and Flint on sdm_e34
   in MOVE_LATERAL at speed 0 until the stuck rule put Brutus on its route's point at 41.0 s, 3.1 m
@@ -476,7 +476,7 @@ from its wall, as #939 has a hunt's (of ten, nine left it as soon without, the t
   player on each arena, 3 minutes each) main has 7 over 4 s, the longest 7.2 s, this build none, the longest 3.8 s. The five
   hidden-player matches still reach 5.4 s at mp1's wall and 4.2 s at its corner (-20.0, -9.2), main's 19.6 and 6.7 s; one of
   them at 60 fps 5.8 s at the corner, main's 6.6 s.
-* **Squad deathmatch is main's**: its bot squads don't have a deathmatch bot's brain. sdm_e34 with and without a bot squad
+* **Squad deathmatch is main's**: its bot squads don't have a deathmatch bot's brain (till #936). sdm_e34 with and without a bot squad
   (`BF_MATCH=0.5,-,1,1,2` and `0.5,-,0,1,2`, 450 frames) gives the same pictures as 2b738fcf, and sdm_e34 and sdm_e10 with two
   (`BF_MATCH=3,-,2,1,2 BF_BOTS_START=1`, 2700 frames) the same log line for line.
 * **Tests** (each rule taken out fails one or more): play_routes.rs `a_hold_adds_up_at_one_spot`,
@@ -996,9 +996,9 @@ game's deathmatch has no AI, so what a calm bot does is Reloaded's own, on the p
 2026-12-20) and the analyst's reading (todo/810-bots-on-the-move/leads.md §4.1, its way (b)). It is an add-on to the
 campaign brain: a base goal, which every other goal of the brain outranks.
 
-* **Whose**: a deathmatch slot's bot (`Brain::bot`, set by play_brain.rs `bot`, so a respawn's new brain too). Not a
-  squad deathmatch's bot squads (a squad member's brain, play_bots.rs `spawn`), the test map's NPCs, the squad or a
-  level's characters: their pictures are main's (below).
+* **Whose**: a deathmatch slot's bot (`Brain::bot`, set by play_brain.rs `bot`, so a respawn's new brain too), and
+  since #936 a squad deathmatch's other squads ([below](#the-other-team-hunts-in-squad-deathmatch-936-temporary-until-856),
+  temporary). Not the test map's NPCs, the squad or a level's characters: their pictures are main's (below).
 * **Its rank** is EVT_BASE's, 1 (17 while it goes after whoever hurt the bot: below, #951). It runs where `calm` runs
   the base goal: with no contact known, and with contacts known but no fight's event queued (the target pick has given
   its target up). So the fight (EVT_ENEMY_SEEN, 18), a heard shot's GOAL_INVESTIGATE (13, FUN_0004d230's hearing), a
@@ -1160,7 +1160,8 @@ campaign brain: a base goal, which every other goal of the brain outranks.
   * **What stays the game's**: the stun or knock-down a hit gives a bot that knew no enemy (EVT_DAMAGED_NO_ENEMIES, then
     EVT_USER2 at 100), 0.3 s after the hit.
   * **Not** for a hit from its own side or itself, nor for a harm no character does (lava, a fall, a damage plate, a turret's
-    shots). Nor for any other brain: the campaign's characters, the squad and a squad deathmatch's bot squads are as before.
+    shots). Nor for any other brain: the campaign's characters and the squad are as before (a squad
+    deathmatch's other squads have a bot's brain since #936, so it is theirs too).
 * **What it hears of whom it knows of** (#951, Reloaded's own): a noise of the one its hunt is after, or of one it leaves alone, and
   a friend's call about him, are passed over before its brain's step takes them (play_bot_hunt.rs `known`, play_alarm.rs `pass_over`):
   a shot (48), a footstep (52), EVT_ALARM_CLOSE_RANGE and EVT_ALARM_LONG_RANGE (37 and 38; a call names the one it is about or his own
@@ -1738,6 +1739,54 @@ BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="hunter lord" BF_TEST_GOTO=-47.5,-10.1,-47.5,
   (mp4's hunt since #851, above.)
 * **Pickups, health and ammo** are #864, #865 and #866.
 
+## The other team hunts in squad deathmatch (#936, temporary until #856)
+
+**Temporary**: a stop-gap until #856 makes the other team a squad, a leader with three followers, which
+replaces this hunt.
+
+`src/bin/play_bots.rs` (`give_squad_brains`), play.rs (`begin_play`, `spawn_unit`), play_match.rs (`rounds`),
+play_enemies.rs (`driven`), play_nav.rs (`refuse_unwalkable`), play_routes.rs (`search`), play_triggers.rs
+(`warps`). The other team stood at its start points with a test map NPC's fight, and no brain, until it saw
+someone. Every team in the game has a human, whom its AI members follow (#856), so a team that moves on its
+own is Reloaded's own rule.
+
+* **Whose**: every character that a match's squads add to a squad deathmatch (`squad_deathmatch_map`): the
+  other team's four, and the bot squads a hook adds (`BF_MATCH`'s third number, `BF_BOTS_START`). Each gets a
+  deathmatch bot's brain (#854), named `squad bot <n> (<type>)`, as its squad is made, and again when a round
+  makes it again. Not the player's squad, a level's characters, the test map's NPCs or the squads of another
+  multiplayer map.
+* **What they do** is a bot's: 3 s after they're calm they hunt the nearest hostile alive (#810, below), they
+  fight what they see and hear with the campaign brain's goals, and what else this page gives a bot (the
+  close-in, hit-back, the held and edge rules, the recharging gun's hold).
+* **How they move** (`enemies::driven`): the enemies' drive moves any character with a bot's brain, a squad
+  type's too (Brute Force as the other team, a bot squad of theirs), which no drive moved before. It walks and
+  runs by its type's MOTION clips and speeds, as a bot does.
+* **The walk graph** is the level's, which the player's squad walks too, but a bot's search keeps off its links
+  that a character can't walk ([nav/graph.md](../nav/graph.md#a-squad-deathmatchs-bot-links-936-reloadeds-own-temporary-until-856)).
+  Every squad deathmatch map's graph joins the two bases (first routes of 160 m on sdm_e34 to 520 m on sdm_e40),
+  so no team stands.
+* **Teleporter pads** don't warp them (play_triggers.rs `warps`): sdm_e34's, the only ones on these maps, lead
+  to a platform that the walk graph has no way off, where a bot warped by walking onto one stood for the rest
+  of the round. The plates' events run as before.
+* **Not**: no formation, leader or follow (#856), and no grenades (a brain's are its placement's).
+
+**Verified** (`BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, a scratch `BF_SAVES_DIR`, 1280 x 720 at 15 fps): the
+seven squad deathmatch maps, 180 s each, Brute Force against the Feral Hunting Pack and the other way round
+(`BF_MATCH=4,-,0,0,1` and `4,-,0,1,0`), the player standing at the start. The other team set off 3 s into each
+round, sighted the squad 22 to 70 s into it and first hit one of it 24 to 77 s into it; rounds ended and started
+anew with brains again. In 143 minutes of its characters alive: 32 stucks (0.22 a minute; 18 hunting, 13
+strafing in a fight, 1 going after a noise), 2 put on by the held rule (both in a fight on sdm_m03), none held
+at an edge, no fall that hurt and no death in a liquid. They walked off a ledge 16 times, 5 of them drops of 3 m
+or more (all on one way down on sdm_e13). Without the refused links the same runs had 132 stucks, 13 put on, 8 falls
+that hurt (28 hit points in all) and 192 holds at an edge. The deathmatch's bots, for comparison (the seven
+arenas, 7 bots, 180 s, 126 minutes alive): 4 stucks, 1 put on, no fall that hurt, 15 walk-offs, 5 of them drops
+of 3 m or more.
+
+```sh
+BF_MAP=sdm_e34 BF_MATCH=4,-,0,0,1 BF_BRAIN_LOG=1 BF_GOAL_WATCH=1 BF_ROUTE_LOG=1 BF_CAPTURE=cap \
+  BF_CAPTURE_EVERY=450 BF_CAPTURE_FRAMES=2700 cargo run --bin bf_play
+```
+
 ## A fight with nothing to do (#914)
 
 `src/bin/play_bot_close.rs` (`update`, `CloseIn`, `fight_over`, `dead`), play_brain.rs (`think`, `fight_ended`,
@@ -1749,8 +1798,8 @@ frame ([hide.md](hide.md), "An attack goal that can't hide"). A goal that can't 
 points, so bots stood in their fights for tens of seconds. The game's deathmatch has no AI, so what a bot does about it is Reloaded's own: an add-on
 goal in the attack goal's place, on top of the brain it runs, which keeps everything else.
 
-* **Whose**: a deathmatch bot (`Brain::bot`). The campaign, the squad, a squad deathmatch's bot squads and the test
-  map's NPCs are as before.
+* **Whose**: a character with a bot's brain (`Brain::bot`): a deathmatch bot, and since #936 a squad deathmatch's
+  other squads. The campaign, the squad and the test map's NPCs are as before.
 * **When** (`CLOSE_AFTER`, 5 s): it has stood (within `STILL`, 3 m) that long in its fight with a target it can't fire at.
   That is the target pick's own test: the contact's sight ray and muzzle line, its entry's +0x80 bits 3 and 4, which the
   pick's choosers ask of every contact (0x49af0, 0x49a70) and which a bot reads from the world's pair table whatever way it
@@ -1909,8 +1958,9 @@ match with the gun its type lists first.
   rule any round will do, and a stowed gun recharges, so a bot that had fired its LZR-23 dry at a target beyond its other gun's reach had
   it back at the next poll for a round or two, and put it away again at the one after: mp1's Brutus switched at 174.00, 176.06, 180.20
   and 182.26 s. #931 asks that no bot flips between its guns. Half is a choice: the LZR-23's 25 rounds take 31 s to come back and last
-  10 s of fire. The squad and the squad deathmatch's teams keep the game's rule, flips and all
-  ([squad/weapon-poll.md](../squad/weapon-poll.md#verified)).
+  10 s of fire. The squad keeps the game's rule, flips and all
+  ([squad/weapon-poll.md](../squad/weapon-poll.md#verified)); a squad deathmatch's other squads, with a bot's brain
+  since #936, hold as the bots do.
 * **With the close-in** ([#914](#a-fight-with-nothing-to-do-914)): a bot whose stowed gun reaches its target switches before the close-in's
   5 s of standing are up, as a poll comes every 2 s, and the close-in reads the reach of the gun in hand each frame, so the count starts
   again. Its start waits for a switch under way: the new gun decides. Where neither gun reaches it walks as before, and a switch on the
