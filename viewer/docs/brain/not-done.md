@@ -114,7 +114,13 @@
   points (the reach from the owner's position record to the target's; the fov test, 0x3d300,
   from the head node's place, char+0x3e8, along its matrix's Z column at the target's root
   node: the demo keeps its eye and looks along its aim or facing, at the target's hips); the ray
-  cast at once when a contact is added or in GOAL_ATTACK_COVER's update. (EVT_SHOT_BLOCKAGE's
+  cast at once when a contact is added or in GOAL_ATTACK_COVER's update; a body lying dead or thrown
+  as a third character in the muzzle corridor (the game's meets its ragdoll, 0x1148f0); the refused gun's sinking to
+  the character's own view after 0.2 s (#923, [sight-and-contacts.md](sight-and-contacts.md)); **the squad's
+  EVT_SHOT_BLOCKED_BY_FRIEND** (34, to the shooter whose round struck one of its squad), which draws GOAL_REPOSITION_LOS_TO_TGT in Cover Me
+  and Fire At Will ([alert-and-the-fight.md](alert-and-the-fight.md)): the squad here runs none of the attack goals, so a member
+  that has struck Tex with its line to the target's head clear stays where it is and can strike him again; what steps aside instead is the
+  one in **your** line (`squad_ai`'s FIRE_LANE, Reloaded's own). (EVT_SHOT_BLOCKAGE's
   goal, REPOSITION_LOS_TO_TGT, runs since #385's third round: [vary.md](vary.md).) And what the
   two takes show that the ray and the corridor don't
   explain: take07's first-patrol leader stands ~41 m from Tex and fires from 0.4 s after it's

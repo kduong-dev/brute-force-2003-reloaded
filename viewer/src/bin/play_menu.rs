@@ -48,8 +48,9 @@
 //! and on the editor's CREATE LEVEL a level's grounds at a time (#309); on the editor's
 //! LOAD LEVEL Delete / the pad's X (delete; R isn't, the product owner's call) and Y / the pad's Y
 //! (rename), its question's Y and N, and the rename's and CREATE LEVEL's name's typing (play_editor_menu.rs), and
-//! HOST SESSION's SESSION NAME's typing (#788: letters, Backspace, Enter, Esc); on JOIN SESSION's list Y / the pad's Y
-//! (Enter Code) and its ENTER CODE's typing (#789); the mouse picks and clicks (the main menu, the
+//! HOST SESSION's SESSION NAME's typing (#788: letters, Backspace, Enter, Esc), and ENTER NAME's, the campaign's
+//! and the profile's (#878: the same keys, its START as A, its letters capitals); on JOIN SESSION's list Y /
+//! the pad's Y (Enter Code) and its ENTER CODE's typing (#789); the mouse picks and clicks (the main menu, the
 //! MULTIPLAYER submenu, the mode's panel and its SELECT MISSION carousel, the campaign path's screens, OPTIONS,
 //! the editor's menu, and, #874, the BOTS page and DEATHMATCH RULES' BOTS row), and its wheel scrolls SELECT
 //! MISSION's carousel (up previous, down next)
@@ -61,7 +62,8 @@
 //! Test hook BF_MENU_PRESS=<key>@<s>[:<held s>][;...] presses keys (a, b, x, up, down, left, right,
 //! start, tab_prev, tab_next; the editor's menu's y, n, delete, erase, done, and type=<text>, its
 //! letters typed as they are: no `;`, `,` or `@` in it; erase, done and type= on SESSION NAME too,
-//! #788, and y, erase, done and type= on JOIN SESSION's list and ENTER CODE, #789) that many seconds
+//! #788, and on ENTER NAME, #878, and y, erase, done and type= on JOIN SESSION's list and ENTER CODE,
+//! #789) that many seconds
 //! after the menu first opens,
 //! a direction with a held time staying down that long (and repeating: `right@2.0:1.5`); a press
 //! with `p<n>:` before it (n 1 to 4, `p2:start@9.5`) is device n's, a simulated pad, and one without
@@ -75,7 +77,7 @@
 //! them, then it quits); BF_MENU_FRAMES=<n> quits after n menu frames.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bevy::{
@@ -89,6 +91,7 @@ use bevy::{
 
 use bf_viewer::bf::boot_screen::{self, Pulse};
 use bf_viewer::bf::character::{Game, GameCharacter, LEVEL_DEATHMATCH, LEVEL_SQUAD_DEATHMATCH};
+use bf_viewer::bf::gameflags::GameFlags;
 // (the game's data folder and the files made from the disc, the movies: the lib's lookup, #762)
 use bf_viewer::game_dir::{self, converted, Trouble};
 
@@ -812,7 +815,7 @@ pub fn plugin(app: &mut App) {
 }
 
 /// BF_MENU_PRESS's typing key (#309): `type=<text>` types the text, as the keyboard's letters do on
-/// the map editor menu's rename (play_editor_menu.rs).
+/// the pages that type (the map editor menu's rename, SESSION NAME, ENTER CODE and ENTER NAME).
 const TYPE: &str = "type=";
 
 /// One of BF_MENU_PRESS's presses (see the module notes): the hook's device that presses it (#787: 1
@@ -1126,13 +1129,15 @@ struct Asked {
     y: bool,
     n: bool,
     delete: bool,
-    /// the rename's Backspace (a letter off), Enter (the name taken: the pad's START too) and the
-    /// letters typed
+    /// the rename's and the other typing pages' Backspace (a letter off), Enter (the name taken: the
+    /// pad's START too, but on ENTER NAME) and the letters typed
     erase: bool,
     done: bool,
     typed: String,
-    /// the directions are a held key's repeats, not a press (#882, play_menu_repeat.rs): a list stops at
-    /// its end without the error sound a press there gives
+    /// the directions are a held key's repeats, not a press (#882, play_menu_repeat.rs): a repeat that has
+    /// nothing to do is silent where a press gives the error sound (SELECT MISSION with no maps, CREATE LEVEL's
+    /// Name row, the DEMOS launcher's list's ends), and one that changes nothing leaves the screen as it is
+    /// (`input`)
     repeat: bool,
 }
 
@@ -1293,13 +1298,15 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<(E
     let locked = |a: u32| cheat.locks(unlocks.as_deref(), a);
     // the map editor's menu (#309): the rename types (`read_keys`); the letters typed are its own (none
     // kept from a screen before it). Its ground textures come in for CREATE LEVEL; the wheel scrolls its lists.
-    // HOST SESSION's SESSION NAME (#788) and JOIN SESSION's ENTER CODE (#789) type as the rename does
+    // HOST SESSION's SESSION NAME (#788) and JOIN SESSION's ENTER CODE (#789) type as the rename does, and so
+    // does ENTER NAME, the campaign's and the profile's (#878)
     let page = match menu.screen {
         Screen::Editor(p) => Some(p),
         _ => None,
     };
-    let typing = page.is_some_and(editor_menu::typing) || host::typing(menu.screen) || join::typing(menu.screen);
-    let typed = if typing { editor.typed() } else { editor.skip_typing(); String::new() };
+    let typing = page.is_some_and(editor_menu::typing) || host::typing(menu.screen) || join::typing(menu.screen)
+        || campaign::typing(menu.screen);
+    let typed = if typing { editor.typed(&keys) } else { editor.skip_typing(); String::new() };
     if editor.scan(page == Some(editor_menu::Page::Create)) && page == Some(editor_menu::Page::Create) {
         menu.set_changed();
     }
@@ -1326,7 +1333,9 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<(E
     repeats.arm(&mut frame, time.elapsed(), time.delta());
     let (mut asked, held) = frame.merged();
     asked.wheel = wheel;
-    if asked.start && typing {
+    // (the pad's START is DONE on the pages that type, but ENTER NAME, where it presses the key selected as A
+    // does, as before its field typed: #878)
+    if asked.start && typing && !campaign::typing(menu.screen) {
         asked.start = false;
         asked.done = true;
     }
@@ -1495,6 +1504,14 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<(E
         if left == options::Leave::GameFolder {
             menu.folder = FolderSetup::Asked;
         }
+        // PROFILE OPTIONS' A (#771): SELECT PROFILE without the built-ins (only with game-options' data, which
+        // drew the screen)
+        if left == options::Leave::Profiles {
+            if let Some(cm) = path.cm() {
+                let (keep, _) = opts.profiles();
+                campaign::open_profile_list(&mut commands, &sfx, &mut menu, cm, &keep.profiles);
+            }
+        }
         return;
     }
     if menu.screen == Screen::Campaign(campaign::Step::ProfileOptions) {
@@ -1535,9 +1552,9 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<(E
     }
     // (the screen takes the frame. A press is taken on the menu itself, each screen marking it changed as it
     // writes, which lays the screen out again (`build`); a held direction's repeat is written past the change
-    // detection, the menu marked only if the repeat changed it: one that changes nothing, at a list's end or
-    // in a direction the screen doesn't take, would else lay the screen out again at every step and start
-    // its echo over, #882)
+    // detection, the menu marked only if the repeat changed it: one that changes nothing, at a listbox's or a
+    // limit's end or in a direction the screen doesn't take, would else lay the screen out again at every step
+    // and start its echo over, #882)
     let mut take = |mut menu: &mut dyn std::ops::DerefMut<Target = Menu>| match menu.screen {
         Screen::Title => {
             // (DEMOS only with the launcher there: `title_items`)
@@ -1545,16 +1562,11 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<(E
             if menu.title >= items {
                 menu.title = items - 1;
             }
-            if asked.up || asked.down {
-                let to = if asked.up { menu.title.checked_sub(1) } else { Some(menu.title + 1).filter(|&i| i < items) };
-                match to {
-                    Some(i) => {
-                        menu.title = i;
-                        play(&mut commands, &sfx, SND_MOVE);
-                    }
-                    // (a held direction stops there in silence, #882)
-                    None if asked.repeat => {}
-                    None => play(&mut commands, &sfx, SND_ERROR),
+            let mut pick = menu.title;
+            if campaign::step_pick(&mut commands, &sfx, &mut pick, items, &asked) {
+                // (with START alone there nothing moves, and the title isn't laid out again)
+                if pick != menu.title {
+                    menu.title = pick;
                 }
             } else if asked.select && menu.title == 1 {
                 demos::open(&mut menu);
@@ -1568,16 +1580,9 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<(E
             }
         }
         Screen::Main => {
-            if asked.up || asked.down {
-                let to = if asked.up { menu.main.checked_sub(1) } else { Some(menu.main + 1).filter(|&i| i < MAIN.len()) };
-                match to {
-                    Some(i) => {
-                        menu.main = i;
-                        play(&mut commands, &sfx, SND_MOVE);
-                    }
-                    None if asked.repeat => {}
-                    None => play(&mut commands, &sfx, SND_ERROR),
-                }
+            let mut pick = menu.main;
+            if campaign::step_pick(&mut commands, &sfx, &mut pick, MAIN.len(), &asked) {
+                menu.main = pick;
             } else if asked.select && MAIN[menu.main].0 == Say::Game(S_CREDITS) {
                 play(&mut commands, &sfx, SND_SELECT);
                 start_credits(&mut commands);
@@ -1805,14 +1810,42 @@ fn start_editor(commands: &mut Commands, menu: &mut Menu, next: &mut NextState<s
     editor_menu::test_level(commands, menu, next);
 }
 
-/// Starting up: the game data (and the menu's, and the opening movies) being read on a thread; or
-/// what stopped it (no files, or files that didn't read: play_game_files.rs, #762).
+/// What the boot's thread says (`boot_thread`), in turn.
+enum BootSays {
+    /// where it looked for the game's files, and the boot screen's blocks from the default.xbe beside them
+    Looked(Looked),
+    /// the game data (and the menu's, and the opening movies) read, or what stopped it (no files, or files
+    /// that didn't read: play_game_files.rs, #762) with the folder an import writes into
+    /// (`import::offered`, which reads folders too)
+    Read(Result<Booted, (Trouble, Option<PathBuf>)>),
+}
+
+/// The thread's look for the game's files (`boot_thread`'s first word).
+struct Looked {
+    /// the folder of the copy found (the one its data folder is in), None when there is none
+    present: Option<PathBuf>,
+    /// default.xbe beside the data folder, found or not
+    xbe: PathBuf,
+    /// the boot screen's block at each of the pulse's frames (None: no file, or no pictures in it)
+    blocks: Option<Vec<Vec<u8>>>,
+}
+
+/// Starting up: the boot's thread under way, and what it has said so far.
 #[derive(Resource)]
-struct Booting(std::sync::Mutex<std::sync::mpsc::Receiver<Result<Booted, Trouble>>>);
+struct Booting {
+    /// what it says (`BootSays`), as it says it
+    says: std::sync::Mutex<std::sync::mpsc::Receiver<BootSays>>,
+    /// when it started
+    since: std::time::Instant,
+    /// its look's answer once there is one (`Looked::present`)
+    found: Option<Option<PathBuf>>,
+    /// what the boot screen says while the look takes long (`waiting`)
+    words: Option<Entity>,
+}
 
 /// An image named first on the command line (an .iso dropped on the exe, play_import.rs `named`,
-/// #763): `finish_boot` puts the first-run setup up with it (play_setup.rs, #801) before the boot reads
-/// anything.
+/// #763): `finish_boot` puts the first-run setup up with it (play_setup.rs, #801) once the boot's thread
+/// has looked for the files, and before the boot reads anything.
 #[derive(Resource)]
 struct ImportFirst(std::path::PathBuf);
 
@@ -1823,7 +1856,17 @@ struct Booted {
     briefing: super::briefing::BriefingData,
     /// the font records' atlases (play_fonts.rs)
     fonts: super::fonts::FontData,
+    /// the DNA unlocks' defaults, common's (play_unlocks.rs `install`)
+    unlocks: Result<GameFlags, String>,
 }
+
+/// How long `start_boot` waits for its thread's look before the window goes on without it (#872;
+/// Reloaded's own): a local folder answers in milliseconds, so the boot screen's pictures are up in the
+/// first frame as before, and an unreachable network folder, which answers after some 21 s, holds the
+/// window no longer than this.
+const LOOK_WAIT: std::time::Duration = std::time::Duration::from_millis(250);
+/// How long the look is out before the boot screen says what it waits for (#872; Reloaded's own).
+const LOOK_WORDS_AFTER: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// An opening movie: its frames and its sound.
 struct Clip {
@@ -1879,7 +1922,7 @@ fn intro_wanted() -> bool {
 }
 
 /// Start up: the boot screen straight away, and the game data, the menu's and the opening
-/// movies read on a thread.
+/// movies read on a thread, which looks for them first.
 fn start_boot(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     commands.insert_resource(ClearColor(Color::BLACK));
     commands.spawn((Camera2d, BootPart));
@@ -1896,42 +1939,77 @@ fn start_boot(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     let boot = commands.spawn((Node { position_type: PositionType::Absolute, width: Val::Px(SCREEN.x), height: Val::Px(SCREEN.y), ..default() },
                                ChildOf(screen))).id();
     commands.insert_resource(BootScreen(boot));
-    // (the boot screen's pictures: default.xbe's own, beside the data folder as on the disc, #381;
-    // the block drawn at each of the pulse's eight frames, 1:1 on the 640 x 480 screen; without the
-    // file the screen stays black)
-    let xbe = game_dir::data_dir().join("..").join("default.xbe");
-    match std::fs::read(&xbe).ok().and_then(|file| boot_screen::pictures(&file, boot_screen::ENGLISH)) {
-        Some(pictures) => {
-            let (w, h) = boot_screen::BLOCK;
-            let frames: Vec<Handle<Image>> = (0..boot_screen::FRAMES).map(|frame| {
-                let mut image = Image::new(Extent3d { width: w, height: h, depth_or_array_layers: 1 }, TextureDimension::D2,
-                                           boot_screen::block(&pictures, frame), TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::default());
-                image.sampler = ImageSampler::nearest();
-                images.add(image)
-            }).collect();
-            let (x, y) = boot_screen::AT[0];
-            let picture = commands.spawn((ImageNode::new(frames[0].clone()), Node {
-                position_type: PositionType::Absolute, left: Val::Px(x as f32), top: Val::Px(y as f32),
-                width: Val::Px(w as f32), height: Val::Px(h as f32), ..default()
-            }, Visibility::Hidden, ChildOf(boot))).id();
-            commands.insert_resource(BootPulse { pulse: Pulse::default(), clock: std::time::Duration::ZERO, next: 0, frames, picture });
-        }
-        None => eprintln!("menu: no boot screen: {} isn't there or has no boot pictures (see docs/menu.md)", game_dir::shown(&xbe)),
+    // (an image named on the command line goes to the first-run setup first, #763, #801, once the thread has
+    // looked for the files, which its first page names: `finish_boot`)
+    let named = super::import::named();
+    let mut booting = boot_thread(named.is_none());
+    if let Some(source) = named {
+        commands.insert_resource(ImportFirst(source));
     }
-    // (an image named on the command line goes to the first-run setup first, #763, #801)
-    match super::import::named() {
-        Some(source) => commands.insert_resource(ImportFirst(source)),
-        None => commands.insert_resource(boot_thread()),
+    // (a look at a local folder answers at once, and the boot screen goes up with its pictures in the first
+    // frame, as before; one at a folder that can't be reached takes some 21 s, on the thread, while the window
+    // shows: #872)
+    if let Some(BootSays::Looked(looked)) = booting.says.get_mut().ok().and_then(|says| says.recv_timeout(LOOK_WAIT).ok()) {
+        booting.found = Some(looked.present.clone());
+        boot_pictures(&mut commands, &mut images, boot, &looked);
     }
+    commands.insert_resource(booting);
 }
 
-/// The boot's thread, started: the game data, the menu's and the opening movies read (`start_boot`;
-/// again once an import has put the files in, `finish_boot`).
-fn boot_thread() -> Booting {
+/// The boot screen's pictures put up on `boot` from the thread's look (#381): default.xbe's own, the block
+/// drawn at each of the pulse's eight frames, 1:1 on the 640 x 480 screen; without the file, or its
+/// pictures, the screen stays black.
+fn boot_pictures(commands: &mut Commands, images: &mut Assets<Image>, boot: Entity, looked: &Looked) {
+    let Some(blocks) = &looked.blocks else {
+        eprintln!("menu: no boot screen: {} isn't there or has no boot pictures (see docs/menu.md)", game_dir::shown(&looked.xbe));
+        return;
+    };
+    let (w, h) = boot_screen::BLOCK;
+    let frames: Vec<Handle<Image>> = blocks.iter().map(|block| {
+        let mut image = Image::new(Extent3d { width: w, height: h, depth_or_array_layers: 1 }, TextureDimension::D2, block.clone(),
+                                   TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::default());
+        image.sampler = ImageSampler::nearest();
+        images.add(image)
+    }).collect();
+    let (x, y) = boot_screen::AT[0];
+    let picture = commands.spawn((ImageNode::new(frames[0].clone()), Node {
+        position_type: PositionType::Absolute, left: Val::Px(x as f32), top: Val::Px(y as f32),
+        width: Val::Px(w as f32), height: Val::Px(h as f32), ..default()
+    }, Visibility::Hidden, ChildOf(boot))).id();
+    commands.insert_resource(BootPulse { pulse: Pulse::default(), clock: std::time::Duration::ZERO, next: 0, frames, picture });
+}
+
+/// The boot's thread, started (`start_boot`; again once an import has put the files in, or for Look again,
+/// `finish_boot`): the lookup, said at once with the boot screen's pictures (`Looked`), then, with `load`, the
+/// game data, the menu's, the DNA unlocks' defaults and the opening movies read (`Read`). All of it off the
+/// window's thread, since a game folder on a network share that can't be reached holds each look some 21 s
+/// (#872, #873). With nobody listening (a look not waited for), it stops.
+fn boot_thread(load: bool) -> Booting {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        // (no data folder, or one that didn't read: what `finish_boot` says, #762)
-        let booted = game_dir::find().map_err(Trouble::Missing).and_then(|dir| Game::load(&dir).map(|mut game| {
+        let found = game_dir::find();
+        let data = found.as_ref().map_or_else(|missing| missing.expected.clone(), Clone::clone);
+        // (the boot screen's pictures: default.xbe's own, beside the data folder as on the disc, #381)
+        let xbe = data.join("..").join("default.xbe");
+        let blocks = std::fs::read(&xbe).ok().and_then(|file| boot_screen::pictures(&file, boot_screen::ENGLISH))
+            .map(|pictures| (0..boot_screen::FRAMES).map(|frame| boot_screen::block(&pictures, frame)).collect());
+        let present = found.is_ok().then(|| data.parent().map_or_else(|| data.clone(), Path::to_path_buf));
+        if tx.send(BootSays::Looked(Looked { present, xbe, blocks })).is_err() {
+            // (Look again given up before the folder answered: play_setup.rs `abandon_look`, #873)
+            println!("menu: the look for the game's files answered after it was given up: not used");
+            return;
+        }
+        if !load {
+            return;
+        }
+        // (a player's run, whose check `main` left to this look: play_game_files.rs `check`)
+        if let Ok(dir) = &found {
+            if super::game_files::screen_wanted(true) {
+                super::game_files::say_gaps(dir);
+            }
+        }
+        // (no data folder, or one that didn't read: what `booted` says, #762)
+        let booted = found.map_err(Trouble::Missing).and_then(|dir| Game::load(&dir).map(|mut game| {
             let menu = gather(&mut game, &dir);
             let briefing = super::briefing::gather(&mut game);
             let fonts = super::fonts::gather(&mut game);
@@ -1947,53 +2025,123 @@ fn boot_thread() -> Booting {
             } else {
                 vec![]
             };
-            Booted { menu, movies, briefing, fonts }
+            Booted { menu, movies, briefing, fonts, unlocks: super::saves::SaveDefaults::unlocks(&dir) }
         }).map_err(|error| Trouble::Unreadable { data: dir, error }));
-        let _ = tx.send(booted);
+        let _ = tx.send(BootSays::Read(booted.map_err(|trouble| (trouble, super::import::offered()))));
     });
-    Booting(std::sync::Mutex::new(rx))
+    Booting { says: std::sync::Mutex::new(rx), since: std::time::Instant::now(), found: None, words: None }
 }
 
-/// The game data is in: install the menu's; the boot screen goes (`leave_boot`). Or it isn't (#762,
-/// play_game_files.rs): a run with no screen for a player (`screen_wanted`: a test run, BF_SETTINGS
-/// set, a BF_EDITOR_ hook) says so and exits with 1, a player's gets the first-run setup (#801,
-/// play_setup.rs) in the boot screen's place, which stays up (its input and the drops read here, each
-/// frame: `wait`). Once its copy is in and the player presses Play (#763's import, its front the
-/// setup's), the boot runs again behind it (`Screen::Boot`: the DNA unlocks read again first, as the
-/// app read them before there were files, play_unlocks.rs `reload`); the setup goes once it has read
-/// them (`take_down`). An image named on the command line (`ImportFirst`) puts the setup up with it
-/// before the first boot. A BF_MISSING_SHOT run whose files read has no setup to save, and exits with
-/// 1 (`files_read`).
+/// The boot each frame: what its thread has said, its look (`heard_look`) then what it read (`booted`).
+/// Nothing is read on this thread, so the window keeps drawing and taking input while a look takes long
+/// (#872, #873). While the first-run setup is up (#801, play_setup.rs) it runs here too (its input and the
+/// drops read each frame: `wait`), and once its copy is in and the player presses Play (#763's import, its
+/// front the setup's), the boot runs again behind it (`Screen::Boot`); the setup goes once it has read the
+/// files (`take_down`). An image named on the command line (`ImportFirst`) puts the setup up with it before
+/// the boot reads anything. A BF_MISSING_SHOT run whose files read has no setup to save, and exits with 1
+/// (`files_read`).
 fn finish_boot(world: &mut World) {
-    if let Some(ImportFirst(source)) = world.remove_resource::<ImportFirst>() {
+    // (an image named first: the setup with it, once the thread has looked for the files, which its first
+    // page names)
+    if world.contains_resource::<ImportFirst>() {
+        if let Some(BootSays::Looked(looked)) = hear(world) {
+            heard_look(world, looked);
+        }
+        let Some(present) = world.get_resource::<Booting>().and_then(|b| b.found.clone()) else {
+            waiting(world);
+            return;
+        };
+        let Some(ImportFirst(source)) = world.remove_resource::<ImportFirst>() else { return };
+        world.remove_resource::<Booting>();
         drop_boot_screen(world);
         let screen = world.resource::<Ui>().screen;
-        super::game_files::import_first(world, screen, source);
+        super::game_files::import_first(world, screen, source, present);
         return;
     }
     use super::game_files::Screen as Files;
     match super::game_files::wait(world) {
-        Files::Up => return,
+        // (up, and no boot asked for: a Look again given up for Next or a drop, its thread's answer not waited
+        // for, so that it can't undo what was chosen since, #873)
+        Files::Up => {
+            world.remove_resource::<Booting>();
+            return;
+        }
         // (`Start`: the image named first didn't import and the files are there, the screen gone)
         Files::Boot | Files::Start => {
-            super::unlocks::reload(world);
-            world.insert_resource(boot_thread());
+            world.insert_resource(boot_thread(true));
             return;
         }
         Files::Off | Files::Booting => {}
     }
-    let got = world.get_resource::<Booting>().and_then(|b| b.0.lock().ok().and_then(|r| r.try_recv().ok()));
-    let Some(got) = got else { return };
-    world.remove_resource::<Booting>();
-    let booted = match got {
+    while let Some(said) = hear(world) {
+        match said {
+            BootSays::Looked(looked) => heard_look(world, looked),
+            BootSays::Read(read) => {
+                world.remove_resource::<Booting>();
+                booted(world, read);
+                return;
+            }
+        }
+    }
+    waiting(world);
+}
+
+/// What the boot's thread has said next, if it has.
+fn hear(world: &World) -> Option<BootSays> {
+    world.get_resource::<Booting>().and_then(|b| b.says.lock().ok().and_then(|says| says.try_recv().ok()))
+}
+
+/// The thread's look has answered: the words that said it was looking gone, and the boot screen's pictures
+/// up if the screen is still there (`start_boot` had them when the look was quick).
+fn heard_look(world: &mut World, looked: Looked) {
+    let words = world.get_resource_mut::<Booting>().and_then(|mut booting| {
+        booting.found = Some(looked.present.clone());
+        booting.words.take()
+    });
+    if let Some(words) = words {
+        if let Ok(words) = world.get_entity_mut(words) {
+            words.despawn();
+        }
+    }
+    // (Look again's look: the setup's page goes on to "Starting the game..." when it found the files, #873)
+    super::setup::looked(world, looked.present.is_some());
+    if let Some(boot) = world.get_resource::<BootScreen>().map(|b| b.0) {
+        world.resource_scope(|world, mut images: Mut<Assets<Image>>| boot_pictures(&mut world.commands(), &mut images, boot, &looked));
+        world.flush();
+    }
+}
+
+/// While the look takes long (`LOOK_WORDS_AFTER`), the boot screen says what it waits for (#872: a folder on
+/// a network share that can't be reached holds it some 21 s, on a black screen without default.xbe's
+/// pictures).
+fn waiting(world: &mut World) {
+    let Some(boot) = world.get_resource::<BootScreen>().map(|b| b.0) else { return };
+    if world.get_resource::<Booting>().is_none_or(|b| b.found.is_some() || b.words.is_some() || b.since.elapsed() < LOOK_WORDS_AFTER) {
+        return;
+    }
+    // (the folder looked in first that can take this long: BF_DATA_DIR's, else the player's copy's)
+    let lookup = game_dir::Lookup::current();
+    let folder = lookup.hook.clone().or_else(|| lookup.home());
+    let words = super::setup_look::waiting_words(world, boot, folder.as_deref());
+    if let Some(mut booting) = world.get_resource_mut::<Booting>() {
+        booting.words = Some(words);
+    }
+}
+
+/// The boot's read is in: the menu's installed, the DNA unlocks over their defaults (play_unlocks.rs
+/// `install`), and the boot screen goes (`leave_boot`). Or it isn't (#762, play_game_files.rs): a run with
+/// no screen for a player (`screen_wanted`: a test run, BF_SETTINGS set, a BF_EDITOR_ hook) says so and
+/// exits with 1, a player's gets the first-run setup (#801, play_setup.rs) in the boot screen's place.
+fn booted(world: &mut World, read: Result<Booted, (Trouble, Option<PathBuf>)>) {
+    let booted = match read {
         Ok(booted) => booted,
-        Err(trouble) => {
+        Err((trouble, offered)) => {
             if !super::game_files::screen_wanted(true) {
                 super::game_files::fail(&trouble);
             }
             drop_boot_screen(world);
             let screen = world.resource::<Ui>().screen;
-            super::game_files::show(world, screen, &trouble);
+            super::game_files::show(world, screen, &trouble, offered.as_deref());
             return;
         }
     };
@@ -2001,6 +2149,7 @@ fn finish_boot(world: &mut World) {
     // the import's screen, if there was one, goes as the menu comes in)
     super::game_files::files_read(world);
     super::game_files::take_down(world);
+    super::unlocks::install(world, booted.unlocks);
     install(world, booted.menu);
     super::briefing::install(world, booted.briefing);
     super::fonts::install(world, booted.fonts);
@@ -2342,12 +2491,18 @@ fn open_menu(mut commands: Commands, mut images: ResMut<Assets<Image>>, media: R
     commands.insert_resource(menu);
 }
 
-/// A map starts: the menu goes (its UI scale with it: the HUD lays itself out).
-fn close_menu(mut commands: Commands, parts: Query<Entity, With<MenuPart>>, mut scale: ResMut<UiScale>) {
+/// A map starts: the menu goes (its UI scale with it: the HUD lays itself out), and the profile in force's saved
+/// options are in force, whatever PROFILE OPTIONS left without its A or B (#771: `Profiles::end_edit`; no way off
+/// the page needs it today).
+fn close_menu(mut commands: Commands, parts: Query<Entity, With<MenuPart>>, mut scale: ResMut<UiScale>,
+              profiles: Option<ResMut<super::profiles::Profiles>>, settings: Option<ResMut<super::Settings>>) {
     for e in &parts {
         commands.entity(e).despawn();
     }
     scale.0 = 1.0;
+    if let (Some(mut profiles), Some(mut settings)) = (profiles, settings) {
+        profiles.end_edit(&mut settings);
+    }
 }
 
 /// Whether a front-end sound starts: false under `BF_MUTE` (#447: the front end didn't read it, so a
@@ -3001,12 +3156,13 @@ fn b_target(screen: Screen) -> Option<Screen> {
 /// forward as one entered at the title does: B there is a step back, and A on the main menu
 /// afterwards a step forward. On HOST SESSION's path (#788) some screens have a second parent
 /// (`host::parent`: SELECT PROFILE's the mode's panel, SELECT MISSION's and SELECT CAMPAIGN's
-/// SESSION NAME), so the ancestors are every tree's (a screen is seen once).
+/// SESSION NAME), and SELECT PROFILE opened from OPTIONS has OPTIONS (`options_parent`), so the ancestors
+/// are every tree's (a screen is seen once).
 fn stepped_back(from: Option<Screen>, to: Screen) -> bool {
     let mut left: Vec<Screen> = from.into_iter().collect();
     let mut seen: Vec<Screen> = vec![];
     while let Some(at) = left.pop() {
-        for up in [b_target(at), host::parent(at)].into_iter().flatten() {
+        for up in [b_target(at), host::parent(at), options_parent(at)].into_iter().flatten() {
             if up == to {
                 return true;
             }
@@ -3017,6 +3173,12 @@ fn stepped_back(from: Option<Screen>, to: Screen) -> bool {
         }
     }
     false
+}
+
+/// SELECT PROFILE's other parent: OPTIONS, whose PROFILE tab opens it without the built-ins (#771,
+/// play_campaign_menus.rs `open_profile_list`), B going back there.
+fn options_parent(screen: Screen) -> Option<Screen> {
+    (screen == Screen::Campaign(campaign::Step::Profile)).then_some(Screen::Options)
 }
 
 /// The app's time for the menus' animations (s): `time.elapsed_secs()`, or under `BF_CAPTURE` the
@@ -3174,8 +3336,8 @@ fn animate(mut commands: Commands, time: Res<Time>, clock: Res<Clock>, assets: O
 /// 1's squad; `bots`, the BOTS page of a local deathmatch (#809): n bots, 1 to 7, 7 by default, its rows
 /// as they start; `main`: 0 CAMPAIGN, 1 MULTIPLAYER, 2 EDITOR, 3 OPTIONS, 4 CREDITS; `multiplayer`, the
 /// submenu: 0 DEATHMATCH, 1 SQUAD DEATHMATCH, 2 PLATOON; `dm` and `sdm`, SELECT MISSION: the map; `editor`: the main
-/// menu on EDITOR; `options`, the settings: the tab, 0 AUDIO .. 4 LANGUAGE, 5 GAME FILES, a tab without rows
-/// giving the first with; the map editor's menu's (#309, play_editor_menu.rs `for_shot`):
+/// menu on EDITOR; `options`, the settings: the tab, 0 AUDIO .. 4 LANGUAGE, 5 GAME FILES, 6 PROFILE, a tab
+/// without rows giving the first with; the map editor's menu's (#309, play_editor_menu.rs `for_shot`):
 /// `editor_menu` its entry, `editor_create` its ground choice (0 the checker), `editor_name` the same
 /// with its Name row's keyboard open (#690), `editor_load`,
 /// `editor_delete` (the question up) and `editor_rename` the saved map, `editor_import` the level;
@@ -3429,9 +3591,11 @@ mod text_entry;
 mod devices;
 use devices::Device;
 
-/// The held directions' repeat on every screen but OPTIONS' own (#882).
+/// The held directions' repeat on every screen but OPTIONS' own (#882), and on the pause menu's rows (#950:
+/// `HeldRows`).
 #[path = "play_menu_repeat.rs"]
 mod repeat;
+pub(crate) use repeat::{HeldRows, UpDown};
 
 #[cfg(test)]
 mod tests {
@@ -3483,6 +3647,10 @@ mod tests {
                                     (c(Step::Profile), true), (c(Step::ProfileBox), false), (c(Step::Profile), true), (c(Step::ProfileName), false),
                                     (c(Step::Profile), true), (c(Step::ProfileName), false), (c(Step::ProfileBox), false), (c(Step::Profile), true),
                                     (c(Step::ProfileName), false), (c(Step::ProfileOptions), false), (c(Step::Profile), true)]);
+        // (OPTIONS' list, #771: A on OPTIONS a step forward, its pages as the campaign path's, B back to OPTIONS)
+        walk(Some(Screen::Options), &[(c(Step::Profile), false), (c(Step::ProfileOptions), false), (c(Step::Profile), true), (Screen::Options, true),
+                                      (c(Step::Profile), false), (c(Step::ProfileName), false), (c(Step::ProfileOptions), false), (c(Step::Profile), true),
+                                      (Screen::Options, true), (Screen::Main, true)]);
     }
 
     /// The review's round 3 failing path: a front end entered part-way down. A run started in a map
@@ -3703,29 +3871,74 @@ mod tests {
         assert_eq!(frames[4], (vec![], true));
     }
 
-    /// A list's end (the menus' `campaign::step_pick`) gives the error sound on a press and none on a
-    /// held direction's repeat (#882), which moves nothing either; inside the list a repeat moves with the
-    /// move sound as a press does. The sounds are those asked of `play` (`asked_sounds`), so the test says
-    /// the same under BF_MUTE, which spawns none.
+    /// The menus' lists (`campaign::step_pick`) go round at their ends, as the game's menus do (0x100250 through
+    /// FUN_000ffca0 and FUN_000ffc40; #950), with the move sound, on a press and on a held direction's repeat
+    /// alike; a list of one, or of none, moves and sounds nothing. A press of neither isn't the list's. The
+    /// sounds are those asked of `play` (`asked_sounds`), so the test says the same under BF_MUTE, which spawns
+    /// none.
     #[test]
-    fn a_held_direction_stops_at_an_end_in_silence() {
+    fn a_list_goes_round_at_its_ends() {
         use bevy::ecs::system::RunSystemOnce;
         let mut world = World::new();
         world.insert_resource(Sfx([SND_ERROR, SND_MOVE].map(|s| (s, (Handle::default(), 1.0))).into_iter().collect()));
         asked_sounds();
-        // (each step's pick and the sounds it asked for)
-        let mut step = |from: usize, repeat: bool| -> (usize, Vec<u32>) {
+        // (whether a step was taken from `from` in a list of `n`, the pick after it and the sounds it asked for)
+        let mut step = |from: usize, n: usize, asked: Asked| -> (bool, usize, Vec<u32>) {
+            let (taken, pick) = world.run_system_once(move |mut commands: Commands, sfx: Res<Sfx>| {
+                let mut pick = from;
+                (campaign::step_pick(&mut commands, &sfx, &mut pick, n, &asked), pick)
+            }).expect("step_pick");
+            (taken, pick, asked_sounds())
+        };
+        for repeat in [false, true] {
+            let (up, down) = (Asked { up: true, repeat, ..default() }, Asked { down: true, repeat, ..default() });
+            assert_eq!(step(0, 3, down.clone()), (true, 1, vec![SND_MOVE]), "down the list");
+            assert_eq!(step(2, 3, up.clone()), (true, 1, vec![SND_MOVE]), "up the list");
+            assert_eq!(step(2, 3, down.clone()), (true, 0, vec![SND_MOVE]), "from the last to the first");
+            assert_eq!(step(0, 3, up.clone()), (true, 2, vec![SND_MOVE]), "from the first to the last");
+            for n in [0, 1] {
+                assert_eq!(step(0, n, down.clone()), (true, 0, vec![]), "no other item among {n}");
+                assert_eq!(step(0, n, up.clone()), (true, 0, vec![]), "no other item among {n}");
+            }
+        }
+        assert_eq!(step(1, 3, Asked { select: true, ..default() }), (false, 1, vec![]));
+    }
+
+    /// A listbox (SELECT PROFILE's, SELECT CAMPAIGN's and the editor's lists: `campaign::step_listbox`)
+    /// takes Up and Down as the game's listbox input does (0x102820): a step moves with the move sound, a
+    /// press at an end or in an empty list is taken and moves and sounds nothing, on a press and on a held
+    /// direction's repeat alike (#797). The sounds as `asked_sounds` has them.
+    #[test]
+    fn a_listbox_is_silent_at_its_ends() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        world.insert_resource(Sfx([SND_ERROR, SND_MOVE].map(|s| (s, (Handle::default(), 1.0))).into_iter().collect()));
+        asked_sounds();
+        // (the pick after one press, from `from` in a list of `n`, and the sounds it asked for)
+        let mut step = |from: usize, n: usize, up: bool, repeat: bool| -> (usize, Vec<u32>) {
             let pick = world.run_system_once(move |mut commands: Commands, sfx: Res<Sfx>| {
                 let mut pick = from;
-                assert!(campaign::step_pick(&mut commands, &sfx, &mut pick, 3, &Asked { down: true, repeat, ..default() }));
+                let asked = Asked { up, down: !up, repeat, ..default() };
+                assert!(campaign::step_listbox(&mut commands, &sfx, &mut pick, n, &asked), "Up and Down are always taken");
                 pick
-            }).expect("step_pick");
+            }).expect("step_listbox");
             (pick, asked_sounds())
         };
-        assert_eq!(step(0, true), (1, vec![SND_MOVE]), "a repeat moves, with its sound");
-        assert_eq!(step(0, false), (1, vec![SND_MOVE]), "as a press does");
-        assert_eq!(step(2, false), (2, vec![SND_ERROR]), "the error sound at the end on a press");
-        assert_eq!(step(2, true), (2, vec![]), "none on a repeat");
+        assert_eq!(step(0, 3, false, false), (1, vec![SND_MOVE]), "down the list");
+        assert_eq!(step(2, 3, true, false), (1, vec![SND_MOVE]), "up the list");
+        assert_eq!(step(1, 3, false, true), (2, vec![SND_MOVE]), "a repeat moves, with its sound");
+        for repeat in [false, true] {
+            assert_eq!(step(0, 3, true, repeat), (0, vec![]), "at the top");
+            assert_eq!(step(2, 3, false, repeat), (2, vec![]), "at the bottom");
+            assert_eq!(step(0, 1, false, repeat), (0, vec![]), "a list of one row");
+            assert_eq!(step(0, 0, true, repeat), (0, vec![]), "no rows");
+            assert_eq!(step(0, 0, false, repeat), (0, vec![]), "no rows");
+        }
+        // (a press that asks no step is not the list's)
+        let taken = world.run_system_once(|mut commands: Commands, sfx: Res<Sfx>| {
+            campaign::step_listbox(&mut commands, &sfx, &mut 0, 3, &Asked { select: true, ..default() })
+        }).expect("step_listbox");
+        assert!(!taken && asked_sounds().is_empty());
     }
 
     /// The menu compares with itself (`input`, #882's review): a copy is equal until one of its screens'

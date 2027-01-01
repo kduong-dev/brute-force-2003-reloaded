@@ -830,3 +830,17 @@
     lines (but for the entity ids), frames (one a second) and logs, with 1d69a7f9 merged in and at 30
     fps with 9ecbe231; `BF_TEST_ROUTE`'s logs are main's on the tutorial and sdm_e34, each arena's
     `BF_ROUTE_LOG=2` log line for line, and `BF_SCHEDULE_DUMP=1`, sorted, its 788 lines on mp1 and e34.
+* #986 (no step up into a wall's reach in the link tests, [graph.md](graph.md)): `cargo test`
+  (`arena::tests::a_step_up_under_a_face_brings_it_within_the_radius`,
+  `nav::tests::a_link_up_under_a_face_within_the_body_s_radius_is_refused`). On mp4, `BF_TEST_ROUTE` to
+  the deck point at (4, -4) (h_16888428, h_1c310dcd before) from (16, -16) at height 14.1 and from (14,
+  -12) and (16, -12) at 14.5, at 30 and 60 fps (`BF_MAP=mp4 BF_DEATHMATCH=1
+  BF_TEST_GOTO=16,-16,16,-16,14.1 BF_TEST_ROUTE=h_16888428 BF_ROUTE_LOG=1 BF_HELD_LOG=1
+  BF_CAPTURE_FPS=30`): all six arrive with no step-up hold. On the build before (da2afd79) the walks from
+  (16, -16) at 30 fps and from (14, -12) at both were held for good at (10.3, -10.3) and (10.8, -10.0)
+  (`BF_HELD_LOG`: "a step up ... into a wall on its way (ground_walk, Arena::clear)" every frame). Each
+  arena's `BF_ROUTE_LOG=2` graph (mp4's =3) before and after: mp1, mp2, mp3, mp6 and mp8 line for line
+  the same; mp7's link between h_013d032f and h_1a191e74 now one way (a walk across it, from h_1a191e74,
+  arrives by h_098c7f92, 1 s later); mp4 as graph.md says. Of mp4's 240 routes between start points the
+  shortest way of 10 used a link now gone (Dijkstra over the two graphs' dumps); those and two from
+  start_point6 (`BF_START`, 45 s each at 30 fps) all reach their end. No whole matches compared.

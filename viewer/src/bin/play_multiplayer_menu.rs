@@ -14,7 +14,8 @@
 //! anims sliding the buttons in, color-anim fading the texts in, the title typed, select-anim
 //! echoing the selected button) and play on the menu's clock as CAMPAIGN TYPE's do; so do the
 //! sounds: the first button's slide sound as the screen opens, h_ed2b5e99 as the selection moves
-//! (the error sound at the ends), the select sound going on to the mode's panel.
+//! (round at the ends, as every menu's of the game: `campaign::step_pick`, #950), the select sound
+//! going on to the mode's panel.
 //!
 //! What differs from CAMPAIGN TYPE, all of it Reloaded's choice (the game has no MULTIPLAYER
 //! entry):
@@ -395,8 +396,8 @@ fn legends_worded(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, s
     }
 }
 
-/// The submenu takes the frame's presses: up and down move the selection (the error sound at the
-/// ends, as CAMPAIGN TYPE's), A goes on to the mode's panel on its first button with the select
+/// The submenu takes the frame's presses: up and down move the selection (round at the ends, as
+/// CAMPAIGN TYPE's: `campaign::step_pick`), A goes on to the mode's panel on its first button with the select
 /// sound (its title's letters click as they type: campaign::animate), B goes back to the main menu
 /// on MULTIPLAYER (no sound: the main menu plays its opening ones).
 pub fn input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx) {
@@ -515,8 +516,8 @@ pub fn build_panel(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, 
     }
 }
 
-/// The mode's panel takes the frame's presses: Up / Down move between its three buttons (the error
-/// sound at the ends); A on the local match goes on to SELECT MISSION for the mode with the select
+/// The mode's panel takes the frame's presses: Up / Down move between its three buttons (round at
+/// the ends, `campaign::step_pick`); A on the local match goes on to SELECT MISSION for the mode with the select
 /// and open sounds (the error sound if the level list has none of its maps), on HOST SESSION to the
 /// host's path (#788, play_host_menu.rs `open`: SELECT PROFILE on the profile in force, with the
 /// select sound; the error sound without the campaign path's menus), on JOIN SESSION to the session
@@ -899,8 +900,8 @@ pub fn build_setup(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, 
     }
 }
 
-/// The rules page takes the frame's presses (see the module notes): Up / Down the row (the error
-/// sound at the ends; `now`, the menu's clock, starts the row's echo), Left / Right its value (held
+/// The rules page takes the frame's presses (see the module notes): Up / Down the row (round at the
+/// ends, `campaign::step_pick`; `now`, the menu's clock, starts the row's echo), Left / Right its value (held
 /// at the ends, the change sound only when it moved), A on to SELECT SQUAD in squad deathmatch (each
 /// team on its kept squad if that is open, else the list's first: `Teams::open_squads`, by `locked`),
 /// in a local deathmatch to the join page, but on the BOTS row while BOTS is 1 or more to Reloaded's
@@ -1098,7 +1099,7 @@ fn step_bot(bot: &mut crate::match_rules::Bot, column: usize, d: isize, characte
 }
 
 /// The BOTS page takes the frame's presses (#809, the product owner's decisions of 2026-12-20): Up /
-/// Down the bot (the move sound, the error sound at the ends: `campaign::step_pick`), Q / E (LB / RB)
+/// Down the bot (round at the ends with the move sound: `campaign::step_pick`), Q / E (LB / RB)
 /// the column, round at the ends with the move sound (as OPTIONS' Q / E step its tabs,
 /// play_settings_menu.rs `open_tab`), Left / Right the selected value (`step_bot`, the change sound),
 /// A on to the join page with the select and open sounds (its first quadrant the device that pressed
@@ -1603,8 +1604,8 @@ pub fn build_teams(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, 
     }
 }
 
-/// SELECT SQUAD takes the frame's presses: Up / Down the row (the error sound at the ends; `now`, the
-/// menu's clock, starts its button's echo), Left / Right the row's squad, round the list (the game's
+/// SELECT SQUAD takes the frame's presses: Up / Down the row (round at the ends, `campaign::step_pick`; `now`,
+/// the menu's clock, starts its button's echo), Left / Right the row's squad, round the list (the game's
 /// five, then Reloaded's thirteen: the squad spinners keep the wrap bit their constructor sets, FUN_000f1e60
 /// filling them; a list of one takes the press silently, 0x10c479), the change sound; A on to the join
 /// page (FUN_000f4380: both teams' squads open, `Teams::squad_open` by `locked`, checked at the press as
@@ -3924,7 +3925,7 @@ mod tests {
         assert_eq!((PANEL_LOCAL, PANEL_HOST, PANEL_JOIN, PANEL_BUTTONS), (0, 1, 2, 3));
     }
 
-    /// The BOTS page's keys (#809): Up / Down the bot among those BOTS shows (held at the ends), Q / E
+    /// The BOTS page's keys (#809): Up / Down the bot among those BOTS shows (round at the ends, #950), Q / E
     /// (LB / RB) the column round its three, Left / Right the value round its list (the character
     /// through RANDOM and the list, the team through the five, the difficulty through STANDARD, HARD
     /// and BRUTAL, an unset one being STANDARD, #874), B back to the rules page and A on to the join page
@@ -3958,9 +3959,10 @@ mod tests {
         assert_eq!(press(&mut world, Asked { right: true, ..default() }).rows[0].difficulty, Some(BotDifficulty::Hard), "STANDARD, unset, to HARD");
         assert_eq!(press(&mut world, Asked { right: true, ..default() }).rows[0].difficulty, Some(BotDifficulty::Brutal), "to BRUTAL");
         assert_eq!(press(&mut world, Asked { right: true, ..default() }).rows[0].difficulty, Some(BotDifficulty::Standard), "round to STANDARD");
-        // (BOTS shows two: Down to BOT 2 and held there; its own value changes, BOT 1's kept)
+        // (BOTS shows two: Down to BOT 2, round to BOT 1, and Up round to BOT 2; its own value changes, BOT 1's kept)
         assert_eq!(press(&mut world, Asked { down: true, ..default() }).row, 1);
-        assert_eq!(press(&mut world, Asked { down: true, ..default() }).row, 1, "held at the last bot shown");
+        assert_eq!(press(&mut world, Asked { down: true, ..default() }).row, 0, "round from the last bot shown");
+        assert_eq!(press(&mut world, Asked { up: true, ..default() }).row, 1, "and round from the first");
         let page = press(&mut world, Asked { left: true, ..default() });
         assert_eq!((page.rows[1].difficulty, page.rows[0].difficulty), (Some(BotDifficulty::Brutal), Some(BotDifficulty::Standard)), "round to BRUTAL");
         assert_eq!(page.rows[2], Default::default(), "a row BOTS doesn't show is untouched");
