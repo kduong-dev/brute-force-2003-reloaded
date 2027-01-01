@@ -37,8 +37,11 @@ Appendix A lists every campaign zone).
 
   e34's and e40's are what xemu read in the game's store (e40's ammo after its opening: 11mm 39,
   Sonic 199). On a map without squad placements the game's multiplayer squads start with what
-  their types carry (rounds, #813, and grenades, #844, below), and every other squad keeps
-  Reloaded's own stock: the test map a full stack of every grenade type, the deathmatch maps no
+  their types carry (rounds, #813, and grenades, #844, below); Reloaded's own squads and deathmatch
+  characters start with their types' rounds, topped up
+  ([ammo-reload-and-the-crosshair.md](ammo-reload-and-the-crosshair.md)), their grenades as before
+  (#832: none on a deathmatch map); and every other squad keeps Reloaded's own stock: the test map a
+  full stack of every grenade type, the deathmatch maps no
   grenade (#842: the game's twenty deathmatch types in objecttypes-dm.xml carry no Frag, and
   todo/206-phase take01's item boxes read "Medkit" throughout; until #842 Reloaded gave every such
   map 3 Frags of its own, so a deathmatch's grenades now come from the map's packs). Beside them,
@@ -163,7 +166,9 @@ FUN_0008b1f0, FUN_0005b9a0, FUN_0014cb60), clamped by the stack limit; each roun
 (FUN_00088b70) and the characters are made again. Of the 20 squad deathmatch types 19 carry no grenade (#144) and the Shrike Raiders' Hunter Lord
 (h_0959b0fc, objecttypes-sdm_shrike.xml line 46) carries 3 Sonic (h_ec0bf28f), which todo/358-sdm-portraits take15
 shows as "Sonic 3" at the start. Reloaded's own member types bring none: the Hunter Lodge's squad uses this same
-Hunter Lord. Verified on sdm_e34 (`BF_MUTE=1 BF_BACKGROUND=1 BF_INVENTORY_LOG=1`):
+Hunter Lord. Those types' rounds, though, Reloaded's own squads do start with (topped up where the pool has
+none for a gun: the product owner's decision of 2027-01-01,
+[ammo-reload-and-the-crosshair.md](ammo-reload-and-the-crosshair.md)). Verified on sdm_e34 (`BF_MUTE=1 BF_BACKGROUND=1 BF_INVENTORY_LOG=1`):
 * The Shrike Raiders (`BF_MATCH=1,5,0,2,0 BF_MATCH_ROUND=2`): "(2, 4) Sonic 3" in the store, the item box shows
   Sonic, and round 2 starts with 3 again; as the Hunter Lord (`BF_CHARACTER=0`), "Hunter Lord: grenades [Sonic 3]".
   The build before gave none there ("grenades []").

@@ -7,7 +7,9 @@
 //!    (type 1), the MK-ASLT and the Minigun High ROF Ammo (type 2). The counts start at what the
 //!    squad's store holds (its category-1 stacks, play_inventory.rs `StartStore`): what a mission's
 //!    placements carry (e34's 11mm 40, Sonic, Particle and Rail 200), or what the types of one of
-//!    the game's multiplayer squads carry (#813: a squad deathmatch's, a deathmatch's), and none of
+//!    the game's multiplayer squads carry (#813: a squad deathmatch's, a deathmatch's) or, topped
+//!    up for a gun they have nothing for, what the types of one of Reloaded's own squads or
+//!    deathmatch characters carry (play_inventory.rs `top_up_dry_guns`, Reloaded's own rule), and none of
 //!    any other type. On any other map without squad placements, or whose placements carry no ammo
 //!    (the stopgap until #231, see `stock`), they start at the stack limit of the level's ammo item
 //!    of each type (objecttypes `<inventory>` entries with function-type 14 = IFSET_AMMO_BOX, whose
@@ -178,6 +180,14 @@ pub fn plugin(app: &mut App) {
         ).run_if(in_state(AppState::Playing)));
 }
 
+/// The loaded data's ammo item of `ammo_type` (an `<inventory>` entry of function-type 14 =
+/// IFSET_AMMO_BOX in category 1 IG_AMMO, whose h_e5f51266 is the type), by the lowest name hash
+/// where more are defined: what Reloaded tops a squad up with of a type no class carries
+/// (play_inventory.rs `top_up_dry_guns`, #813).
+pub(super) fn ammo_item(game: &Game, ammo_type: i64) -> Option<u32> {
+    game.items.iter().filter(|(_, i)| i.function == AMMO_ITEM && i.group == super::inventory::IG_AMMO && i.kind == ammo_type).map(|(&k, _)| k).min()
+}
+
 /// The ammo item stack limits of the loaded data, by ammo-type (STACK_LIMITS for the rest).
 fn stack_limits(game: &Game) -> HashMap<i64, i64> {
     let mut out: HashMap<i64, i64> = STACK_LIMITS.into_iter().collect();
@@ -197,9 +207,11 @@ fn stack_limits(game: &Game) -> HashMap<i64, i64> {
 /// picked up reads "6 / 0" (#73's notes: the Therm Sweeper on e34 and e40 until a Rocket Ammo).
 /// On a map without squad placements one of the game's multiplayer squads (a squad deathmatch's
 /// four, a deathmatch's player of a game type: `StartStore::typed`, #813) starts with its types'
-/// rounds and none of any other type, as the game's store does. Every other squad there (the test
-/// map's floor, Reloaded's own squads and deathmatch characters, a campaign squad on a multiplayer
-/// map) starts with a full stack of every ammo-type: Reloaded's choice. A later zone of a
+/// rounds and none of any other type, as the game's store does. So does one of Reloaded's own
+/// squads or deathmatch characters, topped up for a gun they have nothing for (the product owner's
+/// decision of 2027-01-01, play_inventory.rs `own_stock`). Every other squad there (the test map's
+/// floor, a campaign squad on a multiplayer map) starts with a full stack of every ammo-type:
+/// Reloaded's choice. A later zone of a
 /// mission (play_inventory.rs `StartStore::restored`, #231) uses the squad store restored from
 /// the save game (FUN_00089ea0), even when it has no ammo: its rounds are carried only. So does
 /// a zone whose placements carry any ammo; a fresh zone whose placements carry no ammo at all
@@ -217,9 +229,9 @@ fn stock(mut reserve: ResMut<Reserve>, game: Res<GameData>, player: Res<Player>,
     }
     let test = std::env::var("BF_TEST_RESERVE").ok().and_then(|v| v.parse::<i64>().ok());
     let limits = stack_limits(&game.0);
-    // (the carried ammo alone on a restored store, for a multiplayer squad's types and where the
-    // placements carry some; else the stopgap's full stacks)
-    let carried_only = store.restored || store.typed || (store.placed && store.ammo().next().is_some());
+    // (the carried ammo alone on a restored store, for a multiplayer squad's types, the game's or
+    // Reloaded's own, and where the placements carry some; else the stopgap's full stacks)
+    let carried_only = store.carried_only();
     reserve.rounds = limits.iter().map(|(&t, &n)| (t, test.unwrap_or(if carried_only { 0 } else { n }))).collect();
     if test.is_none() {
         reserve.rounds.extend(store.ammo());

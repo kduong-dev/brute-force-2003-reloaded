@@ -46,9 +46,40 @@ in the code), checked against the weapon takes in `todo/49-*` … `todo/68-*`.
     A deathmatch's player has his own type's alone: Tex High ROF 160 (his Minigun 80 / 160),
     Flint High ROF 96 and 11mm 48, Brutus Shotgun 24, Hawk 11mm 48 and Shotgun 24, the Seers and
     hounds nothing (every type's, and the panels the takes show: todo/v0.2.3-leads/813.md).
-  * Every other squad on a map without squad placements (the test map's floor, Reloaded's own
-    squads and deathmatch characters, a campaign squad on a multiplayer map such as `BF_MAP=sdm_e34`
-    with no match) starts with a full stack of every type: the stack-limit of the level's ammo item
+  * **Reloaded's own thirteen squads start with what their members' types carry too, topped up
+    (#813; the product owner's decision of 2027-01-01).** The four members' items are added up
+    and held to the stack limit, as the game's squads' are. A gun of a type nobody carries would
+    then read "N / 0", as fifteen guns of seven squads would, so each such gun adds rounds of its
+    own: the count our classes already use (`character_class::CLASSES`: 120 High ROF, 100 Sonic
+    and Particle, 60 Bio, 40 Shotgun, 25 11mm), or half the item's stack where no class carries
+    the type (Rail 200, Cutter 60, Rocket 20), once for each such gun and held to the limit. The
+    grenades stay as Reloaded had them (#832: none at the start). The top-up is Reloaded's own
+    rule, not the game's. Reloaded's own deathmatch characters ("reloaded/dm") follow it too, so
+    that they match the game's (the lead's choice, told to the product owner); none of them is dry
+    without it. A new round and a respawn start with the same counts.
+
+    | Squad | The store after the top-up | Topped-up guns |
+    |---|---|---|
+    | Terrorist Cell | High ROF 240, Particle 100, Shotgun 40 | none |
+    | Kingman Posse | 11mm 25, High ROF 120, Shotgun 40, Bio 60 | none |
+    | Mutant Horde | 11mm 25, Sonic 100, Bio 60 | none |
+    | V-Squad | 11mm 25, High ROF 120, Sonic 100, Particle 60 | none |
+    | McTavish Clan | High ROF 240, Sonic 100, Rail 200, Shotgun 80 | Rail RVR, Jax-iR |
+    | The Red Hand | High ROF 240, Particle 200 | both MK-ASLTs |
+    | Ferguson Militias | High ROF 240, Particle 200 | both MK-ASLTs |
+    | Ghent's Crew | High ROF 480, Bio 60, Rocket 20 | A10, Sweeper V |
+    | Feral Outcast Pack | High ROF 200, Particle 152, Shotgun 40, Cutter 90, Rocket 20 | Bower 20, Sweeper V |
+    | Feral Colonist Pack | Particle 200, Shotgun 24, Cutter 90 | none |
+    | Hunter Lodge | High ROF 200, Cutter 60 | PU Cutter |
+    | Shrike Assault Team | High ROF 600, Sonic 100, Rail 400, Rocket 20 | Therm Sweeper, Rail CLVR, Rail RVR, Jax-iR |
+    | Seer Zealots | none | none |
+
+    Before, all thirteen started with a full stack of every type (the counts of the next bullet).
+    The Kingman Posse and the Mutant Horde also carry 2 of an item of type 21 that is not an ammo
+    box (e01's h_fd437c4d): no gun draws on it.
+  * Every other squad on a map without squad placements (the test map's floor, a campaign squad
+    on a multiplayer map such as `BF_MAP=sdm_e34` with no match) starts with a full stack of every
+    type: the stack-limit of the level's ammo item
     (objecttypes `<inventory>` with function-type 14, IFSET_AMMO_BOX; its h_e5f51266 is the
     ammo-type): 11mm 50, High ROF 600, Sonic 200, Particle 200, Rail 400, Shotgun 80, Cutter 120,
     Bio 200, Rocket 40, Energy 200 (the same in every level that defines them, so a level without
@@ -252,6 +283,19 @@ end reads 79/80 for Tex after a reload and 80/160 again at his respawn, and Flin
 The Hunter Lodge, e34, sdm_e34 with no match, the test map and a deathmatch started with
 `BF_DEATHMATCH=1` (the campaign's Tex) draw the same frames as the build before (`capture_diff.py
 frames`: 0 differ).
+
+Reloaded's own squads' stores, on `BF_MAP=sdm_e34` with `BF_AMMO_LOG=1 BF_INVENTORY_LOG=1`
+(`BF_MATCH=1,5,0,<squad>,0`, squads 5 Terrorist Cell to 17 Seer Zealots; `BF_CHARACTER` the member):
+the panels read McTavish 24/200 (his Rail RVR) and 24/100 (the Jax-iR), the Red Hand and the
+Militias 48/240, Ghent's Crew 40/60 and 8/20, the Feral Outcast Pack 12/40 and 8/20, the Hunter
+Lodge 50/60, the Shrike Assault Team 6/20, 30/400, 24/400 and 24/100, and the Terrorist Cell (no
+top-up) 35/240. The Red Hand's second round (`BF_MATCH_ROUND=4`) starts at 240 again after 48 were
+reloaded. A deathmatch as Corporal Stout through the front end (`BF_MENU_PRESS`, left five times
+on the character row) reads 48/120. e34, sdm_e34 with no match, the test map, a `BF_DEATHMATCH=1`
+deathmatch on mp1 and the Shrike Raiders draw the same frames as the build before the top-up (0
+differ). The unit test `every_own_squad_starts_with_rounds_for_its_guns` (`play_inventory.rs`, with
+the game's data) checks all thirteen squads' pools and top-ups and the fourteen deathmatch
+characters.
 
 * **A gun in the second hand** (Tex's berserk, [skills.md](../skills/texs-berserker.md)): the character's reload,
   FUN_00120d40, returns at once while the inventory holds one (+0x198), before it touches the
