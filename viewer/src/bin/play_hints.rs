@@ -335,9 +335,6 @@ pub(crate) struct HintLines(pub(crate) [bool; 2]);
 /// The hint lines' nodes and atlases (`build`): each line's node, the icon atlas, the safe
 /// area's corner, and the change each line was last drawn for; the use prompt's node and the
 /// text and drop it was last drawn with.
-/// A place in `Update` before the prompt is drawn (does nothing itself).
-pub(crate) fn prompt_set() {}
-
 #[derive(Resource)]
 struct HintHud {
     lines: [Entity; 2],
@@ -362,9 +359,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(PreUpdate, buttons.after(InputSystem).after(super::panels::input).before(super::super::objectives::ObjectivesControls)
                      .run_if(in_state(AppState::Playing)))
         .add_systems(Update, (ai_events.before(super::run), draw.after(super::run).after(super::super::weapon_pickups::use_target))
-                     .run_if(in_state(AppState::Playing)))
-        // (a place in Update before the prompt is drawn, for what else sets the use prompt: play_chopper_board.rs `door_prompt`)
-        .add_systems(Update, prompt_set.before(draw).run_if(in_state(AppState::Playing)));
+                     .run_if(in_state(AppState::Playing)));
 }
 
 /// The first hint line's corner on the 640 x 480 screen, with the HUD's safe margins `safe`

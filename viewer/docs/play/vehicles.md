@@ -6344,7 +6344,9 @@ word "climb") over the whole move at the HUD's place (play_chopper_board.rs). **
 * **The transport's passenger doors** are the game model's own panels: the triangles in the boxes the design cut (30 on the left, 35 on
   the right of the model's parts) are cut out of the hull's parts and hung on nodes of their own, and both
   are **open at the start**: they slide 2.5 m along the hull to the tail. Walking up to a door offers "Hold [X] to close the door." ("to
-  open the door." when shut); the 0.3 s hold toggles it and the panel slides shut or open in 0.8 s.
+  open the door." when shut); the 0.3 s hold toggles it and the panel slides shut or open in 0.8 s. A panel's, a console's or a lying
+  gun's prompt goes first: the door's is offered after them, in a schedule of its own (play_weapon_pickups.rs `UseOffers`; why it has one is in
+  [../testtools/captures.md](../testtools/captures.md)).
 * **The transport's ladder**: a ladder of our own at the design's place (rails x +-0.24, rungs every 0.3 m from the cabin floor up to the
   cockpit floor) and the four cabin chairs at the design's places are drawn inside. The doorways are **open to walk through**: a placed
   transport's collision leaves out its model's two sliding-door collision shells (`TRANSPORT_DOOR_SHELLS`: h_0d586bb8 left, h_1697ad1d
@@ -6463,7 +6465,9 @@ The Atlas, Phoenix, Shrike Dropship and Shrike Ship-X use the chopper controls i
 The pilot holds E (X on the controller) for 0.3 s. At the Atlas it is the centre seat under the windscreen. At the Phoenix
 it is the left pilot seat. A Shrike aircraft has a teal boarding pad on the ground. Hold use there to reach its pilot
 station, release, then hold again to fly. A tap at the station returns to the pad. The stations are small consoles at
-the bridge coordinates from #988 and #989. Full walkable Shrike interiors are separate work.
+the bridge coordinates from #988 and #989. Full walkable Shrike interiors are separate work. A panel's, a console's or a
+lying gun's prompt goes first, as at a transport's doors (play_weapon_pickups.rs `UseOffers`), but for a gun's in an Atlas or a
+Phoenix that falls with nobody at her controls ([ship-seats.md](ship-seats.md#the-rules), "Harm").
 
 See [Rifle aim and Classic flight](#rifle-aim-and-classic-flight-1006) for the two layouts.
 Press E or X to leave the controls. In the Atlas and the Phoenix the pilot sits in his chair, and gets up beside it.

@@ -27,10 +27,10 @@
 //! do there is what its riders do: `play_vehicle_riders.rs` `rides` counts them (`sits`), so the AI, the shots and the HUD have them as riders. No
 //! vehicle's ride is behind them, though: who sits where is kept here (`Sitter`), and it is the ship that they go with.
 //!
-//! **Where it runs**: `offer` in `Update` before the characters step, so that somebody sits down or gets up within one frame: a call from the pilot's
-//! seat's system, right after that seat (play_ship_flight.rs `station` says why). `keep` and `view` in the ships' schedule after all that moves a ship
-//! (play_ship_flight.rs, play_ship_gear.rs): they put each in his seat where it is now, and the player's picture with him. From his own eyes it turns with
-//! the whole ship; from behind him it stays upright and turns with her heading.
+//! **Where it runs**: `offer` once the other targets of the use key have had their turn and before the characters step (play_weapon_pickups.rs `UseOffers`),
+//! so that somebody sits down or gets up within one frame: a call from the pilot's seat's system, right after that seat (play_ship_flight.rs `station` says
+//! why). `keep` and `view` in the ships' schedule after all that moves a ship (play_ship_flight.rs, play_ship_gear.rs): they put each in his seat where it
+//! is now, and the player's picture with him. From his own eyes it turns with the whole ship; from behind him it stays upright and turns with her heading.
 //!
 //! Test hook: `BF_TEST_SHIP_SIT=<seat>[,<seat>...][@<s>]` (`Seating`).
 

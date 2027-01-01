@@ -118,7 +118,7 @@ with it off, and the pilot wasn't drawn.
 ### Where it runs
 
 * `viewer/src/ship_rooms/seats.rs`: where a seat is, who can sit down there and where he stands who gets up. `viewer/src/bin/play_ship_seats.rs`: who sits
-  where, the prompt and the button (`offer`, in `Update` before the characters step), who makes room for the player (`displace`), keeping each in his seat
+  where, the prompt and the button (`offer`, before the characters step), who makes room for the player (`displace`), keeping each in his seat
   after the ship has moved (`keep`) and the picture from his eyes (`view`), both in `ShipsUpdate`. `play_ship_flight.rs`: the pilot's seat and the
   hovering (`station`, `hover`).
 * The target ring is moved by the guns' turn (play_weapon_pickups.rs `ring`), before the seats are looked at, so it had closed again there for want of a target
@@ -133,9 +133,11 @@ with it off, and the pilot wasn't drawn.
 * **A ship in the air has walls and ceilings too** (arena.rs `ray_of`). The looks at one ship's faces left out what the arena can move, which she is from when
   somebody takes her controls until she stands anew after a landing. So there was nothing round those in her meanwhile: they jumped through her ceilings, and a grenade
   or a muzzle went through her walls. They meet her where she is now, which the light of her rooms on loose things and the camera's look for a low ceiling go by as well.
-* In `Update` there is no system more than before: `offer` and the test hook (`seat_them`) are calls from `station`. With one more there about a third of
-  the others changed places with each other, and with the two piped on to it others did. `BF_SCHEDULE_DUMP=1` gives every schedule the systems it had, in
-  their order, but for `ShipsUpdate`, where `hover`, `carry`, `keep`, `view` and the pilot's HUD are new.
+* `offer` and the test hook (`seat_them`) are calls from `station`, which has its turn once the panels, the consoles and the lying guns have had theirs, and
+  before the characters step: in a schedule of its own, `UseOffers` (play_weapon_pickups.rs), that stands between them without being in `Update`. With one
+  system more in `Update` about a third of the others changed places with each other, and with the two piped on to one that is there others did
+  ([captures.md](../testtools/captures.md)). `BF_SCHEDULE_DUMP=1` gives every schedule the systems it had, in their order, but for `ShipsUpdate`, where `hover`,
+  `carry`, `keep`, `view` and the pilot's HUD are new. There `follow_the_suns` comes before `hover` now and not after it: the two have nothing in common.
 * A sitter counts as a vehicle's rider for the AI, the shots and the HUD (play_vehicle_riders.rs `rides`). The one who flies counts as the one who has the
   controls (play_vehicles.rs `parks`); what is fired or spreads meets him in his seat as it does the others, since that is where his body is (`met`).
 

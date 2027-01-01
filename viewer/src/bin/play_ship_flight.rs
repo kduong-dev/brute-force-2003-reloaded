@@ -237,13 +237,14 @@ impl Pilot {
 #[derive(Component)]
 struct PadMark(Entity);
 
-/// The use prompt follows the other targets. Flight follows the editor's ship fitting.
+/// The use prompt follows the other targets, among what else offers the use key (`UseOffers`: play_weapon_pickups.rs runs it after them and
+/// before the characters step) and not in `Update`, where one more system changes the others' order (viewer/docs/testtools/captures.md). It
+/// comes before a transport's doors', which leaves it the prompt where both are in reach. Flight follows the editor's ship fitting.
 pub(super) fn plugin(app: &mut App) {
     sound::plugin(app);
     app.init_resource::<Pilot>()
         .add_systems(OnExit(AppState::Playing), reset)
-        .add_systems(Update, station.after(weapon_pickups::use_target).before(triggers::hints::prompt_set)
-            .run_if(in_state(AppState::Playing)))
+        .add_systems(weapon_pickups::UseOffers, station.before(chopper_board::door_prompt))
         .add_systems(ships::ShipsUpdate, (bridges, coast, hover, fly).chain().after(ships::settle).run_if(in_state(AppState::Playing)));
 }
 
@@ -370,10 +371,9 @@ fn frame_of(root: Entity, s: &Station, at: &Transform, drawn: &Query<&GlobalTran
 }
 
 /// The use button at the large ships' seats: after the test hook's turn (play_ship_seats.rs `seat_them`) the pilot's seat (`pilots_seat`), then the others
-/// (its `offer`). They are calls from here, not systems of their own: bevy orders a schedule anew for each system that is added to it, piped ones too, and
-/// with one more in `Update` about a third of the others there changed places with each other (`BF_SCHEDULE_DUMP`). The two share the player, the prompt and
-/// the stations, so each takes its own from a `ParamSet`. The commands are outside it: it doesn't pass on to bevy, which sets its sync points by that, that
-/// it has any. `drawn` is the target ring as this left it in the last frame (`ship_seats::ring_on`).
+/// (its `offer`), each with what the one before has left it. So they are calls from here, and the target ring as it was drawn last (`drawn`,
+/// `ship_seats::ring_on`) is the same one for both. The two share the player, the prompt and the stations, so each takes its own from a `ParamSet`. The
+/// commands are outside it: it doesn't pass on to bevy, which sets its sync points by that, that it has any.
 fn station(mut commands: Commands, mut seats: ParamSet<(PilotsSeat, ship_seats::Offer)>, mut drawn: Local<Ring>) {
     ship_seats::seat_them(&mut seats.p1());
     pilots_seat(&mut commands, seats.p0(), *drawn);
