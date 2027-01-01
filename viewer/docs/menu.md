@@ -435,7 +435,9 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       spinner `h_17e9b6bd`'s text entries; game-options' `<team-color>` records, `GameTeamColor`),
       each with its flag (`h_13f4d0d5`, 128 × 128 at (52, -10) under the character: FUN_000f00a0);
       squad deathmatch's two teams, each named by its squad from SELECT SQUAD, with " (1)" and " (2)"
-      after them when both teams have the same squad (FUN_000f4890), the flag the squad's picture.
+      after them when both teams have the same squad (FUN_000f4890), the flag the squad's picture. The
+      team joined is the one whose start points the player's squad takes (#798, "Where the squads start"
+      below).
       A squad deathmatch team with four other players past Select Team is full, **"Can't join a full
       team."** (`h_0eee8a51`, FUN_000f2960 through 0x7cc00), which four quadrants never reach (the
       game's network sessions of eight do). The deathmatch team is kept (`Teams::color`) but a
@@ -967,13 +969,14 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       with FUN_000884b0, which writes the team's and the member's digits over "start_point00", and
       FUN_0008b300 makes the member there). Every sdm map has team 0's four (start_point00-03),
       within 10.1 m of each other, and team 1's (start_point10-13) together somewhere else, so the
-      player's squad starts on team 0's, each member on the point of its number on the squad page
-      (the player on its member's: member 3, the one a map started with `BF_MAP` gives it, on
-      start_point03), and the other team's squad on team 1's. That the squad page's member M is the
-      mode's entry M (FUN_00088610 walks the team's four) is an inference: what fills the mode's
-      entries isn't traced. The player's squad is always team 0: `Rules` carries no team the
-      player joined (the join page puts its team's squad first, whichever it was). A team's points
-      with someone within 12 m of them are left for the rule below.
+      player's squad starts on the points of the team it joined (#798: `Rules::team`, the join page's
+      Select Team, `BF_MATCH`'s sixth value), team 0's for Team 1 and team 1's for Team 2, each
+      member on the point of its number on the squad page (the player on its member's: member 3, the one
+      a map started with `BF_MAP` gives it, on start_point03 or start_point13), and the other team's squad
+      on the other team's. That the squad page's member M is the mode's entry M (FUN_00088610 walks the
+      team's four) is an inference: what fills the mode's entries isn't traced. The join page's team
+      puts its squad first in the match, whichever it was, and `Rules::team` says which side it joined; a
+      team's points with someone within 12 m of them are left for the rule below.
     * **A squad with no team points** (a bot squad, and the other team's squad on an mp map, whose
       start_point10-13 are a deathmatch's, tens of metres apart) starts where the game respawns a
       deathmatch player (the player manager's 0x8d530: the start point whose nearest other
@@ -994,8 +997,9 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       starts the squads it makes again by the same plan, the sides swapped every other round where
       the player's squad took its team's points, as the game's next round swaps them (FUN_00088980
       flips the mode's side bit before both teams are made again, and FUN_000884b0 then gives team
-      T team 1 - T's points): round 2 puts the player's squad on start_point10-13 (member M on
-      start_point1M) and the other team's on start_point00-03, round 3 puts them back. Each
+      T team 1 - T's points): for a player on Team 1, round 2 puts the player's squad on start_point10-13
+      (member M on start_point1M) and the other team's on start_point00-03, round 3 puts them back
+      (on Team 2 the reverse: round 1 on 10-13, round 2 on 00-03). Each
       character of the player's side goes by its own member number, whoever control was handed to
       (`MatchStart`). A side with no team points starts each round where it started the match,
       each character where it stood. Before, a round put everyone on the map's points in list
@@ -1023,8 +1027,10 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     `join: p1 Refused(h_e41e3614) on quadrant 1`, a refusal's line by its id) and the roster of
     two to four ready, `BF_CAPTURE` for their frames; `BF_TEST_UNLOCK=all` (#739,
     [pickups/dna-canisters.md](pickups/dna-canisters.md)) opens every character and squad for the run
-    (#740: no padlock, no refusal) and `BF_TEST_UNLOCK=<type>,...` the ones named; `BF_MATCH="<minutes>,<kills>,<squads>,<team 1>,<team 2>"`
-    (e.g. `0.05,-,1` for three seconds and a bot squad, `0.5,-,0,1,2` for the Feral Hunting
+    (#740: no padlock, no refusal) and `BF_TEST_UNLOCK=<type>,...` the ones named; `BF_MATCH="<minutes>,<kills>,<squads>,<team 1>,<team 2>,<your team>"`
+    (the sixth value `1` puts the player's squad on Team 2 in a squad deathmatch, on team 1's start points;
+    anything else, and none, is Team 1, #798;
+    e.g. `0.05,-,1` for three seconds and a bot squad, `0.5,-,0,1,2` for the Feral Hunting
     Pack's squad against the Shrike Raiders', the squad page's rows from 0: `0.5,-,0,0,1` is Brute
     Force's against the Feral Hunting Pack's) gives a map started with `BF_MAP` those limits, bot squads
     and squads, `-` for none, so a match can be run without the front end (in a deathmatch on an
@@ -3006,7 +3012,15 @@ sight log's `a contact:`, `sees unit` or `identifies`):
 * **Unit tests** (`play_bots.rs`): the sides swap every other round; each character of the
   player's side keeps its own member's point after a hand-over, the radar's seats numbering the
   slots otherwise than the squad page; a side without team points starts each round where it
-  started, each character where it stood.
+  started, each character where it stood; a side that joined Team 2 starts on team 1's points and the
+  rounds swap (#798).
+* **The joined team** (#798, sdm_e34 as Team 2, `BF_MUTE=1 BF_BACKGROUND=1`): by the front end's join
+  page (`BF_TEST_UNLOCK=all`, `BF_JOIN_LOG=1`, the presses `a@0.5;down@1.5;a@2.5;down@3.5;a@4.5;a@5.5;`,
+  four Rights 0.3 s apart from 5.9, then `a@7.5;a@8.3;a@9.3;a@10.8;right@11.3;a@11.8;a@12.3;start@13.8`,
+  `BF_MATCH_ROUND=2,10`) round 1 puts the player's squad on start_point13, 10, 11 and 12 (`team 1's points`) and the
+  other squad on start_point00-03 (`team 0's points`), 85.7 m apart; round 2 swaps them and
+  round 3 puts them back. With `BF_MATCH=0.5,-,0,0,2,1` the same round 1. The build before put a Team 2
+  player's squad on team 0's points.
 * **After the merge with main's 99ee79d** (#786's join page, #788's HOST SESSION; against main's
   build, `capture_diff.py frames`): sdm_e34's squad deathmatch (45 frames) has the same `starts:`
   lines (85.7 m) and frames 0-10 as before the merge, the same twice; with `BF_BOTS_START=1`, 0 of

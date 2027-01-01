@@ -1221,7 +1221,7 @@ pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::R
     let start = if added.is_empty() {
         play_bots::MatchStart::default()
     } else {
-        play_bots::start_match(&mut player, &mut squad, side.as_deref(), added)
+        play_bots::start_match(&mut player, &mut squad, side.as_deref(), rules.team, added)
     };
     commands.insert_resource(start);
     // the test map starts with the player's character alone, or the squad its hooks ask for
