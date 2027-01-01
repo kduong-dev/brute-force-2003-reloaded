@@ -19,6 +19,7 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 - The main menu's description of CAMPAIGN no longer speaks of a System Link network: it now reads "host/join a session over a network".
 - Shots, and the AI's line of sight, no longer pass now and then through a wall or a rock they only just clip. The last grenades that could fly through a closed door bounce off it too.
 - At the start of a match, a replayed one and squad deathmatch's next round, the gun-switch sounds play and the weapon panel lists your guns with their names, as in the original. Coming back after a death in a deathmatch lists them too, without the sounds.
+- Playing match after match no longer makes the game use more and more memory. Before, every Restart Mission, Replay or new match left it holding several megabytes more.
 
 ## [0.2.2] - 2027-01-01
 
