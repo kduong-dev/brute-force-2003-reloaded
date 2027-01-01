@@ -16,7 +16,7 @@ own: the game's has none): hover, click, right click and the wheel.
 | Key | Closed | Open |
 |---|---|---|
 | Esc, the pad's START | opens it (not in a cutscene; not over another menu; not in the editor's edit mode or a test session) | Esc closes it (B); START is A |
-| Up / Down, W / S, the d-pad | | the next / previous row, wrapping |
+| Up / Down, W / S, the d-pad | | the next / previous row, wrapping; held on, again and again (#950, below) |
 | Enter, Space, the pad's A or START | | the row's action (RESUME GAME closes it, SETTINGS opens the settings screen, the others open their box) |
 | Esc, Backspace, the pad's B or BACK | | closes it; in a box, back to the menu; on the settings screen, back to the menu on SETTINGS |
 | The mouse over a row (#760) | | selects it, with the move sound, in a frame the cursor moved |
@@ -34,7 +34,7 @@ the game: Tab doesn't step the item box, a click doesn't fire, Backspace doesn't
 opens no objectives menu), the mouse is free for the menu (below), and the close takes it again (never
 under `BF_BACKGROUND`). The mouse release the Esc key used to be moved into it. Left and Right, X, Y and
 the right stick do nothing (Left and Right were AIMING's alone); the left stick isn't read as an axis
-(the d-pad is), and a held d-pad doesn't repeat.
+(the d-pad is).
 
 #### What the game does, and the demo with it
 
@@ -70,7 +70,9 @@ the right stick do nothing (Left and Right were AIMING's alone); the left stick 
   so a menu opened over and over adds up to no drift. Live, the clock still runs through squad
   deathmatch's banners and intermissions, and stands while the LOADING cover is up (`play_match.rs`
   `clock_step`), as since #800: the game's time limits are the wall clock's (KeTickCount: FUN_00088250
-  for squad deathmatch, 0x89403 for deathmatch). In a capture it stands with the world (`frame_dt`),
+  for squad deathmatch, 0x89403 for deathmatch). Since #929 it counts the real clock (`Time<Real>`),
+  a long frame whole (a freeze 5 s at most), where the world's clock takes at most 0.25 s of one ([../menu.md](../menu.md),
+  "A long frame"). In a capture it stands with the world (`frame_dt`),
   so captures repeat. The log says `match: the clock stops at <s> s: <menu>` (`the pause menu`, `the
   item list`, `the Squad Command menu`) and `match: the clock goes on at <s> s: <menu> closed`; a match
   that ends under one says `<menu>, the match over` and one left under the pause menu by RESTART
@@ -325,6 +327,29 @@ centre, FUN_000f7420 and 0x1012e0), 25 units apart:
   `sound.md` of the code map): here the `Menu` class, at its entry's volume times Master alone
   (#508, [sounds-and-test-hooks.md](sounds-and-test-hooks.md) "The sound classes").
 
+#### A held direction (#950)
+
+The game's pause menu `h_fdcd29b4` is a menu of the front end's class (vtable 0x39e3d8, built by
+FUN_000ff7b0), so Up or Down held steps its rows on the front end's repeat timer (0x100510, FUN_000fff00,
+FUN_000ffeb0; [../menu.md](../menu.md) "A held direction"): in the press's own frame, then after 0.25 s,
+each wait 0.025 s shorter, down to 0.05 s for good, round at the ends, the move sound a step. Until #950
+Reloaded's took a press at a time. The timer is `menu::HeldRows` (play_menu_repeat.rs), kept with the open
+menu, so each START begins with it at zero.
+
+* **In a box** (RESTART's and QUIT's questions) nothing steps and the timer stands, as the game's does: its
+  menu under the box isn't active, and its input returns before it takes the frame's time off the timer
+  (0x100536). B brings the menu back and, the direction still held, the wait goes on from there. Under the
+  settings screen, Reloaded's own, the same.
+* **Only a direction the open menu saw pressed is held** (Reloaded's own rule, the front end's since #882): W
+  or S held from walking as Esc opens the menu doesn't step it until it is let go and pressed again. By its
+  code the game's menu would step at once under a stick held as START opens it, its new timer at zero; no
+  take shows it.
+* **A press, a click or the mouse moved onto a row takes a repeat's frame alone** (`steps_held`), the ramp
+  keeping its time, as on the front end's screens. The game gives A its frame too: the selected item is
+  handed the buttons before the menu moves its focus (0x1001a0, then 0x100250).
+* The end screen and a match's results screen have nothing to repeat: no direction does anything on them in
+  the game either ([../menu.md](../menu.md) "A held direction", "Over a map").
+
 #### Test hooks
 
 * `BF_TEST_PAUSE=<button>[:<arg>]@<s>[:<held s>][;...]`: those buttons at those times, in seconds of the run's
@@ -348,7 +373,8 @@ centre, FUN_000f7420 and 0x1012e0), 25 units apart:
   up)`); #514's review found a row given before the opening waiting for it. The settings screen's `x` (R:
   the tab's defaults), `tab_prev` (Q) and `tab_next` (E); and a time held after the time,
   `right@6:1.5`, keeps the key down that long, which the settings screen repeats as a held key (its
-  sliders: 0.25 s, then 0.025 s less each step, the front end's timer); a key the hook still holds when
+  sliders: 0.25 s, then 0.025 s less each step, the front end's timer) and, since #950, so does the menu
+  (`down@4:1.5`, its rows); a key the hook still holds when
   the map ends (an accepted RESTART or QUIT) is let go then (`end`). On the settings screen
   `a`, `b`, `esc`, the arrows, `start` (A) and `back` (B) are its presses, as the front end's.
   **Since #835**: `repeat:<name>@<s>:<held s>` holds a key as a keyboard holds it: its press, then the OS's
@@ -382,7 +408,8 @@ centre, FUN_000f7420 and 0x1012e0), 25 units apart:
   the pause menu again`, then `pause menu: back from the settings screen on Settings`); since #760 the
   mouse's, said as such: a row it points at (`the mouse over Quit, sound h_ed2b5e99 now Some(Quit)`), a
   row a click selects (`a left click on Quit ...`), and a press it makes (`A (a left click): Ask(Quit),
-  sound h_e6b8bf54 now Some(Quit)`, `B (a right click): Back ...`, `Down (the wheel): None ...`), and a
+  sound h_e6b8bf54 now Some(Quit)`, `B (a right click): Back ...`, `Down (the wheel): None ...`; since #950
+  a held direction's step, `Down (held): None ...`), and a
   click that leaves the menu kept from the game (`the Left button is the menu's until it is let go`);
   the hook's entries print as they go in (`pause menu hook: Click(Left, Some(Vec2(320.0, 258.0)))`).
   `BF_SETTINGS_LOG=1` prints each change it makes (`settings: t 4.07: audio.master 1.0 ->
@@ -407,7 +434,8 @@ centre, FUN_000f7420 and 0x1012e0), 25 units apart:
 
 #### How it was checked
 
-`cargo test --bin bf_play pause_menu` (since #760, 22 tests of the menu: the rows and the zone rule,
+`cargo test --bin bf_play pause_menu` (since #760, 22 tests of the menu, #950's hold on top, at the
+end of this section: the rows and the zone rule,
 the wrap, the rows' places, SETTINGS opening the screen and coming back on its row, the pulse's
 triangle in the game's bytes, each row's clock, `animate`'s row colours, a style with no pulse, the
 boxes, the questions, when START opens it, the look's sign, the keys and the pad, the hook's parse with
@@ -578,12 +606,12 @@ own are at the end of this section):
     INVERTED when it comes back (frame 150), its B keeps them (they aren't its to drop), and the push
     after the close gives `pitch 0.080, AIMING INVERTED, mouse x1.2 (0.00480 rad a pixel)`, 0.48 the
     other way. **AIMING flipped on the menu first** (until #760: `esc@2;row:aiming@2.5;right@3.5;row:settings@4;
-    a@4.5;tab_prev@5.5;left@6;b@7;esc@8;look:100@9`): A on SETTINGS keeps the flip ("AIMING is now
-    INVERTED", "Updating player profile..." on the status line over the screen for 1 s, frames 70-80),
-    the screen's AIMING row says INVERTED, its Left puts STANDARD back, the menu shows STANDARD, and the
-    push after the close is `pitch -0.400, AIMING STANDARD`.
-  * **First-Person View and Help Line** (e34, GAMEPLAY by `tab_prev`, which wraps past CONTROLS and
-    LANGUAGE): both set at once (`gameplay.first_person false -> true`, `gameplay.help_line false ->
+    a@4.5;tab_prev@5.5;left@6;b@7;esc@8;look:100@9`; today GAMEPLAY is `tab_next` twice from AUDIO): A on
+    SETTINGS keeps the flip ("AIMING is now INVERTED", "Updating player profile..." on the status line over the
+    screen for 1 s, frames 70-80), the screen's AIMING row says INVERTED, its Left puts STANDARD back, the menu
+    shows STANDARD, and the push after the close is `pitch -0.400, AIMING STANDARD`.
+  * **First-Person View and Help Line** (e34, GAMEPLAY by one `tab_prev` while it was the last tab shown,
+    today `tab_next` twice): both set at once (`gameplay.first_person false -> true`, `gameplay.help_line false ->
     true`); the frozen view stays as it was and is first-person in the first frame of play after the
     close (frames 140 and 155). Help Line's panel is the test map's, so e34 shows nothing of it.
   * **The pad** (`start@2;row:settings@2.5;start@3;tab_next@4;start@5;b@6;back@7` and
@@ -688,14 +716,15 @@ own are at the end of this section):
     on SETTINGS at 110 selects it (95).
   * **Aiming on the settings screen, on the next look** (a scratch `BF_SETTINGS` file, `BF_SETTINGS_LOG=1`,
     `look:100@1.5;esc@3;click:320,233@3.5;mouse:320,258@4;click:320,258@4.2;tab_prev@5;right@6;b@7;
-    wheel:-1@7.5;esc@8.5;look:100@9.5`, 170 frames): the first push gives `pitch -0.400, AIMING STANDARD`;
+    wheel:-1@7.5;esc@8.5;look:100@9.5`, 170 frames; today `tab_next@4.6;tab_next@5` for the `tab_prev@5`): the
+    first push gives `pitch -0.400, AIMING STANDARD`;
     the click on SETTINGS opens the screen ("A (a left click): Settings", AUDIO at frame 60); the hook's
     cursor and click under it do nothing (the screen reads no mouse under `BF_BACKGROUND`, the menu none
     while it is up); Q to GAMEPLAY (80, AIMING STANDARD), Right: `gameplay.aim_invert false -> true` and
-    the file written (96: INVERTED, "Move the mouse up to look down."); B: the menu on SETTINGS (108), the
-    cursor moved under the screen selecting nothing; a notch down to QUIT (118); Esc. The push after the
-    close gives `pitch 0.000, AIMING INVERTED` (+0.400 from the first's -0.400), and the file has
-    `aim_invert = true`.
+    the file written, as run before #744 gave AIMING to the profile (96: INVERTED, "Move the mouse up to look
+    down."); B: the menu on SETTINGS (108), the cursor moved under the screen selecting nothing; a notch down
+    to QUIT (118); Esc. The push after the close gives `pitch 0.000, AIMING INVERTED` (+0.400 from the first's
+    -0.400), and the file has `aim_invert = true`.
   * **The settings screen from the menu** (#514's sdm_e34 recipe, `BF_SETTINGS_LOG=1 BF_TEST_PAUSE="esc@2;
     row:settings@2.5;a@3;left@4:1.0;tab_next@6;tab_next@7;down@8;right@8.5;x@9;b@10;esc@11.5"`, 200
     frames, against main's): the same log lines (Master 1.0 to 0.8, Look Sensitivity x1.05 and back by X,
@@ -714,6 +743,25 @@ own are at the end of this section):
     (`BF_TEST_GOTO=-83.39,-82.79,-60,-79,27 BF_TEST_FIRE=1`, 200 frames) and sdm_e34 with `BF_TEST_FIRE=1`
     (150): 0 frames differ in each.
 
+* **A held direction** (#950, 2026-12-27, against the build of the release branch it started from,
+  6671b585; `BF_MAP=e34 BF_SCRIPT=off BF_PAUSE_LOG=1 BF_SOUND_LOG=1`, no `--test`: a test session never opens
+  the menu; 30 frames a second):
+  * **The ramp** (`BF_TEST_PAUSE="esc@2;down@3:3;up@7:2;esc@10"`, 330 frames): Down at 3.03 s and "Down
+    (held)" at 3.30, 3.53, 3.77, 3.97, 4.13, 4.27, 4.37, 4.47 and then every 0.07 s until it is let go, round
+    past QUIT to RESUME GAME, each with the move sound; Up the same back. The frames differ from the
+    release's (which moved once) only inside the rows, and not after the close.
+  * **Under a box** (`esc@2;down@3:5;a@3.1;b@5;esc@9`): A opens RESTART MISSION's box 3 frames into the
+    first wait's 8, nothing steps for its 1.9 s, and the next step comes 5 frames after B.
+  * **Under the settings screen** (`esc@2;row:settings@2.5;a@3;down@4:1.5;b@6.5;down@7.2:1;esc@9`): the
+    screen's own hold is the release's to the frame; back on the menu, Down held steps from QUIT on.
+  * **W held from play** (`key:w@1:4;esc@2;esc@6;key:w@6.5:1`, 250 frames): the menu stays on RESUME GAME; 0
+    frames differ from the release's. Nor do they for single presses and a box
+    (`esc@2;down@2.5;down@3;down@3.5;down@4;down@4.5;up@5;up@5.5;a@6;b@6.5;esc@7`, 115 at 15 a second)
+    and the mouse (`esc@2;mouse:320,258@3;mouse:320,233@3.5;up@4;click:320,258@4.5;click:400,320@5;
+    wheel:-1@5.5;wheel:-3@6;wheel:1@6.7;rclick@7.3`, 125), the logs the same too.
+  * **Unit tests**: `a_held_direction_steps_the_rows_on_the_menus_ramp`,
+    `a_key_held_from_play_doesnt_step_the_rows`, `the_ramp_stands_under_a_box`,
+    `a_press_takes_a_repeats_frame` and `the_directions_held_are_read`. Not checked: a real key or pad.
 * **The match's clock under the menu** (#881): the live runs and the captures are in
   [../menu.md](../menu.md), "The match's clock under the menus"; unit tests
   `a_match_menu_stops_the_clock_with_one_human` and
@@ -728,8 +776,9 @@ own are at the end of this section):
 * The 0.58 s the campaign's restart waits before its cut to the briefing (take02: the A at 11.5 s,
   the cut at 12.083; 0.2 s in take05 and take06): the demo's restarts cut at once.
 * The restored campaign state of RESTART MISSION (squad records, flags: no save state, #10, #27) and
-  System Link's refusals (RESTART's items disabled for a client); the stick as a menu axis, the held
-  d-pad's repeat.
+  System Link's refusals (RESTART's items disabled for a client); the stick as a menu axis.
+* **The held direction** (#950) is the game's by its code; no take holds one in this menu. A shot of Down held
+  in it, and one of START pressed with the stick held, would settle the ramp and the first frame.
 * The tutorial panels', the objectives menu's, the item list's and the Squad Command menu's own
   sound pause (sfx and speech only in the game).
 * The pad's path (START, BACK, the d-pad) is tested as a function (`pressed`), not on a pad.
