@@ -3812,7 +3812,7 @@ mod tests {
     /// once, as before (#1045).
     #[test]
     fn people_and_objects_wait_for_the_scenery() {
-        let piece = || Thing::Scenery { zone: "sdm_e34".into(), kind: 1, archetype: 2, light: LightUse::Level };
+        let piece = || Thing::Scenery { zone: "sdm_e34".into(), kind: 1, archetype: 2, light: LightUse::Level, door: DoorSet::default(), lift: Some(0.0) };
         let pickup = || Thing::Object { label: "Medkit".into(), kind: Kind::Pickup(3), team: None, light: LightUse::Level };
         let npc = || Thing::Npc { id: 4, kind: 5, team: 1, fight: false, follow: false, frozen: true, placement: None, weapon: None };
         let lamp = || Thing::Light(Lamp { colour: [1.0; 3], intensity: 1.0, range: 5.0 });
