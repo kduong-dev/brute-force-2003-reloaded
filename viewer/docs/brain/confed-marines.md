@@ -56,10 +56,11 @@ too), its fire held without allow_combat (`orders::gate`: turned to the target w
 grant running out 10 s after its last shot or event (FUN_0001afe0 at 0x1b1f7-0x1b235, for any
 squad brain), and the follow distances and lists of FOLLOW and WINGMAN (play_follow.rs). In GUARD
 and MOVE_OUT the brain's follower branch runs the four's hold and walk (`orders::order_goal`:
-GOAL_IDLE_VARY's kneel where it stands, GOAL_MOVE_OUT's route at the dash and GUARD with e635ecc6 at
-the point; EVT_TURRET's goal by the mode's personality first) in place of its follow; in FOLLOW and
-WINGMAN it follows as before. A marine left by the player has its flags set by its mode
-(FUN_00018230): in FOLLOW it holds fire until an event, in GUARD it stays where it was left.
+GOAL_IDLE_VARY's kneel where it stands, GOAL_MOVE_OUT's route (at the run while an enemy is in sight,
+else the dash, #924) and GUARD with e635ecc6 at the point; EVT_TURRET's goal by the mode's
+personality first) in place of its follow; in FOLLOW and WINGMAN it follows as before. A marine left
+by the player has its flags set by its mode (FUN_00018230): in FOLLOW it holds fire until an event,
+in GUARD it stays where it was left.
 
 Not done here: the game's replacement of a dead same-type member at the join (0x8d430: FUN_001129e0
 and FUN_0005bee0; no data needs it); **the Medkit order to a marine** (the menu counts it as taken,

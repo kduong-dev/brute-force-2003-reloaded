@@ -691,7 +691,7 @@ pub(super) fn walk(m: &mut Player, dt: f32, target: Option<Vec3>, toward: Option
     // (its pace near the end, by the way left; none while the hummer moves, so it closes on a crawl)
     let moving = hummer.is_some_and(|h| h.speed > MOVING);
     let g = graph.as_deref();
-    super::orders::dash_to(m, to, |m| match (moving, way, g) {
+    super::orders::dash_to(m, to, super::orders::MOVE_OUT_MODE, |m| match (moving, way, g) {
         (true, _, _) => {}
         (_, Way::Route, Some(g)) => routes::pace_near(m, g),
         (_, Way::Round, _) => routes::pace_left(m, left),

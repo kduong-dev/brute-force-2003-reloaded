@@ -25,14 +25,16 @@ them is tracked separately.
 
 - The GNU toolchain's dlltool fails on paths with spaces ("XBE Mod"), so build outside the
   repo. `viewer/.cargo/config.toml` (ignored, per machine) sets
-  `target-dir = "C:/Users/Kevin/.cargo/target/bf_viewer"`. A git worktree has no copy of it:
+  `target-dir = "D:/cargo-target/bf_viewer"`. A git worktree has no copy of it:
   set `CARGO_TARGET_DIR` to one of the two build slots,
-  `C:/Users/Kevin/.cargo/target/bf_slot1` or `bf_slot2`, one per heavy slot (the lead says
-  which). They're kept between tickets, so a new ticket's first build only catches up on what
-  changed (a minute or two) instead of a fresh folder's ~15 minutes. Never give two agents the
-  same slot at once. A slot last used by another tree can hand back that tree's build products
-  as fresh (cargo saw 135 library tests where the tree had 127): before a worktree's first
-  build in a slot, `touch viewer/src/lib.rs` (or `cargo clean -p bf_viewer`).
+  `D:/cargo-target/bf_slot1` or `bf_slot2`, one per heavy slot (the lead says
+  which). The old paths in `C:/Users/Kevin/.cargo/target/` are links to these folders (moved to
+  free C:); `bf_main`, `bf_unreleased` and the outside tools' folders are still there. The slots
+  are kept between tickets, so a new ticket's first build only catches up on what changed (a
+  minute or two) instead of a fresh folder's ~15 minutes. Never give two agents the same slot at
+  once. A slot last used by another tree can hand back that tree's build products as fresh
+  (cargo saw 135 library tests where the tree had 127): before a worktree's first build in a
+  slot, `touch viewer/src/lib.rs` (or `cargo clean -p bf_viewer`).
 - The same ignored config sets `incremental = false`, so a worktree build also sets
   `CARGO_INCREMENTAL=0`. Without it cargo builds the package again as another profile and
   replaces the slot's exes with a build that renders differently (#914: a reviewer's build in a
@@ -202,7 +204,7 @@ covered here.
   conflict, into the section of the version just released.
 - **When a branch is deleted**, here and on GitHub: a `bugfix/`, `feature/` or `hotfix/` branch once it
   is reviewed, tested and merged into its release branch (a hotfix into `main`) and the checks pass
-  there; a `chore/` branch once it is merged; a `release/v<x.y.z>` branch once that version is
+  there ("Checks after a merge", below); a `chore/` branch once it is merged; a `release/v<x.y.z>` branch once that version is
   published, as its tag keeps it. Look first that it has no commit that is nowhere else
   (`git branch -d`, never `-D`). Ask the user before deleting a dropped feature's branch or any other
   whose commits are only there.
@@ -210,6 +212,15 @@ covered here.
   `chore/unreleased-preview`: from the new `main`, every branch still in progress merged in anew, not
   more merges on top of the old one. Git remembers how a conflict was settled (`rerere`, on in the
   repository on this PC); check what it filled in before committing.
+
+**Checks after a merge.** The checks are `cargo build --bins` without warnings, both test suites on the
+PC (the only place with the game data) and GitHub's own run, which builds with the release's compiler.
+- **Don't run the same check on the same code twice.** When a merge gives exactly the tree that was
+  already built and tested (`git diff --stat <tested commit> <merge>` is empty), the developer's logs
+  stand: read them, and run nothing again. If it differs by anything but documents, run them.
+- **GitHub's run on every push of code to a release branch** must pass before a fix counts as done.
+- **The preview is checked once per batch** of merges, not after each, and always before a new build
+  goes behind the product owner's shortcut.
 
 **The board.** Tickets are tracked on the project "Brute Force Reloaded Project" (#4,
 owner `kduong-dev`). Its statuses are Backlog → Ready → In progress → In review → Done. The
