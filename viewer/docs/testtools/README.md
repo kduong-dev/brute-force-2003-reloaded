@@ -59,5 +59,6 @@ reloaded squads: Terrorist Cell, Kingman Posse, Mutant Horde (#365 and #394), V-
 * [The gallery of unused pictures (#397)](gallery.md)
 * [Level switch; what's not done; the clicks (#191)](level-switch.md)
 * [Captures, and checking that a run repeats (#240)](captures.md)
+* [Memory over a long session (#1058)](memory.md)
 * [Test hooks](test-hooks.md)
 * [Verified](verified.md)

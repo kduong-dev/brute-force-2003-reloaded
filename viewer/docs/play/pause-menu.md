@@ -355,8 +355,10 @@ menu, so each START begins with it at zero.
 * `BF_TEST_PAUSE=<button>[:<arg>]@<s>[:<held s>][;...]`: those buttons at those times, in seconds of the run's
   clock since the LOADING cover went (real time, the capture's steps under `BF_CAPTURE`; not the game's,
   which stops under the menu), once, in the first map of a run only (a restart would play them all
-  again). `esc` (opens it; open, B), `start` (opens it; open, the pad's START: A), `back`, `a`, `b`,
-  `up`, `down`, `left`, `right` (the settings screen's: the menu has no row they change since #760),
+  again; `BF_TEST_AGAIN=<n>` has them played in each of the first n, #1058:
+  [../testtools/memory.md](../testtools/memory.md)). `esc` (opens it; open, B), `start` (opens it; open, the
+  pad's START: A), `back`, `a`, `b`, `up`, `down`, `left`, `right` (the settings screen's: the menu has no
+  row they change since #760),
   `look:<px>` (the mouse moved that many pixels down: use it without
   `BF_TEST_GOTO`, which sets the view itself; `BF_SCRIPT=off` skips e34's opening cutscene) and
   `key:<name>` (any key). `esc`, `a`, `b`, the arrows, `key:` and `repeat:` go in as keyboard events, so the

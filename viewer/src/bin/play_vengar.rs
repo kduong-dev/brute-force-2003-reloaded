@@ -205,6 +205,8 @@ pub fn plugin(app: &mut App) {
     shaders.insert(&HEAT_SHADER, Shader::from_wgsl(include_str!("../heat.wgsl"), file!()));
     app.add_plugins((MaterialPlugin::<HeatMaterial>::default(), ExtractComponentPlugin::<VengarPass>::default(),
                      UniformComponentPlugin::<VengarPass>::default(), PassPlugin))
+        // (the heat figures' type has bevy's shadows on: its table kept clear of gone meshes, #1058, play_render_leaks.rs)
+        .add_plugins(super::render_leaks::living::<HeatMaterial>)
         .init_resource::<VengarView>()
         .init_resource::<TerrainCopies>()
         .add_systems(OnEnter(AppState::Playing), |mut commands: Commands| {

@@ -289,6 +289,8 @@ pub fn plugin(app: &mut App) {
     app.world_mut().resource_mut::<Assets<Shader>>().insert(&INVIS_SHADER, Shader::from_wgsl(include_str!("../invis.wgsl"), file!()));
     app.add_plugins((MaterialPlugin::<DepthMaterial>::default(),
                      MaterialPlugin::<InvisMaterial> { prepass_enabled: false, shadows_enabled: false, ..default() }, RefractionOrder))
+        // (the depth copies' type has bevy's shadows on: its table kept clear of gone meshes, #1058, play_render_leaks.rs)
+        .add_plugins(super::render_leaks::living::<DepthMaterial>)
         .init_resource::<Faded>()
         .add_systems(OnEnter(AppState::Playing), |mut commands: Commands| commands.insert_resource(Faded::default()))
         .add_systems(Update, (prepare_bodies, fade_bodies, refract_bodies).chain().after(skills::update_skills).run_if(in_state(AppState::Playing)));

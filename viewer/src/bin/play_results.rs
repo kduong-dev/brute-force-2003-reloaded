@@ -23,8 +23,10 @@
 //!  - **The buttons** (D6b): A Replay, the same map, rules and players (black, then LOADING); X Change
 //!    Map/Rules, SELECT MISSION on the match's map; Y Change Characters, the join page on Select
 //!    Character; B Quit, "Are you sure you want to quit?" (h_fa796b36), whose A goes to the main menu on
-//!    CAMPAIGN and whose B goes back. A has the menus' select sound, the rest none. Keys as the mission
-//!    end screen's: A Enter or Space, B Esc or Backspace, X R, Y Q, or a pad's A, B, X, Y.
+//!    CAMPAIGN and whose B goes back. A, X, Y and the box's A cut to black on the press's frame (`cut`), as
+//!    B's box opens on it. No button has a sound: A has none in todo/800 take06, whose sound track is exact
+//!    zeros from the press through LOADING. Keys as the mission end screen's: A Enter or Space, B Esc or
+//!    Backspace, X R, Y Q, or a pad's A, B, X, Y.
 //!  - **Counters** (spec §4, §7 Q2; the profile's dm-matches-won and sdm-matches-won): the player's, at a
 //!    limit only, never at a quit: deathmatch's when his team's score (a colour's sum, else his own) is at
 //!    the score limit, or at the time limit is the top score and above 0; squad deathmatch's when his team
@@ -82,22 +84,19 @@ const S_TIE_SDM: u32 = 0xE7D3_60FC;
 const S_COLOURS: [u32; 4] = [0x0685_B609, 0xF506_71E3, 0x1B69_90E7, 0x0368_8869];
 /// "Are you sure you want to quit?", the quit box's question (the pause menu's in a match).
 const S_ASK_QUIT: u32 = 0xFA79_6B36;
-/// A's select sound, `menu_selection_made` (spec §7 Q3; play_endmenu.rs SND_SELECT).
-const SND_SELECT: u32 = 0xE6B8_BF54;
 /// The longest deathmatch title (FUN_000fa0c0: 0x2ea9a9 with 0x3c).
 const DM_TITLE_MOST: usize = 60;
 /// The longest squad deathmatch title (FUN_000f9f10: 0x2ea9a9 with 0x50).
 const SDM_TITLE_MOST: usize = 80;
 /// The level's fade from black as the screen opens (FUN_001092e0: 1 s; take06 8.1-9.2, D6 the same).
 const WORLD_FADE: f32 = 1.0;
-/// From a press to the cut to black (D6b: A's cut 0.15 s after the press).
-const CUT_AFTER: f32 = 0.15;
 /// How long the black stands before SELECT MISSION (X) and the join page (Y): D6b's cut at 3.18 s of the
 /// take and the page there at 3.89 (X) and 3.75 (Y); a fit, since the front end's page comes in 1 to 2
 /// frames after it opens (measured on a 15 fps capture), so 0.48 puts the page about 0.65 s after the cut.
 const PAGE_AFTER: f32 = 0.48;
-/// The black before the main menu after the quit box's A (#40 take07: black 0.25 s, then the menu).
-const QUIT_AFTER: f32 = 0.25;
+/// The black before the main menu after the quit box's A (#40 take07: black from 31.200 to 31.400 s, the
+/// main menu there on the next frame).
+const QUIT_AFTER: f32 = 0.2;
 /// Where the cut to black is drawn: over the screen (25) and its box (26), as the pause menu's quit cut.
 const BLACK_Z: i32 = 30;
 /// Under BF_CAPTURE (without BF_MENU_PRESS) the capture ends this long after the screen is up and the
@@ -171,7 +170,8 @@ enum Stage {
     Closing { quit: bool },
     /// the screen is up
     Up,
-    /// a button was pressed `since` s ago: black at `CUT_AFTER`, then `to`
+    /// a button was pressed and the screen cut to black (`cut`) on that frame, `since` s of the black so far
+    /// (0 until `update` has seen that frame), then `to`
     Leaving { since: f32, to: To },
 }
 
@@ -389,11 +389,11 @@ fn pressed(keys: &ButtonInput<KeyCode>, pads: &Query<(Entity, &Gamepad)>) -> Opt
 }
 
 /// The screen's buttons (see the module notes): while it is up (or on its way in or out) the frame's
-/// presses are its own.
+/// presses are its own. A press that leaves cuts to black here, on its own frame (`cut`).
 #[allow(clippy::too_many_arguments)]
 fn input(mut commands: Commands, mut results: ResMut<Results>, mut keys: ResMut<ButtonInput<KeyCode>>, mut mouse: ResMut<ButtonInput<MouseButton>>,
          mut pads: ParamSet<(Query<(Entity, &Gamepad)>, Query<&mut Gamepad>)>, mut game: ResMut<GameData>, mut images: ResMut<Assets<Image>>,
-         mut vis: Query<&mut Visibility>, mut sounds: endmenu::Sounds) {
+         mut vis: Query<&mut Visibility>) {
     if results.stage == Stage::Off {
         return;
     }
@@ -411,7 +411,8 @@ fn input(mut commands: Commands, mut results: ResMut<Results>, mut keys: ResMut<
     let to = match (results.boxed, button) {
         // the box: A goes to the main menu, B back to the results, neither with a sound
         (Some(_), Button::A) => {
-            // (the box stays up until the cut: take07 holds it, with the level behind, until the black)
+            // (the box stays up until the cut: take07 holds it, with the level behind, until the black, which
+            // is the press's frame)
             println!("results: +{up:.2} s: the box's A: quit to the main menu");
             To::Quit
         }
@@ -426,7 +427,11 @@ fn input(mut commands: Commands, mut results: ResMut<Results>, mut keys: ResMut<
         }
         (Some(_), _) => return,
         (None, Button::A) => {
-            endmenu::play(&mut commands, &game.0, &mut sounds, SND_SELECT, false, "A select on a match's results", up);
+            // (no select: todo/800 take06's A on this screen leaves the sound track at exact zeros from 19.981 to
+            // 22.309 s, over the black and LOADING, sent at 20.001. The game stops every voice as the replay is
+            // asked for (FUN_00084da0) and again as the level unloads (FUN_000d6b30 at 0xd7a88). #217 had given A
+            // the select from the code, its button item's `menu_selection_made`, with the menu's +0x66 bit 0,
+            // which that hangs on, unread)
             println!("results: +{up:.2} s: A: Replay");
             To::Replay
         }
@@ -450,7 +455,22 @@ fn input(mut commands: Commands, mut results: ResMut<Results>, mut keys: ResMut<
             return;
         }
     };
+    cut(&mut commands, &mut results);
     results.stage = Stage::Leaving { since: 0.0, to };
+}
+
+/// The cut to black, on the frame a press that leaves is taken: the screen and the quit box gone, the black
+/// over everything until the map ends. The game cuts on that frame: in the takes the black comes 0.15 to 0.2 s
+/// after the pad sent the press, as long as it takes to open B's quit box or the pause menu, which is the
+/// recording's lag and not a wait: its picture is 0.12-0.15 s behind the game and the pad's command 0.02-0.06 s
+/// late (docs/xemu.md, "Timing in the takes"; D6b: A black 0.146 s after the send, B's box 0.145 s; #925), and
+/// the buttons' handlers wait for nothing (0xfb060, 0xfb3d0, 0xfb500 and the box's 0xfb1d0).
+fn cut(commands: &mut Commands, results: &mut Results) {
+    for e in [results.root.take(), results.boxed.take()].into_iter().flatten() {
+        commands.entity(e).despawn();
+    }
+    commands.spawn((Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() },
+                    BackgroundColor(Color::BLACK), GlobalZIndex(BLACK_Z), Name::new("results cut")));
 }
 
 /// The match the screen is about, as `sheet` reads it.
@@ -616,8 +636,8 @@ fn open(commands: &mut Commands, results: &mut Results, quit: bool, game: &mut G
              camera.map_or("none".to_string(), |c| format!("h_{c:08x}")), cameras.len());
 }
 
-/// The screen's steps at the frame's end: a request's fade to black and opening, its clocks, a press's cut
-/// to black and where it leads.
+/// The screen's steps at the frame's end: a request's fade to black and opening, its clocks, and where a
+/// press leads once its black has stood.
 #[allow(clippy::too_many_arguments)]
 fn update(mut commands: Commands, time: Res<Time<Real>>, mut results: ResMut<Results>, requested: Option<Res<Requested>>,
           (mut fade, mut nodes): (ResMut<mission::Fade>, Query<&mut BackgroundColor>),
@@ -666,16 +686,11 @@ fn update(mut commands: Commands, time: Res<Time<Real>>, mut results: ResMut<Res
         }
         Stage::Leaving { since, to } => {
             let after = since + dt;
-            if since < CUT_AFTER && after >= CUT_AFTER {
-                for e in [results.root.take(), results.boxed.take()].into_iter().flatten() {
-                    commands.entity(e).despawn();
-                }
-                commands.spawn((Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() },
-                                BackgroundColor(Color::BLACK), GlobalZIndex(BLACK_Z), Name::new("results cut")));
-            }
             results.stage = Stage::Leaving { since: after, to };
-            // (the cut's frame is shown before it goes)
-            if since < CUT_AFTER || after < CUT_AFTER + to.black() {
+            // (the black went up on the press's frame, `input`, and this is that frame when `since` is 0: it is
+            // shown before anything goes, and the front end comes once the black has stood `to.black()`, its
+            // frames counted)
+            if since == 0.0 || after < to.black() {
                 return;
             }
             results.stage = Stage::Off;
@@ -763,6 +778,75 @@ mod tests {
         assert_eq!(title_sdm([1, 2], ["Brute Force", "Brute Force"], true, string), "BRUTE FORCE [2] WINS");
         assert_eq!(title_sdm([1, 1], ["Brute Force", "Seer Coven"], false, string), "TIE GAME (sdm)");
         assert_eq!(title_sdm([0, 0], ["A", "B"], false, string), "TIE GAME (sdm)");
+    }
+
+    /// A world the screen's `input` and `update` run in, the screen up: its root and, when `boxed`, the quit
+    /// box's, each an entity with nothing else; returned with their ids.
+    fn screen_up(boxed: bool) -> (World, Vec<Entity>) {
+        let mut world = World::new();
+        let mut nodes = vec![world.spawn_empty().id()];
+        if boxed {
+            nodes.push(world.spawn_empty().id());
+        }
+        world.insert_resource(Results { stage: Stage::Up, up: 1.0, root: Some(nodes[0]), boxed: nodes.get(1).copied(), ..default() });
+        world.insert_resource(GameData(Game::empty(default())));
+        world.insert_resource(CurrentMap("mp1".into()));
+        world.insert_resource(profiles::Profiles::for_test(&[], None));
+        world.init_resource::<Time<Real>>();
+        world.init_resource::<ButtonInput<KeyCode>>();
+        world.init_resource::<ButtonInput<MouseButton>>();
+        world.init_resource::<Assets<Image>>();
+        world.init_resource::<mission::Fade>();
+        world.init_resource::<slots::Slots>();
+        world.init_resource::<stats::Stats>();
+        world.init_resource::<script::Cutscenes>();
+        world.init_resource::<GameRandom>();
+        world.init_resource::<pause_menu::PauseMenu>();
+        world.init_resource::<squad_menu::SquadMenu>();
+        world.init_resource::<NextState<AppState>>();
+        (world, nodes)
+    }
+
+    /// Whether the cut to black is up (`cut`'s node).
+    fn black(world: &mut World) -> bool {
+        world.query::<(&Name, &BackgroundColor)>().iter(world).any(|(n, c)| n.as_str() == "results cut" && c.0 == Color::BLACK)
+    }
+
+    /// #925: A, X, Y and the quit box's A cut to black on the press's frame, then go once the black has stood
+    /// its time: A's at once (the frame after it shows), X's and Y's page after `PAGE_AFTER`, the quit box's
+    /// main menu after take07's 0.2 s (black 31.200 to 31.400 s). In frames at the capture's 15 a second and
+    /// at 60.
+    #[test]
+    fn a_press_cuts_to_black_on_its_own_frame() {
+        use bevy::ecs::system::RunSystemOnce;
+        use std::time::Duration;
+        // (the key, whether the quit box is up, and the black's frames at 15 and at 60 a second, the press's the
+        // first)
+        let cases = [(KeyCode::Enter, false, [2, 2]), (KeyCode::KeyR, false, [8, 29]), (KeyCode::KeyQ, false, [8, 29]),
+                     (KeyCode::Enter, true, [3, 12])];
+        for (key, boxed, frames) in cases {
+            for (fps, want) in [15.0_f64, 60.0].into_iter().zip(frames) {
+                let (mut world, nodes) = screen_up(boxed);
+                world.resource_mut::<ButtonInput<KeyCode>>().press(key);
+                // one frame of the screen's two schedules; whether the front end has been asked for
+                let frame = |world: &mut World| {
+                    // (rounded up to a nanosecond, so that the steps' sum never falls short of a whole duration)
+                    world.resource_mut::<Time<Real>>().advance_by(Duration::from_nanos((1e9 / fps).ceil() as u64));
+                    world.run_system_once(input).expect("input");
+                    world.run_system_once(update).expect("update");
+                    matches!(world.resource::<NextState<AppState>>(), NextState::Pending(AppState::Menu))
+                };
+                assert!(!frame(&mut world), "{key:?} at {fps}: the black is shown before anything goes");
+                assert!(black(&mut world), "{key:?} at {fps}: black on the press's frame");
+                assert!(nodes.iter().all(|&e| world.get_entity(e).is_err()), "{key:?} at {fps}: the screen and box gone");
+                let mut shown = 2;
+                while !frame(&mut world) {
+                    shown += 1;
+                    assert!(shown < 100, "{key:?} at {fps}: the front end is never asked for");
+                }
+                assert_eq!(shown, want, "{key:?} at {fps}: frames of black up to the one that leaves");
+            }
+        }
     }
 
     /// The accuracy column: hits over rounds, at most 100, 0 with no shots; printed `%3.0f%%`.

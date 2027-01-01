@@ -19,8 +19,10 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 - The main menu's description of CAMPAIGN no longer speaks of a System Link network: it now reads "host/join a session over a network".
 - Shots, and the AI's line of sight, no longer pass now and then through a wall or a rock they only just clip. The last grenades that could fly through a closed door bounce off it too.
 - At the start of a match, a replayed one and squad deathmatch's next round, the gun-switch sounds play and the weapon panel lists your guns with their names, as in the original. Coming back after a death in a deathmatch lists them too, without the sounds.
+- Playing match after match no longer makes the game use more and more memory. Before, every Restart Mission, Replay or new match left it holding several megabytes more.
 - If Reloaded met an error it didn't expect while reading the game's files as it started, the loading screen stayed up for good. It now says what went wrong and offers Quit, and the error is in the log.
 - With a folder on a network drive that can't be reached, the window could stop answering for some 20 seconds: choosing that folder in the setup, or opening the credits or the Game Files tab in Options with another copy of the files on the PC. The window keeps answering now.
+- On the results screen after a match, A, X, Y and the quit box now cut to black the moment you press, as in the original, and the black after quitting is a little shorter. Before, the screen stayed up for a moment first. Replay no longer plays a menu sound, as in the original.
 - If a map couldn't load, because the game's folder couldn't be read any more (renamed, moved, or its drive unplugged) or because of an error Reloaded didn't expect, LOADING stayed up for good and you had to close the game. You're now back in that mode's menu, with the error in the log, and can start another map once the folder is back. In the map editor, the lists of skies and music now say when they couldn't be read.
 
 ## [0.2.2] - 2027-01-01

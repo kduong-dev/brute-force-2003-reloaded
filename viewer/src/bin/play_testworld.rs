@@ -411,7 +411,7 @@ struct SwitchPart;
 /// How many assets of each kind there are, for BF_TOOLS_LOG's account of a switch (what a map
 /// loaded should be gone once it's left, but for the skies kept on purpose).
 #[derive(bevy::ecs::system::SystemParam)]
-struct AssetCounts<'w> {
+pub(super) struct AssetCounts<'w> {
     meshes: Res<'w, Assets<Mesh>>,
     images: Res<'w, Assets<Image>>,
     materials: Res<'w, Assets<StandardMaterial>>,
@@ -467,7 +467,7 @@ impl AssetCounts<'_> {
     }
 
     /// The counts alone.
-    fn counts(&self) -> String {
+    pub(super) fn counts(&self) -> String {
         let image_mb = self.images.iter().map(|(_, i)| i.data.as_ref().map_or(0, |d| d.len())).sum::<usize>() as f32 / 1048576.0;
         let mesh_mb = self.meshes.iter().map(|(_, m)| m.count_vertices() * 48).sum::<usize>() as f32 / 1048576.0;
         let sound_mb = self.sounds.iter().map(|(_, s)| s.bytes.len()).sum::<usize>() as f32 / 1048576.0;
