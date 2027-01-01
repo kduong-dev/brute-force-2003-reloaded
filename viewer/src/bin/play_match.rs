@@ -989,6 +989,10 @@ fn rounds(time: Res<Time>, rules: Option<Res<Rules>>, data: Option<Res<GameData>
             state.round += 1;
             state.phase = Phase::Play;
             next_round(&mut commands, &mut player, &mut squad, start.as_deref(), state.round, nav.graph.as_mut());
+            // (the other team's new characters hunt again, #936: temporary until #856; before their bodies load)
+            if let Some(start) = start.as_deref() {
+                play_bots::give_squad_brains(game, &mut squad, start, &map.0);
+            }
             reserve.restock();
             commands.queue(restart_world);
             fade.start_now([0, 0, 0], RESTART_FADE, false, &mut nodes);

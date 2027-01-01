@@ -717,7 +717,8 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     the screen stays until a button, and its X goes back to SELECT MISSION.)
     The other team's squad (`play_bots.rs` `spawn_enemy`) is four `Player`s of the squad TEAM 2
     picked, on the team table's TEAM1 (3), set to fight: they start on team 1's start points (below),
-    walk in on an enemy they see and fire. The game's table makes TEAM1-TEAM3
+    walk in on an enemy they see and fire. In a squad deathmatch they come looking for you too,
+    as the deathmatch's bots do (#936, Reloaded's own rule and **temporary until #856**: [brain/bots.md](brain/bots.md#the-other-team-hunts-in-squad-deathmatch-936-temporary-until-856)). The game's table makes TEAM1-TEAM3
     hostile to each other but not to the squad's 0, so a match with squads adds that hostile
     (`damage::set_bot_match`, the demo's rule) while its map plays, which the crosshair, the radar,
     the AI's targets and damage all follow; their deaths are the player's side's kills. In squad

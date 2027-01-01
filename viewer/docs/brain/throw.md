@@ -100,9 +100,10 @@ todo/132-mutants take06 and take08 (the Uglys' Frags). The throw itself is the s
   (`step_told`, round the brain's step in `update_player`: its cooldown restarts before its own step, a
   cover grenadier's push still clearing it as FUN_00024540's does), and holds every told friend again
   before the next brains' step (`hold_friends` from `before_step`), which reaches those stepped before
-  the thrower. Reloaded's squad deathmatch squads have no brains ([bots.md](bots.md)), so no AI throws
-  there yet; `BF_TEST_SQUAD_BRAINS` gives the other squads' characters a deathmatch bot's brain to run
-  it. The unit tests (`play_throw.rs`) run the use, the start and both holds with the mode passed in, and
+  the thrower. Since #936 Reloaded's other squads in a squad deathmatch have a deathmatch bot's brain
+  ([bots.md](bots.md#the-other-team-hunts-in-squad-deathmatch-936-temporary-until-856)), but no grenades
+  (a brain's are its placement's), so no AI throws there yet; `BF_TEST_GRENADES` gives them some. The unit
+  tests (`play_throw.rs`) run the use, the start and both holds with the mode passed in, and
   `find_mode` over an sdm map, an arena and a mission, and `before_step` in a world.
 * **The pace record while it runs** (#431; `Out::Busy`'s `turning`, `goals::stand_unasked`, `think`). The update calls FUN_0004d970 in one place only: when the facing test above fails (FUN_000337f0 returned 1, 0x3553a) it
   sets up a route (one entry, a point 10 m along the throw point's direction, FUN_00025730 on **brain+0x684, the holder's +0x644**) and the update then runs the holder's +0x5c0 (0x33c80), which walks that turn route. Its call comes out of the
@@ -253,7 +254,7 @@ by #855; no personality has an entry for the event itself) and the dive of the
 thrower's friends from its grenade (the game's scan takes a friend's grenade within 7 m,
 FUN_00043f00); the line 18ca248c; the squad's own throws (their goal tables, #26's squad part);
 the Molotov Mutant's ATTACK_MOLOTOV (#78, #374); any throw of a squad deathmatch's AI outside the
-test hooks (its squads have no brains). **Follow-ups,
+test hooks (its squads' brains hold no grenades). **Follow-ups,
 the tester's:** the demo's flight is ~1.2-1.4 s against take06's ~0.9-1.15 s; its grenades land ~7 m past
 the throw point (the 15-degree pitch is a guess: the release is at 0x117be4, the frame it rotates by at
 0x117d68); and the throwing arm's apex comes ~0.1 s before the take's.

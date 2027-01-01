@@ -42,7 +42,9 @@ relay to a timer, the levels have 646 relays that keep their binding and send to
   and the plates have h_e25d95e3: the one landed on keeps its occupant silently and enables itself
   when it leaves, so nobody is warped straight back. The pads themselves are #236's (not checked
   against footage). How the bots' routes take them is [nav/graph.md](../nav/graph.md#the-teleporter-pads-858-reloadeds-own),
-  "The teleporter pads".
+  "The teleporter pads". On a squad deathmatch map a bot isn't counted on a pad's plate, so it is
+  not warped and doesn't turn the pair's plate off (Reloaded's own, temporary:
+  [the other team's hunt](../brain/bots.md#the-other-team-hunts-in-squad-deathmatch-936-temporary-until-856)).
   - **Verified** (#858, `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, a scratch `BF_SAVES_DIR`,
     `BF_TRIGGER_LOG=1`): see [nav/graph.md](../nav/graph.md#the-teleporter-pads-858-reloadeds-own),
     "The teleporter pads", for the runs: the player warped on every arena with pads (mp1, mp2, mp3,
