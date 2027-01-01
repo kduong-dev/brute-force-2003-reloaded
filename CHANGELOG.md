@@ -21,6 +21,7 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 - At the start of a match, a replayed one and squad deathmatch's next round, the gun-switch sounds play and the weapon panel lists your guns with their names, as in the original. Coming back after a death in a deathmatch lists them too, without the sounds.
 - If Reloaded met an error it didn't expect while reading the game's files as it started, the loading screen stayed up for good. It now says what went wrong and offers Quit, and the error is in the log.
 - With a folder on a network drive that can't be reached, the window could stop answering for some 20 seconds: choosing that folder in the setup, or opening the credits or the Game Files tab in Options with another copy of the files on the PC. The window keeps answering now.
+- If a map couldn't load, because the game's folder couldn't be read any more (renamed, moved, or its drive unplugged) or because of an error Reloaded didn't expect, LOADING stayed up for good and you had to close the game. You're now back in that mode's menu, with the error in the log, and can start another map once the folder is back. In the map editor, the lists of skies and music now say when they couldn't be read.
 
 ## [0.2.2] - 2027-01-01
 

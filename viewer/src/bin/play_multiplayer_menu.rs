@@ -2753,7 +2753,7 @@ pub fn join_input(commands: &mut Commands, menu: &mut Menu, (pressed, click): (&
                         play(commands, sfx, SND_SELECT);
                         play(commands, sfx, SND_OPEN);
                         menu.teams = t;
-                        super::start_loading(commands, menu, next, &file, solo, false, cm);
+                        super::start_loading(commands, menu, next, &file, solo, super::For::Match, cm);
                         return;
                     }
                     None => play(commands, sfx, SND_ERROR),
