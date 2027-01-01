@@ -2180,7 +2180,9 @@ doesn't read, the boot screen gives way to the message that says what is missing
 for the files too (#872): a network folder that can't be reached answers after some 21 s, on a window that
 shows and takes input meanwhile, its boot screen saying "Looking for the game's files..." and the folder
 after a second ([setup.md](setup.md) "A folder that can't be reached"). A folder on a disk answers in
-milliseconds: `start_boot` waits up to 250 ms for it, and the screen is as before.
+milliseconds: `start_boot` waits up to 250 ms for it, and the screen is as before. If the thread stops with
+an error instead of answering, the boot screen gives way to a page that says so, with Quit (#1027,
+[setup.md](setup.md) "An error Reloaded didn't expect").
 
 * **The pictures are default.xbe's own**, read from the `default.xbe` beside the data folder (as on
   the disc; #763's import copies it), so nothing of the boot screen is shipped or converted. They are
