@@ -376,6 +376,8 @@ fn remake_player(player: &mut Player, latest: f32, mut graph: Option<&mut Graph>
     fresh.rig = camera::Rig::default();
     fresh.cam_pitch = 0.0;
     fresh.sim_time = latest;
+    // (#938) the new character's weapon panel opens with no sound (todo/dm-bots D2a and D2b: none at a respawn)
+    fresh.panel_due = Some(weapon_panel::Start::Quiet);
     let body = keep_body(player, commands);
     *player = fresh;
     body
@@ -762,6 +764,8 @@ pub(crate) mod tests {
         assert!(!player.dead && player.health == player.max_health, "alive at full health");
         assert!(player.medkits == 0 && !player.stocked && player.grenades.is_empty(), "the store emptied: `stock` gives the kit again");
         assert_eq!((player.team, player.character, player.sim_time, player.cam_pitch), (3, 3, 9.5, 0.0));
+        // (#938) the controlled character's panel opens again, with no sound
+        assert_eq!(player.panel_due, Some(super::super::weapon_panel::Start::Quiet));
         let b = play_bots::SlotBot { slot: 2, kind: squad_type(1), name: "Brutus".into(), number: None, color: match_rules::NO_ALLEGIANCE, difficulty: None };
         let mut old = play_bots::slot_bot(&b);
         (old.dead, old.health, old.sim_time) = (true, 0.0, 3.0);

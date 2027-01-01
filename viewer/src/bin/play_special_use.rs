@@ -737,7 +737,7 @@ pub fn step(p: &mut Player, l: &Loaded, game: &Game, dt: f32) {
                 p.weapon_dirty = true;
                 // (the weapon box lists both guns a moment, neither held: take01 4.6 s, 0.14 s after
                 // the stow, to 6.4 s)
-                p.hud_list = HUD_LIST_TIME;
+                p.open_list();
                 if log {
                     println!("t {now:.2}: {who}: stows the gun ({at:.3} s into the clip)");
                 }
@@ -788,7 +788,7 @@ pub fn step(p: &mut Player, l: &Loaded, game: &Game, dt: f32) {
                 p.holding = true;
                 p.weapon_dirty = true;
                 // (the weapon box lists both a moment again, the gun in hand orange: take04 8.3 s)
-                p.hud_list = HUD_LIST_TIME;
+                p.open_list();
                 if log {
                     println!("t {now:.2}: {who}: the gun back in hand ({:.3} s into the end clip, Sc_w{}_)", t2, s.stance + 1);
                 }
