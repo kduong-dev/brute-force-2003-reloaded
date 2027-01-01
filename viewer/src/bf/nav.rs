@@ -357,6 +357,11 @@ pub struct Graph {
     pub pads: Vec<Pad>,
     /// the points at the corners of the ways round their plates (#944, `Graph::round_pads`)
     pub corners: Vec<u32>,
+    /// the links a squad deathmatch's bot keeps off (#936, Reloaded's own: `refuse`), by their ends' nodes. Empty
+    /// on every other map, an arena among them, whose links of the kind are left out of the graph (`prune`).
+    pub bot_refused: HashSet<(u32, u32)>,
+    /// whether the search running leaves out `bot_refused` (bf_play's play_routes.rs `search`, round a bot's)
+    pub for_bot: bool,
 }
 
 /// A teleporter pad in the graph (#858, Reloaded's own: the game's AI never walks an arena): a
@@ -622,7 +627,7 @@ impl Graph {
                 dodged: false,
             }
         }).collect();
-        Graph { nodes, by_name, pads: vec![], corners: vec![] }
+        Graph { nodes, by_name, pads: vec![], corners: vec![], bot_refused: HashSet::new(), for_bot: false }
     }
 
     /// A point added to the graph after the level's (#850: Reloaded's own walk points on a
@@ -1085,6 +1090,10 @@ impl Graph {
             }
             let here = self.pos(top, &start, &goal);
             for &k in links(top) {
+                // (#936: a link a squad deathmatch's bot keeps off; never a temporary's)
+                if self.for_bot && self.bot_refused.contains(&(top, k)) {
+                    continue;
+                }
                 // (the temporary goal: valid, never avoided, FUN_00059b60's 4)
                 let (state, at) = if k as usize > n { (VALID, goal_at) } else { (self.nodes[k as usize].state, self.nodes[k as usize].at) };
                 if state & AVOID != 0 || (state & VALID == 0 && made != 1) {
@@ -1536,6 +1545,15 @@ impl Graph {
             }
             self.nodes[i].links = keep;
         }
+        out
+    }
+
+    /// The links `test` refuses, as `prune`'s pass finds them, kept for a bot's searches to leave out (`bot_refused`)
+    /// and not taken out of the graph (#936, Reloaded's own): a squad deathmatch's maps, whose graph the player's squad
+    /// walks too. What it refused, in the nodes' order and each node's links' order.
+    pub fn refuse(&mut self, test: impl FnMut(&Node, &Node) -> Result<(), String>) -> Vec<Dropped> {
+        let out = self.clone().prune(test);
+        self.bot_refused = out.iter().map(|d| (d.from, d.to)).collect();
         out
     }
 
@@ -3538,6 +3556,18 @@ mod tests {
         assert_eq!((g.nodes[0].links.as_slice(), g.nodes[1].links.as_slice()), ([1].as_slice(), [0].as_slice()));
         assert!(g.nodes[2].links.is_empty());
         assert_eq!(g.components().1, [2, 1]);
+    }
+
+    /// #936: `refuse` keeps the links the test refuses for a bot's search (`for_bot`) and leaves the graph as it is:
+    /// from 1 to 3 straight across a gap, or round by 2.
+    #[test]
+    fn refused_links_are_a_bots_to_go_round() {
+        let mut g = Graph::new(&[point(1, 0.0, 0.0, &[2, 3]), point(2, 10.0, 10.0, &[1, 3]), point(3, 20.0, 0.0, &[1, 2])]);
+        let refused = g.refuse(|a: &Node, b: &Node| if a.name + b.name == 4 { Err("a gap".into()) } else { Ok(()) });
+        assert_eq!(refused.len(), 2);
+        assert_eq!(names(&g, &g.search(Start::Point(0), 2, None).unwrap().path), [1, 3], "the squad's way is the data's");
+        g.for_bot = true;
+        assert_eq!(names(&g, &g.search(Start::Point(0), 2, None).unwrap().path), [1, 2, 3]);
     }
 
     /// A direction point (the kind every arena's pad points are) named `name` at (x, 0, z) linking

@@ -56,7 +56,9 @@ links a character can't walk (`Graph::prune`), links the points off the big comp
 and then puts in the teleporter pads as warps (#858, `Graph::add_pads`:
 [below](#the-teleporter-pads-858-reloadeds-own)), which join what no way on foot does. The level's
 data isn't changed, only the graph built from it; every point and link added is Reloaded's own. The
-squad deathmatch maps, the missions and Reloaded's own maps keep the data's graph: BF_ROUTE_LOG has
+squad deathmatch maps, the missions and Reloaded's own maps keep the data's graph (a squad
+deathmatch's bots leave some of its links out of their searches,
+[below](#a-squad-deathmatchs-bot-links-936-reloadeds-own-temporary-until-856)): BF_ROUTE_LOG has
 no patch line on them, and their frames are the same as before (verified.md).
 
 * **Reloaded's own walk points** (play_nav.rs `OWN_POINTS`, added with `Graph::push` before the
@@ -448,6 +450,19 @@ own points, mp4's walk grid and the patch are bf_play's).
   (The bots have brains now, which keep their routes; the NPC branch's let-go keeps the routes of a
   brainless NPC of a type of its own, and drops a squad type's every frame as before: no drive walks
   it.)
+
+## A squad deathmatch's bot links (#936, Reloaded's own, temporary until #856)
+
+A squad deathmatch's maps keep the data's graph, which the player's squad walks, but their hunting bots
+(the other squads, [brain/bots.md](../brain/bots.md#the-other-team-hunts-in-squad-deathmatch-936-temporary-until-856))
+keep off some of its links: as a map starts (play_nav.rs `start`, `refuse_unwalkable`, on the maps
+play_throw.rs `squad_deathmatch_map` names) the arenas' test of the data's links (`walkable`, on the level's
+collision, the doors open) marks those a character can't walk (`Graph::refuse`, `Graph::bot_refused`), and a
+bot's search leaves them out (play_routes.rs `search`, `Graph::for_bot`). Where no way goes round them, the
+search takes them as the data has them, so no bot is cut off by it. The test marks 65 links on sdm_e34 to 410
+on sdm_e40 and takes 0.2-0.6 s once as the map starts (BF_ROUTE_LOG lists them). Before it, a hunting bot was held at the
+ledges, drops and slides the campaign's AI walks its own way (sdm_e01: 63 stucks in 20 bot-minutes and 8
+put on by #869's rule; sdm_m07: 6 falls of 10 m).
 
 ## The teleporter pads (#858, Reloaded's own)
 

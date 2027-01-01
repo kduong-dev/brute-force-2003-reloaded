@@ -713,7 +713,8 @@ fn log_on() -> bool {
 /// level 2, a run at 3, the dash at 4 (a run inside a prism, BF_TEST_PRISM); at level 1 (a stand,
 /// the stick at 0.01: the pace record's start, a drop) it stands this frame, the mode asked kept so
 /// the level climbs toward it. `ready`: the gun raised (the ready-script's clips: the fight's). (A
-/// squad-type character's brain has no drive: its walk moves nothing, as before #336.)
+/// squad-type character's brain has no drive, so its walk moves nothing, as before #336; a bot's
+/// has one, play_enemies.rs `driven`, #936.)
 ///
 /// An enemy's walk is picked against its own view (#444, `Aim::Own`): FUN_00019ed0 turns the view toward the steering
 /// direction at the type's rate x char+0x7ec (`avoid::drive_view_turn`) whatever the goal, and FUN_001195c0 picks its
@@ -789,7 +790,8 @@ fn walk(m: &mut Player, g: Option<&Graph>, target: Vec3, mv: Move, aim: Aim, rea
     let size = avoid::move_size(level);
     // (an enemy's own view, FUN_00019ed0: turned toward the steering direction every frame it has one, even held at a
     // stand, where the stick is under the dead zone but the direction isn't zero; marked as the drive's, whose body the
-    // gait leaves, play.rs `step_player`. A gaze point has its own)
+    // gait leaves, play.rs `step_player`. A gaze point has its own. A squad type's bot (#936) walks without one:
+    // `think` has its brain out of the Player here, so only its type tells)
     let view = (enemies::enemy(m) && !matches!(aim, Aim::Face(_))).then(|| avoid::drive_view_turn(m, dir, size, dt));
     let way = match (aim, view) {
         (Aim::Along, Some(v)) => avoid::along_view(m, v, dir, size),

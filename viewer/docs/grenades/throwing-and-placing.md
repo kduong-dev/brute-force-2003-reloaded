@@ -148,6 +148,17 @@
       (`release_point`, a ray from inside his body's cylinder, under a low roof too; one whose start point
       put him in a wall, #919, as before).
     * The game's grenade is an Ipion body, which meets every face.
+    * A closed door is a face like any other (#1018). At e16's shut gate h_06676419 (0.36 m thick) a Frag comes back on
+      the thrower's side, its blast 4.3 to 7.3 m from the gate's plane, thrown soft or hard, at 15, 30 and 60 fps, square
+      to it or 35 degrees off (v0.2.1 put it 8.5 to 16 m beyond; one soft throw of it stopped inside the leaf); a Gas and
+      an Energy too, and a Sonic and a Molotov go off at its near face. Opened
+      (`BF_TRIGGER_FIRE="h_1b064b37,14,0.5;h_1ab0071c,14,0.5"`, thrown at 6 s) it lets one through. The throw:
+      `BF_MAP=e16 BF_TEST_GOTO=-53.1,-24.11,-53.1,-24.11,12 BF_CAMERA_PITCH=-0.3 BF_TEST_THROW=1.5,0.1
+      BF_TEST_INV=Frag:3 BF_TEST_GRENADE_TYPE=Frag BF_NO_SQUAD=1 BF_TEST_NO_HOSTILES=1 BF_GRENADE_LOG=1
+      BF_CAPTURE_FRAMES=105` (square to it: `BF_TEST_GOTO=-56.25,-23.6,-53.11,-28.11,12 BF_TEST_GO_AT=99`; hard:
+      `BF_TEST_THROW=1.5,1.0`). A door of small triangles (m01_a's h_ebc753ce) is met too since #997, where the ray
+      passed over a cell it only clipped ([maps/collision.md](../maps/collision.md), "Rays"; `cargo test --bins
+      a_grenade_stops_at_a_thin_door`).
 
     Ordinary throws are as before: the flat floor's and e40's Frags, sdm_e34's and e34's rock-wall
     throws, a Roller's 25 s of hops on e34 and a Molotov give the same state lines (entity ids aside) and the

@@ -18,7 +18,9 @@
   `h_115c7b01` any character (every sdm_e34 door's), `h_e707ecc1` a character with a human
   player (the one the player controls), `alignment` its team (-1 any), `object` named objects,
   `object-type` types (`tex`). The detectors see the living characters: the player, the squad,
-  the NPCs (the test tools' and those the triggers spawn).
+  the NPCs (the test tools' and those the triggers spawn). The exception: a squad deathmatch's
+  bots aren't counted on its teleporter pads' plates (Reloaded's own, temporary:
+  [the other team's hunt](../brain/bots.md#the-other-team-hunts-in-squad-deathmatch-936-temporary-until-856)).
 * **Occupancy** (FUN_001f8db0). One in the volume becomes an occupant; after 0.1 s it sends
   ENTER_DETECTOR (and ENTER_DETECTOR_FIRST when no occupant had been counted in), with itself as
   the subject, and its own ENTER_DETECTOR_TO_SELF. One out of it for 0.2 s (in sum: the game

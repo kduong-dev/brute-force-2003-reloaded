@@ -175,8 +175,9 @@ const HOLD_FRAMES: u32 = 900;
 /// lights, the size, the materials, the textures, the pose, the blank check) starts a new cache; the
 /// folder's stamp follows only the data files, so such a change must raise it. 1: #521's. 2: #888's,
 /// a type of its own whose first gun is held in stance 2 (mp_tex's Minigun, the cannon ferals' LZR-50)
-/// stands in its `Sc_w2_` idle (play_npc_ghost.rs `idles`).
-const VERSION: u32 = 2;
+/// stands in its `Sc_w2_` idle (play_npc_ghost.rs `idles`). 3: #994's, up close the models are the
+/// first of an archetype's mesh list (bf/weapon.rs `close_up_mesh`), not its far-away one.
+const VERSION: u32 = 3;
 /// The background (sRGB): a dark neutral slate, under the screen's blue text; also the browser's
 /// place-holder while a picture is made (play_editor_screen.rs `slot_picture`). The demo's.
 pub(super) const BACKGROUND: [u8; 3] = [50, 55, 64];

@@ -1638,7 +1638,7 @@ impl SkillKind for Berserker {
         u.fire_state.reset_burst(1);
         u.weapon_dirty = true;
         // the weapon box names both a moment (take01: from the switch, 2.750 s, to 5.417 s)
-        u.hud_list = HUD_LIST_TIME;
+        u.open_list();
         if out.log {
             println!("t={:.2} {}: second gun drawn: weapon {w} (loaded {took} more, clip {})", u.sim_time, unit_name(u),
                      u.ammo.get(w).map_or(0, |a| a[0]));
@@ -1650,7 +1650,7 @@ impl SkillKind for Berserker {
         if u.second.take().is_some() {
             u.weapon_dirty = true;
             // the weapon box lists the weapons again, the stowed one in blue (take01 18.767 s)
-            u.hud_list = HUD_LIST_TIME;
+            u.open_list();
         }
     }
 

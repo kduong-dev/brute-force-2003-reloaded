@@ -69,7 +69,7 @@ todo/132-mutants take06 and take08 (the Uglys' Frags). The throw itself is the s
   (0x4ce30, `nav::clear`): from the hips + 1 m to 0.8 of the way (at most D x 0.81, [0x3a550c]) and
   from the hips + 2 m to the middle of the lob, (the way + 2 m up) / 2 (at most 1.05 of its length,
   [0x3a5508]). Passed: char+0x748 bit 2 is set (0x353ce, `Player::ai_throw`: the throw's impulse
-  becomes 12 + 18 p^2, FUN_00122ea0), the cooldown is set to **5.0 s** and the line 18ca248c is said
+  becomes 12 + 18 p^2, FUN_00122ea0), the cooldown is set to **5.0 s** (2.0 in a squad deathmatch) and the line 18ca248c is said
   (not in the demo: the chatter is #36's). The demo takes the brain's grenade flag (holder+0x54
   bit 0) as set: its setter wasn't found.
 * **The update** (0x35490; `update`), the character standing (its move output zeroed) and turned to
@@ -84,12 +84,27 @@ todo/132-mutants take06 and take08 (the Uglys' Frags). The throw itself is the s
   after the goal starts** (take06 / take08: a **fit**, `SELECT_DELAY`),
   a timer of **1.0 s** (holder+0x34), then EVT_FRIENDLY_GRENADE_THROWN (54) to the friends within
   **30 m** (FUN_00023990 with 0x41f00000; no personality has an entry for it: logged only) and the
-  cooldown **9.0 s** (0x41100000; 1.0 s for a throw at an explicit point, 2.0 in the mode
-  h_efb18d28 that the demo has no use for). The goal is done once the timer is out: **1.0 s after the
+  cooldown **9.0 s** (0x41100000; 1.0 s for a throw at an explicit point; **2.0 s in a squad
+  deathmatch**, below). The goal is done once the timer is out: **1.0 s after the
   use** (take06: 1.0-1.1 s), the end (0x35440) clearing the impulse bit and, with no grenade left, the
   grenadier bit. The grenade is the squad's `Thrown` with the AI's impulse along the throw point's
   direction, 15 degrees up (the sensor's frame is the demo's level facing: a **guess** for the pitch),
   its team the thrower's.
+* **In a squad deathmatch** (the mode h_efb18d28, #855; the map's `Type` in campaign-bf.xmb, `find_mode`)
+  the start leaves a cooldown of **2.0 s** (0x353d5-0x3540c, else 5.0) and the use sets **2.0 s**
+  (0x355a9-0x3563d, else 9.0). The brain's handler of EVT_FRIENDLY_GRENADE_THROWN (54, case of 0x3dce0 at
+  0x3de17) also restarts each told friend's cooldown, whatever it had left: **2.0 s** in this mode
+  (FUN_000124f0 at 0x3de34), 10.0 s elsewhere (0x3de4f). Reloaded holds the friends in squad deathmatch
+  only; the missions' 10 s hold is a separate change and isn't made. The game calls a friend's handler at
+  once (FUN_0004b8f0); Reloaded does so for a friend stepped after the thrower in the same step
+  (`step_told`, round the brain's step in `update_player`: its cooldown restarts before its own step, a
+  cover grenadier's push still clearing it as FUN_00024540's does), and holds every told friend again
+  before the next brains' step (`hold_friends` from `before_step`), which reaches those stepped before
+  the thrower. Since #936 Reloaded's other squads in a squad deathmatch have a deathmatch bot's brain
+  ([bots.md](bots.md#the-other-team-hunts-in-squad-deathmatch-936-temporary-until-856)), but no grenades
+  (a brain's are its placement's), so no AI throws there yet; `BF_TEST_GRENADES` gives them some. The unit
+  tests (`play_throw.rs`) run the use, the start and both holds with the mode passed in, and
+  `find_mode` over an sdm map, an arena and a mission, and `before_step` in a world.
 * **The pace record while it runs** (#431; `Out::Busy`'s `turning`, `goals::stand_unasked`, `think`). The update calls FUN_0004d970 in one place only: when the facing test above fails (FUN_000337f0 returned 1, 0x3553a) it
   sets up a route (one entry, a point 10 m along the throw point's direction, FUN_00025730 on **brain+0x684, the holder's +0x644**) and the update then runs the holder's +0x5c0 (0x33c80), which walks that turn route. Its call comes out of the
   steering's answer (FUN_000255d0 with mask 0 says which avoidance stage acted: 1 the feelers, 2 a later stage, 0 none): an answer 2, or an answer 1 and then 2 from a second steer with the feelers masked, zeroes the move and returns with **no call**;
@@ -233,11 +248,23 @@ bit 0 taken as set; a pushed goal's life of 1.3 s ending the goal before the use
 **Not done:** an AI target's ENTRENCHED (the squad has no brain goals); the cover grenadier's pushes from
 state 7 and state 8 (the code is written, a run hasn't reached them: only the walk's has been seen); the grenade in the
 thrower's hand and its hiss before the release (it appears at the release event); a throw cancelled by a hit
-reaction before the release loses its grenade (the game's use isn't read for that); the friends'
-reaction to EVT_FRIENDLY_GRENADE_THROWN (no personality has an entry) and the dive of the
+reaction before the release loses its grenade (the game's use isn't read for that); the handler's 10 s
+hold outside a squad deathmatch on the friends told of a throw (0x3de4f: a mission's behaviour, left as it was
+by #855; no personality has an entry for the event itself) and the dive of the
 thrower's friends from its grenade (the game's scan takes a friend's grenade within 7 m,
 FUN_00043f00); the line 18ca248c; the squad's own throws (their goal tables, #26's squad part);
-the Molotov Mutant's ATTACK_MOLOTOV (#78, #374); the mode h_efb18d28's 2 s cooldowns. **Follow-ups,
+the Molotov Mutant's ATTACK_MOLOTOV (#78, #374); any throw of a squad deathmatch's AI outside the
+test hooks (its squads' brains hold no grenades). **Follow-ups,
 the tester's:** the demo's flight is ~1.2-1.4 s against take06's ~0.9-1.15 s; its grenades land ~7 m past
 the throw point (the 15-degree pitch is a guess: the release is at 0x117be4, the frame it rotates by at
 0x117d68); and the throwing arm's apex comes ~0.1 s before the take's.
+
+**Squad deathmatch (#855, verified).** sdm_e34 with brains on the other squad's characters (`BF_MAP=sdm_e34
+BF_MATCH=5,-,0,0,0 BF_TEST_SQUAD_BRAINS=1 "BF_TEST_GRENADES=squad bot,Frag:3" BF_TEST_HEALTH=5000
+BF_BRAIN_LOG=1 BF_THROW_LOG=1`, 900 frames, `BF_MUTE=1 BF_BACKGROUND=1`): the first goal starts at 23.60 s with
+"cooldown 2 s"; its use at 23.80 s (a one-shot motion played, so nothing flew: the cooldowns run all the same)
+tells 3 friends, "cooldown 2 s, and theirs", and at 23.87 s the three are held 2 s; the posts after are refused by
+the cooldown (the thrower's "1.1 s to run" at 24.67, a told friend's "0.5 s to run" at 25.33). The missions' throw
+(the e23 MOVE_BACK recipe of [test-hooks.md](test-hooks.md)) keeps "cooldown 5 s" and "cooldown 9 s" with no hold. That run
+and a deathmatch's ([bots.md](bots.md), the throw recipe) match the build before: the frames identical, the logs the
+same but for the "cooldown 5 s" the start's line gained, the state lines but for entity ids.

@@ -6,9 +6,9 @@
 //! (FUN_00057a30, once a world update at 0xd9b37, before the brains run at 0xd9b4f). Reloaded's sensor cast
 //! both every frame for every contact (play_brain.rs `Sensor::scan`, `Sensor::lines`), so a muzzle corridor
 //! that flickers with the geometry swapped a bot's target every frame (#868). Here a deathmatch bot's sensor
-//! reads this table instead (`Brain::is_bot`, play_brain.rs `sense`); every other character keeps its casts
-//! of every frame, so the campaign, the squad's AI and a squad deathmatch's bot squads are as they were
-//! (#564 would put them on it too).
+//! reads this table instead (`Brain::is_bot`, play_brain.rs `sense`), and since #936 a squad deathmatch's
+//! other squads, which have a bot's brain; every other character keeps its casts of every frame, so the
+//! campaign and the squad's AI are as they were (#564 would put them on it too).
 //!
 //!  - **The entries** (the 0x1c-byte records at world+0x1f8's +4..+8): one for each pair of characters in
 //!    the world hostile to each other (FUN_00056f50: both have a sensor, both alive, the team taken by the
@@ -361,7 +361,7 @@ impl PairTable {
     /// brains' loop, as FUN_00057a30 runs before the brains at 0xd9b37): the characters `units` (the controlled
     /// one first, then the squad's list: `sight`'s order) brought into the table or taken out (`sync`), then a
     /// pass (`pass`) for each 30 Hz tick in the frame's `dt`, each test made in the frame `sight`. Nothing at
-    /// all while no bot plays and the table is empty (every map but a deathmatch of bots). `now` is the log's
+    /// all while no bot plays and the table is empty (a deathmatch has bots, and since #936 a squad deathmatch). `now` is the log's
     /// clock (the player's).
     pub fn run(&mut self, units: &[&Player], sight: &[Seen], dt: f32, now: f32) {
         if self.objects.is_empty() && !units.iter().any(|u| in_world(u) && is_bot(u)) {

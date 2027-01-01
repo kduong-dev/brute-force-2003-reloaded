@@ -69,6 +69,26 @@
   * Standing: characters stand on surfaces up to 65° (the game's ground limit), facing up by
     their winding, within a 0.5 m step; steeper surfaces are walls (#285: so is a surface facing
     down, under the body).
+  * **Rays (#997).** Every triangle is listed in each 2 m cell of the ground its box reaches, and a
+    ray looks in every cell it crosses, in turn, up to the nearest thing it has met (`src/arena.rs`,
+    `ray_cells`): the shots, the sight lines, the camera, a grenade's look along its step and the rest
+    that cast. Before, it looked only in the cells of points 1 m apart along the ground, so a cell whose
+    corner the line just clipped was passed over with whatever stood only there: on mp1, sdm_e34 and
+    the tutorial 145 to 210 of 100,000 random rays met something else than they do now (9 on mp2), some
+    of them going through a wall to nothing. Where the line passes within 1 mm of a corner of cells the
+    cells on both sides are looked in too, as rounding could take it either way. Reloaded's own: the game
+    casts with its physics engine. The walk costs less than the old one (the same 100,000 rays: 5 to 33%
+    less time, a third fewer cells looked in). Tests (`cargo test --lib`):
+    `a_face_in_a_cell_the_ray_only_clips_is_met`, `a_ray_walks_every_cell_it_crosses`,
+    `the_walk_meets_what_testing_every_triangle_does`, and with the game's data (`--ignored`)
+    `rays_the_old_walk_missed_meet_their_faces`.
+    * Against the build before, runs of mp2, the tutorial, e34 and a match of bots on mp1 draw the same
+      pictures (1,350 frames), and in 60 s of the match (`BF_STATE_LOG=1`) the state differs in two frames,
+      at 3 s and 49 s, where the player's aim point is on a face the old walk passed; a frame's game time is
+      the same within the runs' noise (medians of 4.1 and 3.9 ms, `BF_FRAME_TIME_LOG=1`).
+    * On the troop ship (feature/troop-ship, whose recipe found the fault): standing in eight places and
+      firing all round at three pitches, every ray of the runs meets what testing every triangle does, where
+      the walk before took 56 of them past a face, one by 2.1 m at the gunner's desk.
   * **The map editor's ground (#194)** is terrain in the flat floor's arena (`Arena::set_ground`:
     a height grid, `GroundGrid`, two triangles a cell, world material 0 with no slide flag, one body;
     `Arena::shape_ground` makes again in place the cells a stroke changed; `Arena::ground_grid`

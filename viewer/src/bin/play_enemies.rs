@@ -550,6 +550,19 @@ pub fn enemy(u: &Player) -> bool {
     u.own_type()
 }
 
+/// Whether the drive moves `u`: an enemy of a type of its own (`enemy`), or a character of a squad type with a
+/// bot's brain (#936: the bot squads a test hook puts in a squad deathmatch, made of the campaign squad's types,
+/// play_bots.rs `spawn`; the other team's members are types of their own, Brute Force's `sdm_bf` ones among them),
+/// whose walks would otherwise move nothing (play_goals.rs `go`). It walks, runs and dodges by its type's MOTION
+/// clips and speeds, as a deathmatch bot does, and stands and fights on the squad's own gaits (`spawn_unit` loads
+/// the table for it and leaves its gait clips). What hits do to it is as before: `damaged` is an enemy's alone.
+/// It reads the brain, which `think` takes out of the Player while it runs: what asks from there (play_goals.rs's
+/// view turn, play_fallback.rs) asks the type alone (`enemy`). **Temporary** with that hunt, until #856 makes the
+/// other team a squad.
+pub fn driven(u: &Player) -> bool {
+    enemy(u) || u.brain.as_ref().is_some_and(|b| b.is_bot())
+}
+
 /// Whether `u` is reacting to a hit (its event due, or the reaction playing): a hit meanwhile
 /// starts no reaction, its event waits for this one's end (`State::queued`; take 12's and take
 /// 14's hits during a stun drew none).
@@ -679,8 +692,9 @@ pub fn drive(u: &mut Player, mt: i64, goal: Option<Vec2>, ready: bool) {
 ///     ray, FUN_00230040 at 0x23018d-0x230194, #549), when
 ///     the handler leaves at once and nothing is posted (`posted_event`; ai.md's 0x3dce0 (#471) row: "with
 ///     no enemy known, a null attacker ... out"). A grenade's record names its thrower and a turret's bolt its
-///     weapon (#492), so they keep EVT_DAMAGED_NO_ENEMIES; whether a blast nobody caused (FUN_0021ade0's
-///     +0x14) has a null attacker hasn't been read, so the demo keeps its reaction, as before;
+///     weapon (#492), so they keep EVT_DAMAGED_NO_ENEMIES. A blast or an effect's damage area nobody caused has
+///     a null attacker too (FUN_0022c4d0 and FUN_0021ade0 put 0 in +0x14, read for #916), so the game posts
+///     nothing for it; Reloaded doesn't mark it yet and keeps its reaction, as before;
 ///  4. REACTION_DELAY s later the brain takes the event (`step`): the entry's draw
 ///     (`take_event`); STUN or KNOCKDOWN starts then, NOOP does nothing.
 /// One in a hummer's seat, or lying limp thrown out of one (#668, a friendly NPC riding along: play_vehicle_seated.rs), keeps the
@@ -874,7 +888,7 @@ fn react(u: &mut Player, l: &Loaded, goal: i64, face: Option<f32>, log: bool) {
 /// own inputs are dropped (it doesn't fire, aim or turn by them). What to play, if anything.
 pub fn step(u: &mut Player, l: &Loaded, game: &Game, dt: f32) -> Option<Scripted> {
     u.enemy.steered = false;
-    if !enemy(u) {
+    if !driven(u) {
         return None;
     }
     let log = std::env::var("BF_ENEMY_LOG").is_ok();
@@ -1130,7 +1144,7 @@ fn steer(u: &mut Player, l: &Loaded, t: Option<&CharacterType>, d: Drive, dt: f3
 /// The step `step_player` moves a driven or sliding enemy by (world), from its eased velocity;
 /// slowing to a stop once the drive is over. None while nothing moves it this way.
 pub fn glide(u: &mut Player, scripted: Option<&Scripted>, dt: f32) -> Option<Vec3> {
-    if !enemy(u) || scripted.is_some_and(|s| s.by_root) {
+    if !driven(u) || scripted.is_some_and(|s| s.by_root) {
         return None;
     }
     // (no drive: the slide to a stop, at SLOW_DOWN)

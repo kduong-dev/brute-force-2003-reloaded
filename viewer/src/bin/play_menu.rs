@@ -174,6 +174,13 @@ const MAIN: [(Say, Say); 5] = [
     (OPTIONS, OPTIONS_ABOUT),                         // OPTIONS (the description the demo's)
     (Say::Game(0xE94A_3EF6), Say::Game(0x0CEB_37E1)), // CREDITS
 ];
+/// The description line under the main menu's entry `entry` (`MAIN`): its words, its line breaks made
+/// spaces and its Xbox words Reloaded's (`multiplayer::reloaded_words`, the product owner's D2):
+/// CAMPAIGN's h_f35a957d, "... host/join a session over a System Link network, ...", reads "... over a
+/// network, ..." (#793).
+fn main_about(entry: usize, strings: &HashMap<u32, String>) -> String {
+    multiplayer::reloaded_words(&paragraph(&MAIN[entry].1.text(strings)))
+}
 /// Layout (game-options, 640 x 480): the menu words are right-aligned in boxes ending at
 /// x 279 (main) / 278 (title), centred in them: (top, height) of each box. The game's tops are
 /// 100, 160, 220 (SQUAD DEATHMATCH, two lines, 80 tall), 320 and 380 (OPTIONS, CREDITS): a
@@ -477,13 +484,15 @@ impl Menu {
         // `<character>` archetype the match plays) or Reloaded's own 20..33 (its deathmatch type's key,
         // own_types.rs `DEATHMATCH`: a class's own, a tuned one's, #832, #843);
         // squad deathmatch gives the player's team's squad
-        // first, the other team's second, whichever team they joined on the join page)
+        // first, the other team's second, and the team joined, whose start points the squads take,
+        // #798)
         rules.squads = if self.kind == LEVEL_DEATHMATCH {
             rules.character_type = multiplayer::deathmatch_character(t.member, characters);
             // (the team the player joined, which its side is, #852: play_damage.rs `deathmatch_side`)
             rules.color = Some(t.color);
             [None, None]
         } else {
+            rules.team = t.team % 2;
             let (mine, other) = if t.team % 2 == 1 { (t.squads[1], t.squads[0]) } else { (t.squads[0], t.squads[1]) };
             [Some(mine), Some(other)]
         };
@@ -2770,7 +2779,7 @@ fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Ass
                 commands.entity(v).insert(ChildOf(screen));
             }
             if main {
-                let about = assets.body.paragraph(&mut commands, &MAIN[menu.main].1.text(&assets.strings), BODY_CAP, Look::outlined(ABOUT), ABOUT_WIDTH,
+                let about = assets.body.paragraph(&mut commands, &main_about(menu.main, &assets.strings), BODY_CAP, Look::outlined(ABOUT), ABOUT_WIDTH,
                                                   at(ABOUT_AT.x, ABOUT_AT.y));
                 commands.entity(about).insert(ChildOf(screen));
             }
@@ -3757,6 +3766,29 @@ mod tests {
         assert!(asked.x && !asked.delete, "X itself is kept");
     }
 
+    /// #793: CAMPAIGN's description, the game's h_f35a957d with its line breaks as the table has
+    /// them, reads in Reloaded's words (D2): "over a network", not "over a System Link network" nor the
+    /// "a a network network" the other words alone would make. The other entries' descriptions, the
+    /// game's CREDITS among them, are as they were, and none says Xbox or System Link.
+    #[test]
+    fn the_main_menu_says_reloaded_words() {
+        let strings: HashMap<u32, String> = [
+            (0xF35A_957D, "Create a campaign, start an \ninstant-action campaign, resume \nan in-progress campaign, or \nhost/join a session over a System \n\
+                           Link network, of up to 4 players.".to_string()),
+            (0x0CEB_37E1, "See the roster of the 23rd Special Forces.".to_string()),
+        ].into();
+        assert_eq!(main_about(0, &strings), "Create a campaign, start an instant-action campaign, resume an in-progress campaign, or \
+                                             host/join a session over a network, of up to 4 players.");
+        assert_eq!(main_about(4, &strings), "See the roster of the 23rd Special Forces.");
+        for entry in 0..MAIN.len() {
+            let text = main_about(entry, &strings);
+            assert!(!text.contains("Xbox") && !text.contains("System Link"), "entry {entry}: {text}");
+        }
+        for (entry, about) in [(1, MULTIPLAYER_ABOUT), (2, EDITOR_ABOUT), (3, OPTIONS_ABOUT)] {
+            assert_eq!(main_about(entry, &strings), about.text(&strings));
+        }
+    }
+
     /// The main menu's entries (#193, #310): CAMPAIGN first (the menu opens on it), then the demo's
     /// MULTIPLAYER and EDITOR, then the game's OPTIONS and CREDITS.
     #[test]
@@ -4108,6 +4140,14 @@ mod tests {
         let rules = menu.rules(&characters);
         assert_eq!((rules.character, rules.character_type), (Some(3), None), "squad deathmatch: the member's place, no dm type");
         assert_eq!(rules.squads, [Some(0), Some(1)]);
+        assert_eq!(rules.team, 0, "Team 1");
+        // (#798: Team 2's squad first, and its team carried, whose start points it takes)
+        menu.teams.team = 1;
+        let rules = menu.rules(&characters);
+        assert_eq!((rules.squads, rules.team), ([Some(1), Some(0)], 1));
+        // (a deathmatch has no squad team: its colour is its team)
+        menu.kind = LEVEL_DEATHMATCH;
+        assert_eq!(menu.rules(&characters).team, 0);
     }
 
     /// A map's `Return` is spent as the menu opens on it (#310 review): a later way into the menu

@@ -977,13 +977,24 @@ fn part_hash(v: &Value) -> u32 {
     v.as_hash().or_else(|| v.as_str().map(h)).unwrap_or(0)
 }
 
-/// Geosets of an archetype's most detailed mesh (lowest lod-switch).
+/// Geosets of the mesh the game draws of an archetype up close (`close_up_mesh`).
 fn meshes(game: &Game, arch: &Element) -> Result<Vec<Geoset>, String> {
-    let Some(list) = arch.child(H_MESHES) else { return Ok(vec![]) };
-    let Some(best) = list.children_named(h("mesh"))
-        .min_by_key(|m| m.attr(h("lod-switch")).and_then(|v| v.as_i64()).unwrap_or(0))
-        .and_then(|m| m.attr(h("mesh-name")).and_then(|v| v.as_hash())) else { return Ok(vec![]) };
+    let Some(best) = arch.child(H_MESHES).and_then(close_up_mesh) else { return Ok(vec![]) };
     mesh_geosets(game, best)
+}
+
+/// The mesh of an archetype's `<mesh>` list (h_ea783362) that the game draws up close: the first in
+/// file order whose `lod-switch` (a float at +8 of the 12-byte mesh entry, parsed at 0x23f770) is at
+/// or below 1. That is what FUN_00157e10 picks on every node of a model for its LOD value, which is 1
+/// up close (FUN_00156050, from the level's `level-of-detail`; characters have their own copy,
+/// 0x116a00). Most lists are 0.5 then 0, or 1 then 0, the detailed mesh first; three have two at 0
+/// (the Sonic and Light grenades and m07_c's h_163fba02), so neither the lowest nor the highest switch
+/// is the rule (#994: Reloaded took the least, cut to a whole number, so a list starting at 1 gave its
+/// far-away mesh up close). A mesh without a switch counts as 0. None when the first such mesh has no
+/// name or none is at or below 1 (the game then draws none; no list of the data is like that).
+fn close_up_mesh(list: &Element) -> Option<u32> {
+    let mesh = list.children_named(h("mesh")).find(|m| m.attr(h("lod-switch")).and_then(|v| v.as_f32()).unwrap_or(0.0) <= 1.0)?;
+    mesh.attr(h("mesh-name")).and_then(|v| v.as_hash())
 }
 
 /// A `<geoset>`'s h_f89cd77d (its handler 0x23ef60, the record's +0x28): `Geoset::indoor`.
@@ -1279,5 +1290,36 @@ mod tests {
         for i in 0..4 {
             assert!(c.distance(s(i).0) + s(i).1 <= r + 1e-4, "part {i}");
         }
+    }
+
+    /// An archetype's `<mesh>` list: (mesh name, lod-switch; None: no attribute), in file order.
+    fn mesh_list(meshes: &[(u32, Option<Value>)]) -> Element {
+        let children = meshes.iter().map(|(name, switch)| {
+            let mut attrs = vec![(h("mesh-name"), Value::Hash(*name))];
+            attrs.extend(switch.clone().map(|s| (h("lod-switch"), s)));
+            Element { name: h("mesh"), attrs, children: vec![], text: None }
+        }).collect();
+        Element { name: H_MESHES, attrs: vec![], children, text: None }
+    }
+
+    /// Up close the game draws the first mesh of a list at or below 1 (FUN_00157e10 for the value 1),
+    /// not the least or the most switch: the lists of the data (1 then 0, 0.5 then 0, 0.99 0.75 0.01 0)
+    /// and the three with two at 0 (their real mesh names, #994) all give the first; a mesh above 1 is
+    /// passed over, one without a switch counts as 0, and none at or below 1 is none.
+    #[test]
+    fn close_up_mesh_is_the_first_at_or_below_1() {
+        let num = |v: f64| Some(Value::Float(v));
+        let (one, zero) = (Some(Value::Int(1)), Some(Value::Int(0)));
+        assert_eq!(close_up_mesh(&mesh_list(&[(1, one.clone()), (2, zero.clone())])), Some(1));
+        assert_eq!(close_up_mesh(&mesh_list(&[(1, num(0.5)), (2, zero.clone())])), Some(1));
+        assert_eq!(close_up_mesh(&mesh_list(&[(1, num(0.99)), (2, num(0.75)), (3, num(0.01)), (4, zero.clone())])), Some(1));
+        // (h_e212cd3e, h_f303a9dc and h_163fba02: two at 0, the detailed one first)
+        for (first, second) in [(0x19A9_C799, 0x10AE_F70F), (0xEDE7_F2A2, 0xE4E0_C234), (0x0A18_A56B, 0x031F_95FD)] {
+            assert_eq!(close_up_mesh(&mesh_list(&[(first, zero.clone()), (second, zero.clone())])), Some(first));
+        }
+        assert_eq!(close_up_mesh(&mesh_list(&[(1, num(2.0)), (2, one.clone()), (3, zero.clone())])), Some(2));
+        assert_eq!(close_up_mesh(&mesh_list(&[(1, None), (2, zero.clone())])), Some(1));
+        assert_eq!(close_up_mesh(&mesh_list(&[(1, num(1.5))])), None);
+        assert_eq!(close_up_mesh(&mesh_list(&[])), None);
     }
 }

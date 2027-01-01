@@ -21,9 +21,11 @@ the takes (`todo/886-kill-message/`, two-player split screen) measured the look.
   is the killing record's player slot's name where it has one (his own, for a grenade or a turret of
   his; in a deathmatch a bot's slot's: its character's name, numbered where one repeats, #887), else
   the killing character's type's display name (a squad deathmatch's AI: "Hawk", a type's label), else
-  "Turret" for a turret's bolt. With no killer there is no line: a fall or a liquid, however soon
-  after a hit (only the death writes the record's attacker and slot), `BF_TEST_DIE`, the Molotov
-  Mutant's own burst (unless a hostile mutant's lunge met his: the line then names that one,
+  "Turret" for a turret's bolt. With no killer there is no line, however soon after a hit (only the
+  death writes the record's attacker and slot): a fall, a liquid, a Molotov's fire (its cloud is
+  nobody's, in the game too, where the bottle's own blast is its thrower's:
+  [grenades](../grenades/README.md), #916), `BF_TEST_DIE`, the Molotov Mutant's own burst (unless a
+  hostile mutant's lunge met his: the line then names that one,
   [molotov-mutant.md](../skills/molotov-mutant.md#what-a-match-credits), #885).
 * **The name** (`FUN_00125f40`'s end block). The killer's cash display takes the victim's name,
   with no merging (FUN_000b1b80, FUN_000b1cc0): green for the player's own kill (his record slot,
@@ -33,6 +35,9 @@ the takes (`todo/886-kill-message/`, two-player split screen) measured the look.
   player's own name in green. The name rises, fades and ends as a cash popup does
   ([cash-display.md](cash-display.md)); in a deathmatch the container stands 64 lower, (56, 355),
   and in a squad deathmatch at (56, 291).
+* **Two kills in one instant** (#918). Two names that come in one frame are drawn over each other and
+  can't be read. Left so on purpose (the product owner, 2027-01-01: like the original): nothing read in
+  the game's display keeps two apart. No take shows a double kill, so this is from the code alone.
 * **Reloaded's own.** Bots are slots here (#852), so they are named as slots are; the game has
   none. Only the one view is drawn (split screen is #606).
 * **Its schedules.** `KillNamesUpdate`, right before `CashUpdate`, so the name is in the display's

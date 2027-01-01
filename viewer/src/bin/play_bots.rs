@@ -92,11 +92,11 @@
 //!     * a squad deathmatch puts member M of team T on the start point named `start_point<T><M>`
 //!       (FUN_000884b0, `TEAM_POINTS`). Every sdm map has team 0's four (start_point00-03) together
 //!       in one place and team 1's (start_point10-13) in another, 68 to 423 m off. The player's
-//!       squad takes team 0's (always: `Rules` carries no team the player joined, its squad comes
-//!       first in `Rules::squads` whichever it was) and the other team's squad team 1's, each
-//!       member the point of its number on the squad page (`own_side`; that the page's member M is
-//!       the mode's entry M is an inference: what fills the mode's entries isn't traced), unless
-//!       someone already stands near them (`team_spots`);
+//!       squad takes the points of the team the player joined (`Rules::team`, #798: the join page's
+//!       Team 1 or Team 2, or `BF_MATCH`'s sixth value) and the other team's squad the other's,
+//!       each member the point of its number on the squad page (`own_side`; that the page's member
+//!       M is the mode's entry M is an inference: what fills the mode's entries isn't traced),
+//!       unless someone already stands near them (`team_spots`);
 //!     * a squad with no team points (a bot squad: the game has none; the other team's on an mp
 //!       map, whose start_point10-13 are a deathmatch's, spread over the map) starts where the game
 //!       respawns a deathmatch player (0x8d530): its first on the free point farthest from everyone
@@ -127,7 +127,10 @@
 //!    to fight: a squad stands where it starts until one of them sees an enemy. Since #854 the route
 //!    the approach or pursuit of one of a type of its own plans lasts from frame to frame
 //!    (play_follow.rs `let_go_followed`); one of the squad's four types, which no drive walks, drops
-//!    it each frame as before, and stands and fires.
+//!    it each frame as before, and stands and fires. Not on a squad deathmatch map since #936: every
+//!    character of these squads has a deathmatch bot's brain there and hunts (`give_squad_brains`,
+//!    Reloaded's own, temporary until #856), and the drive walks a squad type's too (play_enemies.rs
+//!    `driven`).
 //!
 //! The squads are the game's own (game-options' `<squad>` list, the five the front end's squad
 //! page offers first: Brute Force, Feral Hunting Pack, Shrike Raiders, Seer Coven, Ferguson
@@ -571,6 +574,38 @@ pub fn give_brain(game: &Game, p: &mut Player, b: &SlotBot) {
     }
 }
 
+/// A squad deathmatch's other squads hunt (#936). **Temporary, until #856 makes the other team a squad with a leader
+/// and followers**, and Reloaded's own rule: every team in the game has a human, whom its AI members follow (#856),
+/// so no AI team moves on its own there. Each character that `start`'s squads put in (the other team's, and a test
+/// hook's bot squads) gets a deathmatch bot's brain (play_brain.rs `bot`, #854): it fights what it sees with the
+/// campaign brain's combat, and after 3 s of calm it hunts the nearest hostile or, with none alive, roams to a
+/// start point (#810, play_bot_hunt.rs). There is no formation and no leader. Only on a squad deathmatch map
+/// (`throw::squad_deathmatch_map` of `map`); elsewhere they stand as before, fighting on sight.
+///
+/// Called where the squads are made (`begin_play`, once `start_match` has placed them) and again after a round
+/// makes them anew (play_match.rs `rounds`), before their bodies load: a character of a campaign squad type (a
+/// hook's bot squads) needs its brain then for its drive's motions (play_enemies.rs `driven`). Each is named
+/// "squad bot <n> (<type>)", n its place in the squad's list, as BF_TEST_SQUAD_BRAINS names them (#855).
+/// A character that has a brain keeps it (the hook's squads a round doesn't bring back).
+pub fn give_squad_brains(game: &Game, squad: &mut Squad, start: &MatchStart, map: &str) {
+    if !throw::squad_deathmatch_map(game, map) {
+        return;
+    }
+    let mut given = 0;
+    for i in start.added.iter().flat_map(|a| a.at.clone()) {
+        let m = &mut squad.0[i];
+        if m.brain.is_some() || !m.npc.is_some_and(|n| n.fight) {
+            continue;
+        }
+        let Some(ty) = game.character_type(m.kind) else { continue };
+        brain::bot(m, game, ty, format!("squad bot {i} ({})", game.type_label(m.kind)));
+        given += 1;
+    }
+    if given > 0 {
+        println!("bots: squad deathmatch: {given} characters of the other squads given a bot's brain, which hunts (#936, until #856)");
+    }
+}
+
 /// Bot `b` as `spawn_slots` makes it, before its body (`spawn_player` gives it that, its weapons
 /// and clips) and its brain (`give_brain`, once it stands on its point), its own difficulty's n on it
 /// (`Player::bot_difficulty`, #809: None, the match's, where it has no level); its respawn makes it
@@ -721,9 +756,10 @@ fn on_point(feet: Vec3, point: Vec3) -> bool {
 }
 
 /// A squad `spawn_enemy` or `spawn` put into the match, for `start_match`: where its characters
-/// are in `Squad` (in member order: member j plays `TeamSquad`'s type j) and the team whose
-/// points it starts on where the map has them (`TEAM_POINTS`): 1 for the other team's squad,
-/// None for a bot squad (the game's squad deathmatch has two teams).
+/// are in `Squad` (in member order: member j plays `TeamSquad`'s type j) and, relative to the
+/// player's side, the team whose points it starts on where the map has them (`TEAM_POINTS`):
+/// 1 for the other team's squad (the team opposite the one the player's side takes), None for a
+/// bot squad (the game's squad deathmatch has two teams).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Added {
     pub at: Range<usize>,
@@ -1036,9 +1072,9 @@ pub fn plan(points: &[Point], taken: &[Vec3], groups: &[Group]) -> Vec<Vec<Spot>
 /// slot plays that member's type: `begin_play`, `team_squad`), which `start_match` puts them on
 /// their team's points by (member M on start_point0M; the game gives the player the member whose
 /// type it picked, FUN_00088610). That the squad page's member M is the mode's entry M, whose
-/// point FUN_000884b0 names, is an inference: what fills the mode's entries isn't traced. The side
-/// is always team 0 (its points start_point00-03; team 1's in the rounds the sides swap):
-/// `Rules` carries no team the player joined, the join page putting its team's squad first in
+/// point FUN_000884b0 names, is an inference: what fills the mode's entries isn't traced. Which
+/// team's points they are is `start_match`'s `team`, the one the player joined (`Rules::team`, the
+/// other's in the rounds the sides swap): the join page puts its team's squad first in
 /// `Rules::squads` whichever it was (play_menu.rs `Menu::rules`). None, so the side starts where
 /// `player_at_start` and `squad_at_start` put it, where the player is alone (`deathmatch`: the
 /// game's player 1 starts on start_point0, 0x89230's table at 0x3f7ef0, which is the first point
@@ -1066,6 +1102,8 @@ pub struct MatchStart {
     home: Vec<Home>,
     /// whether the side took its team's points (`arrange`): its rounds then swap the sides
     teams: bool,
+    /// the team the player's side started on (`Rules::team`, #798): its rounds swap from this one
+    team: usize,
     /// the squads `spawn_enemy` and `spawn` put in
     added: Vec<Added>,
 }
@@ -1106,20 +1144,22 @@ fn map_points() -> (Vec<(Vec3, f32)>, Vec<u32>) {
 }
 
 /// Starts the match's squads (`begin_play`, once `spawn_enemy` and `spawn` have put them in
-/// `squad`; see the module notes): the player's side on team 0's points where `side` (`own_side`)
-/// has its member numbers and the map has them, then each squad of `added` by the plan (`plan`),
-/// from where the player's side stands; with `BF_BOTS_START`, or on a map with no start points (or
-/// no arena), as before #792 (`legacy_firsts`). Prints a line per squad and the least distance
-/// between two squads (`arrange`, `log`). Returns the start for the rounds.
-pub fn start_match(player: &mut Player, squad: &mut Squad, side: Option<&[usize]>, added: Vec<Added>) -> MatchStart {
+/// `squad`; see the module notes): the player's side on the points of `team` (`Rules::team`, the
+/// team the player joined, 0 or 1) where `side` (`own_side`) has its member numbers and the map has
+/// them, then each squad of `added` by the plan (`plan`), from where the player's side stands; with
+/// `BF_BOTS_START`, or on a map with no start points (or no arena), as before #792
+/// (`legacy_firsts`). Prints a line per squad and the least distance between two squads (`arrange`,
+/// `log`). Returns the start for the rounds.
+pub fn start_match(player: &mut Player, squad: &mut Squad, side: Option<&[usize]>, team: usize, added: Vec<Added>) -> MatchStart {
     let (starts, names) = map_points();
-    start_match_on(player, squad, side, added, &starts, &names, bots_start())
+    start_match_on(player, squad, side, team, added, &starts, &names, bots_start())
 }
 
 /// `start_match` on the start points `starts`, named `names` (`map_points`), `hook` the point
 /// `BF_BOTS_START` names.
-fn start_match_on(player: &mut Player, squad: &mut Squad, side: Option<&[usize]>, added: Vec<Added>, starts: &[(Vec3, f32)],
-                  names: &[u32], hook: Option<usize>) -> MatchStart {
+#[allow(clippy::too_many_arguments)]
+fn start_match_on(player: &mut Player, squad: &mut Squad, side: Option<&[usize]>, team: usize, added: Vec<Added>,
+                  starts: &[(Vec3, f32)], names: &[u32], hook: Option<usize>) -> MatchStart {
     // (as before #792, BF_BOTS_START's points in list order; and with no start points, the flat
     // floor's, or no arena, its formation, a place a character: `place`)
     let legacy = hook.or_else(|| starts.is_empty().then_some(1));
@@ -1131,13 +1171,13 @@ fn start_match_on(player: &mut Player, squad: &mut Squad, side: Option<&[usize]>
         }
         if starts.is_empty() {
             println!("starts: no start points: the squads in the floor's formation");
-            return MatchStart { added, ..default() };
+            return MatchStart { added, team, ..default() };
         }
     }
     let points = points_of(starts, names);
     let side = side.filter(|_| legacy.is_none());
-    let (teams, home) = arrange(player, squad, starts, &points, side, false, None, &added, legacy, "");
-    MatchStart { home, teams, added }
+    let (teams, home) = arrange(player, squad, starts, &points, side, team, false, None, &added, legacy, "");
+    MatchStart { home, teams, team, added }
 }
 
 /// The start of a squad deathmatch's next round (play_match.rs `next_round`, once it has made the
@@ -1179,7 +1219,8 @@ fn start_round_on(player: &mut Player, squad: &mut Squad, start: &MatchStart, re
         .filter(|g| !g.at.is_empty() && g.at.clone().all(|i| respawned.contains(&i)))
         .cloned().collect();
     let side = start.members(player, squad);
-    arrange(player, squad, starts, &points, side.as_deref(), swap, Some(&start.home), &groups, None, &format!("round {round}: "));
+    arrange(player, squad, starts, &points, side.as_deref(), start.team, swap, Some(&start.home), &groups, None,
+            &format!("round {round}: "));
 }
 
 /// The map's start points for the plan: each one's place (`Arena::starts`) and name
@@ -1190,18 +1231,20 @@ fn points_of(starts: &[(Vec3, f32)], names: &[u32]) -> Vec<Point> {
 
 /// Starts the player's side and the squads of `groups` and prints the lines (`start_match_on`,
 /// `start_round_on`): the side on its team's points where `side` has its member numbers (the
-/// player's then its squad's) and the map has them (team 0's, team 1's when `swap`), else each
+/// player's then its squad's) and the map has them (`team`'s, the other's when `swap`), else each
 /// character at its `home` where given (a round: where it stood at the match's start) or where it
-/// stands; then each squad by `plan` from there (a squad with a team on that team's points, the
-/// other team's when `swap`), or with `legacy` (`BF_BOTS_START`) where `place` put them already
+/// stands; then each squad by `plan` from there (a squad with a team on the other team's points
+/// from the side's, as its `Added::team` says), or with `legacy` (`BF_BOTS_START`) where `place`
+/// put them already
 /// (the spots for the log alone). `prefix` begins each line after `starts: ` (a round's number).
 /// Returns whether the side took team points and where each of its characters stands (`Home`, with
 /// its member number from `side`).
 #[allow(clippy::too_many_arguments)]
-fn arrange(player: &mut Player, squad: &mut Squad, starts: &[(Vec3, f32)], points: &[Point], side: Option<&[usize]>, swap: bool,
-           home: Option<&[Home]>, groups: &[Added], legacy: Option<usize>, prefix: &str) -> (bool, Vec<Home>) {
+fn arrange(player: &mut Player, squad: &mut Squad, starts: &[(Vec3, f32)], points: &[Point], side: Option<&[usize]>, team: usize,
+           swap: bool, home: Option<&[Home]>, groups: &[Added], legacy: Option<usize>, prefix: &str) -> (bool, Vec<Home>) {
     let mates: Vec<usize> = (0..squad.0.len()).filter(|&i| squad.0[i].in_squad()).collect();
-    let side_team = usize::from(swap);
+    // (the team whose points the player's side takes: its own, the other's when the sides swap)
+    let side_team = team ^ usize::from(swap);
     // (the player's squad on its team's points: the player's member number first)
     let mine = side.filter(|m| m.len() == mates.len() + 1)
         .and_then(|m| team_spots(points, side_team, m, &vec![false; points.len()], &[]));
@@ -1669,7 +1712,7 @@ mod tests {
         let points = sdm();
         let (starts, names) = arena_of(&points);
         let (mut player, mut squad, added) = sdm_match();
-        let start = start_match_on(&mut player, &mut squad, Some(&[3, 0, 1, 2]), added, &starts, &names, None);
+        let start = start_match_on(&mut player, &mut squad, Some(&[3, 0, 1, 2]), 0, added, &starts, &names, None);
         assert!(start.teams, "team 0's points");
         let at = |i: usize| points[i].at.xz();
         assert_eq!(across(&player), at(3), "the player, member 3, on start_point03");
@@ -1685,6 +1728,37 @@ mod tests {
         assert_eq!(across(&squad.0[3]), at(4));
     }
 
+    /// #798: a player who joined Team 2 starts on its points, start_point10-13, member M on
+    /// start_point1M, and the other squad on Team 1's; the rounds swap the sides from there, and a
+    /// side without team points (a hooked start) leaves the other squad on the other team's points.
+    #[test]
+    fn a_side_that_joined_team_2_starts_on_its_points() {
+        let points = sdm();
+        let (starts, names) = arena_of(&points);
+        let (mut player, mut squad, added) = sdm_match();
+        let start = start_match_on(&mut player, &mut squad, Some(&[3, 0, 1, 2]), 1, added, &starts, &names, None);
+        assert!(start.teams, "team 1's points");
+        let at = |i: usize| points[i].at.xz();
+        assert_eq!(across(&player), at(7), "the player, member 3, on start_point13");
+        assert_eq!(squad.0[..3].iter().map(across).collect::<Vec<_>>(), [at(4), at(5), at(6)]);
+        assert_eq!(squad.0[3..].iter().map(across).collect::<Vec<_>>(), [at(0), at(1), at(2), at(3)], "the other team on team 0's");
+        let respawned = all(&squad);
+        start_round_on(&mut player, &mut squad, &start, &respawned, 2, &starts, &names);
+        assert_eq!(across(&player), at(3), "round 2: the sides swap");
+        assert_eq!(squad.0[3..].iter().map(across).collect::<Vec<_>>(), [at(4), at(5), at(6), at(7)]);
+        start_round_on(&mut player, &mut squad, &start, &respawned, 3, &starts, &names);
+        assert_eq!(across(&player), at(7), "round 3: back on start_point13");
+        // (no team points for the side, which stands clear of both teams' points: the other squad
+        // still takes the other team's)
+        let (mut player, mut squad, added) = sdm_match();
+        for b in std::iter::once(&mut player).chain(squad.0[..3].iter_mut()) {
+            b.position = Vec3::new(50.0, 0.0, 100.0) - Vec3::Y * GROUND;
+        }
+        let start = start_match_on(&mut player, &mut squad, None, 1, added, &starts, &names, None);
+        assert!(!start.teams);
+        assert_eq!(squad.0[3..].iter().map(across).collect::<Vec<_>>(), [at(0), at(1), at(2), at(3)]);
+    }
+
     /// Each character of the player's side starts a round on its own member's point however
     /// control was handed round: the radar's seats (`seat_squad`) give the slots other numbers than
     /// the squad page's members, and a hand-over (play.rs) swaps the player with a squad member.
@@ -1698,7 +1772,7 @@ mod tests {
         for (m, c) in squad.0[..3].iter_mut().zip([2, 3, 0]) {
             m.character = c;
         }
-        let start = start_match_on(&mut player, &mut squad, Some(&[3, 0, 1, 2]), added, &starts, &names, None);
+        let start = start_match_on(&mut player, &mut squad, Some(&[3, 0, 1, 2]), 0, added, &starts, &names, None);
         let at = |i: usize| points[i].at.xz();
         assert_eq!(across(&player), at(3), "the player, member 3, on start_point03");
         // (the player hands control to member 1, in slot 3)
@@ -1725,7 +1799,7 @@ mod tests {
         for (k, m) in squad.0[..3].iter_mut().enumerate() {
             m.position = Vec3::new(-1.0 - k as f32, 0.0, 3.0) - Vec3::Y * GROUND;
         }
-        let start = start_match_on(&mut player, &mut squad, Some(&[3, 0, 1, 2]), added, &starts, &names, None);
+        let start = start_match_on(&mut player, &mut squad, Some(&[3, 0, 1, 2]), 0, added, &starts, &names, None);
         assert!(!start.teams, "no team points");
         let first: Vec<Vec2> = squad.0[3..].iter().map(across).collect();
         assert_eq!(first[0], points[1].at.xz(), "the other team on the farthest point");
@@ -2090,6 +2164,61 @@ mod tests {
         assert_eq!(squad.0[1].brain.as_deref().map(|b| b.personality()), Some(brain::DEFAULT_PERSONALITY), "`default` for one missing");
         assert!(squad.0[2].brain.is_none(), "no type, no brain");
         assert!(squad.0.iter().all(|p| p.npc.is_some_and(|n| n.fight && !n.follow)), "still fighting NPCs, as play.rs dispatches them");
+    }
+
+    /// #936: on a squad deathmatch map every character of the match's other squads gets a bot's brain, which hunts,
+    /// and one of a squad type is moved by the drive as an enemy's type is (`enemies::driven`). On any other map none
+    /// does, nor does anyone who isn't set to fight, who has a brain already or whose type isn't loaded, and the
+    /// player's own squad stays as it was.
+    #[test]
+    fn a_squad_deathmatchs_other_squads_get_hunting_brains() {
+        use bf_viewer::bf::character::{CampaignLevel, LEVEL_SQUAD_DEATHMATCH};
+        use bf_viewer::bf::character_type::{CharacterType, TypeAi};
+        use bf_viewer::bf::personality::Personality;
+        let mut game = Game::empty(bf_viewer::bf::bxml::SchemaSet::default());
+        let level = |file: &str, kind: u32| CampaignLevel { file: file.into(), zones: vec![file.into()], name: 0, description: 0,
+                                                            preview: 0, planet: 0, kind, players: (0, 0), id: 0, movies: vec![] };
+        game.campaign = vec![level("sdm_e34", LEVEL_SQUAD_DEATHMATCH), level("mp1", 0)];
+        let freewill = 0xee0b_b6d4;
+        let of = || CharacterType {
+            player_type: true,
+            ai: TypeAi { personalities: [freewill, 0x169b_2725, 0, 0, 0, 0], vision_range: 50.0, half_fov: 90.0, accuracy: 50.0, ..Default::default() },
+            ..Default::default()
+        };
+        let feral = h("feral_hunter");
+        for kind in (0..SQUAD).map(squad_type).chain([feral]) {
+            game.character_types.insert(kind, of());
+        }
+        game.personalities.insert(freewill, Personality { parent: 0, events: vec![] });
+        // (the player's own squadmate, then the other team: its own slot's type, a feral, a squad type, and one not
+        // loaded; then a bot squad of the four)
+        let mut squad = Squad(vec![Player::new(1)]);
+        let members = TeamSquad { types: [None, Some(feral), Some(squad_type(3)), Some(h("nobody"))], ..default() };
+        let mut added = vec![spawn_enemy(&mut squad, &members, damage::BOT_TEAMS[0], 5)];
+        added.extend(spawn(&mut squad, 1));
+        squad.0[9 - 1].npc = Some(testtools::Npc { id: 99, fight: false, face: 0.0, follow: false });
+        let start = MatchStart { added, ..default() };
+
+        give_squad_brains(&game, &mut squad, &start, "mp1");
+        assert!(squad.0.iter().all(|u| u.brain.is_none()), "not a squad deathmatch: as before");
+
+        give_squad_brains(&game, &mut squad, &start, "SDM_E34");
+        let brained: Vec<bool> = squad.0.iter().map(|u| u.brain.is_some()).collect();
+        assert_eq!(brained, [false, true, true, true, false, true, true, true, false], "not the squadmate, the type not loaded or the dummy");
+        for (i, u) in squad.0.iter().enumerate().filter(|(_, u)| u.brain.is_some()) {
+            let b = u.brain.as_deref().unwrap();
+            assert!(b.is_bot() && !b.follows(), "a bot's brain, which hunts");
+            assert_eq!(b.label(), format!("squad bot {i} ({})", game.type_label(u.kind)));
+            assert!(enemies::driven(u), "{i}: the drive moves it");
+        }
+        assert!(!enemies::enemy(&squad.0[1]) && enemies::enemy(&squad.0[2]), "a squad type and an enemy's type");
+        assert!(!enemies::driven(&squad.0[0]), "a squad type with no brain has no drive");
+
+        // (a brain it has already is kept: a round that doesn't bring a hook's squad back leaves it as it was)
+        let label = "another".to_string();
+        brain::bot(&mut squad.0[1], &game, &of(), label.clone());
+        give_squad_brains(&game, &mut squad, &start, "sdm_e34");
+        assert_eq!(squad.0[1].brain.as_deref().map(|b| b.label()), Some(label.as_str()));
     }
 
     /// An arena's start points as mp1 lists them: start_point0, 1, then 10 to 15, then 2 to 9 (the

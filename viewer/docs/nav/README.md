@@ -28,7 +28,7 @@ waypoint trigger 0x202c50; every function is in [code-map.md](../code-map/ai.md)
 
 **Sections**
 
-* [The graph](graph.md), [the deathmatch arenas' patch (#850, Reloaded's own)](graph.md#the-deathmatch-arenas-patch-850-reloadeds-own), [the teleporter pads (#858, Reloaded's own)](graph.md#the-teleporter-pads-858-reloadeds-own), and [mp4's walk grid (#851, Reloaded's own)](graph.md#mp4s-walk-grid-851-reloadeds-own)
+* [The graph](graph.md), [the deathmatch arenas' patch (#850, Reloaded's own)](graph.md#the-deathmatch-arenas-patch-850-reloadeds-own), [the teleporter pads (#858, Reloaded's own)](graph.md#the-teleporter-pads-858-reloadeds-own), [mp4's walk grid (#851, Reloaded's own)](graph.md#mp4s-walk-grid-851-reloadeds-own), and [a squad deathmatch's bot links (#936, temporary until #856)](graph.md#a-squad-deathmatchs-bot-links-936-reloadeds-own-temporary-until-856)
 * [The search (FUN_00059000)](search.md)
 * [A route (FUN_000416a0 with FUN_0005a440)](route.md)
 * [The own point (FUN_0014f860)](own-point.md)

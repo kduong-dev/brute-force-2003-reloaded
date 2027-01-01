@@ -271,3 +271,33 @@ BF_BACKGROUND=1 BF_SETTINGS=none`:
   ghent;mctavish;shadoon;hunter lord;shrike heavy"`: 0 of 200 pictures, 623 state lines the same),
   e06's 13 s opening (the frames before the Meancast's) and the controlled campaign Tex in a
   deathmatch; `BF_SCHEDULE_DUMP=1`, sorted, the same lines as main's.
+
+**Which mesh a gun is drawn with (#994, `bf/weapon.rs` `close_up_mesh`).** An archetype lists its
+meshes (h_ea783362), each with a `lod-switch`. Up close the game draws the first in the list whose
+switch is at or below 1, on every node of a model: FUN_00157e10 picks it for the LOD value, which
+FUN_00156050 makes from the distance and which is 1 up to the level's `level-of-detail` start, so
+the detailed mesh is the one the player sees from the character's own hand. Reloaded draws that mesh
+at any distance (it doesn't switch by distance). Before #994 it took the least switch, cut to a
+whole number, which for a list of 1 then 0 is the far-away mesh: 56 archetypes, 26 of the 27 hand
+guns among them (all but the Saryl-23), eight grenade models (not the Sonic, Light or Molotov's),
+four magazines, two OrgSen and two "Alien Technology Acquired!" pickups and fourteen level objects,
+mostly with about half the triangles of the mesh the game draws. Everything that reads a model's
+geometry gets the same mesh: guns in the hand and lying on the ground (a lying one rests on its
+mesh's own shape, so it can come to rest a little differently: on the test map six of the dropped
+pickups settle a few centimetres away, one 23 cm), grenades, level pickups (set with the mesh's
+bottom on the floor), level objects and their remains, a breakable's hit box (`play_scenery.rs`, at
+most 15 cm apart, on the m07 breakable h_ef4757b6) and a grenade's bounds where it has no sphere,
+and the editor's pictures (their cache version is 3). The levels' collision comes from the
+archetypes' physics blocks, which this doesn't touch (every level has collision data; a level
+without it would hit a model's drawn triangles). The muzzle and hand points are the archetype's
+hardpoints, which don't come from the mesh.
+
+Verified (#994): the unit test `close_up_mesh_is_the_first_at_or_below_1` (its cases include the
+three lists with two switches at 0); over every objects archive, 446 archetypes list more than one
+mesh, the pick is the first listed in all of them and it changes for exactly those 56; before and
+after pictures, with a temporary switch back to the old pick that was never committed (the 27 hand
+guns, the eight grenades and the eight pickups and props laid on the test map, the fourteen level
+objects from a free camera on their own levels, ten of the guns in the hand in third and first
+person, and the editor's pictures: 37 rows of the object tool and 6 of the scenery tool change, and
+a cache left from before, `v2-<stamp>`, isn't read); and `BF_STATE_LOG` of guns switched and fired
+on the test map, where only the dropped pickups differ.
