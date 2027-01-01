@@ -162,13 +162,14 @@ impl Pilot {
 #[derive(Component)]
 struct PadMark(Entity);
 
-/// The use prompt follows the other targets. Flight follows the editor's ship fitting.
+/// The use prompt follows the other targets, among what else offers the use key (`UseOffers`: play_weapon_pickups.rs runs it after them and
+/// before the characters step) and not in `Update`, where one more system changes the others' order (viewer/docs/testtools/captures.md). It
+/// comes before a transport's doors', which leaves it the prompt where both are in reach. Flight follows the editor's ship fitting.
 pub(super) fn plugin(app: &mut App) {
     sound::plugin(app);
     app.init_resource::<Pilot>()
         .add_systems(OnExit(AppState::Playing), reset)
-        .add_systems(Update, station.after(weapon_pickups::use_target).before(triggers::hints::prompt_set)
-            .run_if(in_state(AppState::Playing)))
+        .add_systems(weapon_pickups::UseOffers, station.before(chopper_board::door_prompt))
         .add_systems(ships::ShipsUpdate, (bridges, coast, fly).chain().after(ships::settle).run_if(in_state(AppState::Playing)));
 }
 
