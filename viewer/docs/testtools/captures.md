@@ -236,6 +236,12 @@ tutorial, up to half a level on sdm_e34), which hid small regressions and made e
   orders the engine's systems slightly differently). A feature of a dependency doesn't show in
   `Cargo.lock`, so compare a branch that changes `viewer/Cargo.toml` against main built with the
   branch's `Cargo.toml` and `Cargo.lock`, not against main's stored exe.
+* **The upload limit behind the LOADING cover** (#1058, [memory.md](memory.md)) isn't on in a run that is
+  made to repeat (`BF_CAPTURE`, or `BF_DETERMINISTIC=1`). With a map's images sent 4 MB a frame, two
+  captures of one build differed: across a RESTART MISSION of mp1 with three bots, by one pixel in 1 to 5
+  of 300 frames, by up to 4 of 255. Without it they repeat, and are v0.2.2's to the byte. So a restart's
+  cover stays up longer for a player than in a capture, where it takes 6 frames: 15 on mp1, 27 in
+  sdm_e34's squad deathmatch and 32 to 33 in the campaign's e34.
 * **Checking a build repeats.** Two captures of the same build and hooks, then:
   ```sh
   python tools/capture_diff.py frames <dir_a> <dir_b> [--list] [--save <dir>]

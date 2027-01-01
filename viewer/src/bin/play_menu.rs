@@ -3393,9 +3393,10 @@ fn animate(mut commands: Commands, time: Res<Time>, clock: Res<Clock>, assets: O
 /// BF_MENU_GO plays the selected map (on `multiplayer`, `dm_type`, `sdm_type` or `setup`: the mode's
 /// first, through its rules page and the join page, the BOTS page left as it is, #874; on `bots`: on
 /// from that page through the join page), or, on EDITOR, opens the map editor on the test map (the
-/// editor menu's TEST LEVEL).
+/// editor menu's TEST LEVEL). Once a run, or under BF_TEST_AGAIN (play_memory.rs) each time the front
+/// end opens again after a match, for as many maps.
 #[allow(clippy::too_many_arguments)]
-fn shot(mut commands: Commands, mut frames: Local<u32>, menu: Option<ResMut<Menu>>, assets: Option<Res<Assets2>>,
+fn shot(mut commands: Commands, mut frames: Local<u32>, mut up: Local<bool>, menu: Option<ResMut<Menu>>, assets: Option<Res<Assets2>>,
         mut exit: EventWriter<AppExit>, mut next: ResMut<NextState<super::AppState>>, state: Res<State<super::AppState>>,
         cm: Option<Res<campaign::CampaignMenus>>, mut clocks: ResMut<options::Clocks>, time: Res<Time>,
         ed: Option<Res<editor_menu::EditorMenus>>, demos: Option<Res<demos::Demos>>, profiles: Option<Res<super::profiles::Profiles>>) {
@@ -3408,6 +3409,12 @@ fn shot(mut commands: Commands, mut frames: Local<u32>, menu: Option<ResMut<Menu
     // it plays), or with BF_SHOT_EARLY from the start
     if *state.get() == super::AppState::Boot && std::env::var("BF_SHOT_EARLY").is_err() {
         return;
+    }
+    // (a front end that is the way to a zone, `LoadNext`, is on LOADING already)
+    let opened = *state.get() == super::AppState::Menu && !*up;
+    *up = *state.get() == super::AppState::Menu;
+    if opened && super::memory::plays_again() && menu.as_ref().is_some_and(|m| m.screen != Screen::Loading) {
+        *frames = 0;
     }
     *frames += 1;
     if let (Some(mut menu), Some(assets)) = (menu, assets) {

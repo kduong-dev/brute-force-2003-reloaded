@@ -17,9 +17,10 @@
 
     Before the build it writes the notices (cargo-about 0.9.3, tools/package/about.toml and the templates
     in tools/package/notices), and stops on a licence about.toml doesn't accept or on any warning. It
-    checks that the exe is a Windows program (no console window), that it imports none of the C runtime's
-    or MinGW's DLLs (which a fresh Windows doesn't have), and that the zip holds those five files and no
-    others, then prints them, the zip's size and its SHA-256, and writes the zip's path as its output.
+    checks that the exe is a Windows program (no console window), that its manifest asks for Windows'
+    segment heap (#1058), that it imports none of the C runtime's or MinGW's DLLs (which a fresh Windows
+    doesn't have), and that the zip holds those five files and no others, then prints them, the zip's
+    size and its SHA-256, and writes the zip's path as its output.
     viewer/docs/release.md has the details.
 
     It can be started from any folder: it runs cargo in viewer\, because cargo reads its
@@ -196,6 +197,13 @@ $sectionCount = [BitConverter]::ToUInt16($bytes, $pe + 6)
 # IMAGE_SUBSYSTEM_WINDOWS_GUI (play.rs `windows_subsystem` in a release build).
 $subsystem = [BitConverter]::ToUInt16($bytes, $optional + 68)
 if ($subsystem -ne 2) { throw "$Exe is a console program (subsystem $subsystem), not a Windows one: not a release build?" }
+
+# Its manifest (viewer\bf_play.manifest, which viewer\build.rs has the linker put in) asks for Windows' segment
+# heap: without it the exe runs, and is bigger after every restart of a match (#1058,
+# viewer/docs/testtools/memory.md). The word is nowhere else in the exe.
+if ([System.Text.Encoding]::GetEncoding(28591).GetString($bytes).IndexOf('SegmentHeap', [StringComparison]::Ordinal) -lt 0) {
+    throw "$Exe has no manifest that asks for the segment heap: did viewer\build.rs warn about bf_play.manifest?"
+}
 
 # The DLLs it imports, by name: the import directory's (1) descriptors, 20 bytes each, the name's RVA at
 # +12, and the delay-load directory's (13), 32 bytes each, the name's RVA at +4, each list ended by a

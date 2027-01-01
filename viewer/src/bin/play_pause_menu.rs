@@ -136,7 +136,8 @@
 //!  * `BF_TEST_PAUSE=<button>[:<arg>]@<s>[:<held s>][;...]`: those buttons pressed at those times,
 //!    seconds of the run since the LOADING cover went (real time, the capture's steps under
 //!    BF_CAPTURE: the game's clock stops under the menu, this one doesn't), once, in the first map of
-//!    the run only (a restart would play them again). The buttons are `esc` (opens it; open, B),
+//!    the run only (a restart would play them again; BF_TEST_AGAIN=<n>, play_memory.rs: in each of the
+//!    first n). The buttons are `esc` (opens it; open, B),
 //!    `start` (opens it; open, the pad's START: A), `back` (B), `a`, `b`, `up`, `down`, `left`,
 //!    `right` (the settings screen's: the menu has no row they change since #760), `row:<name>` (that
 //!    row selected with the move sound, as a move onto it: `resume`, `restart`, `chapter`, `settings`,
@@ -932,7 +933,7 @@ fn point(text: &str) -> Option<Vec2> {
 }
 
 /// The hook is for the first map of a run: a restart (its accepted box) would play it all again
-/// and ask for another, for ever.
+/// and ask for another, for ever. BF_TEST_AGAIN says for how many maps it may (play_memory.rs, #1058).
 static HOOK_SPENT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 // ---------------------------------------------------------------------------------------------
@@ -1141,9 +1142,9 @@ pub fn plugin(app: &mut App) {
         .add_systems(Update, (animate, probe, leave).run_if(in_state(AppState::Playing)));
 }
 
-/// A map starts: no menu, the clock at 0, the hook read (once per run).
+/// A map starts: no menu, the clock at 0, the hook read (once per run, or in each of BF_TEST_AGAIN's maps).
 fn begin(mut menu: ResMut<PauseMenu>, mut look: ResMut<TestLook>) {
-    let spent = HOOK_SPENT.load(std::sync::atomic::Ordering::Relaxed);
+    let spent = HOOK_SPENT.load(std::sync::atomic::Ordering::Relaxed) && !memory::plays_again();
     let presses = if spent { vec![] } else { std::env::var("BF_TEST_PAUSE").map(|v| parse_presses(&v)).unwrap_or_default() };
     // (BF_PAUSE_PROBE's `<s>m`: a voice of the menu's own kind. First map only, as the presses)
     let probes = if spent {

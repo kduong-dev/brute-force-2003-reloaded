@@ -85,7 +85,8 @@ worktree sets it to its build slot, CLAUDE.md). The script:
    the exe in another target's folder (a config's `build.target`), it stops: the notices are the wrong
    target's;
 5. checks the exe is a Windows program, not a console one (the PE optional header's Subsystem is 2,
-   `IMAGE_SUBSYSTEM_WINDOWS_GUI`);
+   `IMAGE_SUBSYSTEM_WINDOWS_GUI`), and that its manifest asks for Windows' segment heap ("The manifest"
+   below);
 6. reads the exe's imports (the import and delay-load directories' DLL names), prints them, and fails if
    one says the C runtime is linked as DLLs: the Visual C++ runtime's `VCRUNTIME*` and `MSVCP*` (the
    Visual C++ Redistributable's, which a fresh Windows doesn't have), the Universal CRT's
@@ -131,6 +132,28 @@ again, and the LTO link).
   the window's, taskbar's and Alt-Tab's icon (play/README.md, "The icon from the player's own
   files"; `play_icon.rs`). An icon resource in the exe itself would need a picture the project owns
   (not decided).
+
+### The manifest (`viewer/bf_play.manifest`, #1058)
+
+bf_play's exe carries a manifest in every build, debug and release. Its one line that changes anything is
+`heapType`: Windows' segment heap in place of the default one, without which the process is bigger after
+every restart of a match ([testtools/memory.md](testtools/memory.md)). Windows 10 2004 and later read it;
+an older Windows passes over it and keeps the default heap. The other two lines are MinGW's own manifest's,
+which every development build had before: `asInvoker` (no administrator's rights asked for) and
+`longPathAware` (paths over 260 characters, where the PC has them switched on). The release exe, an MSVC
+build, had no manifest until then.
+
+`viewer/build.rs` (`manifest`) has the linker put it in: MSVC's link.exe by `/MANIFEST:EMBED`, as rustc's
+own build does for rustc.exe; a GNU one as the object MinGW's own manifest would come from. When it can't
+(no `windres` on the PATH of a GNU build) the build warns and goes on, and `tools/package.ps1` stops a
+release whose exe lacks it (step 5 above). `BF_MEM_LOG` says which heap a run has, and a unit test
+(`the_exe_has_the_segment_heap`, `play_memory.rs`) fails in an exe without it: the tests' exe is linked as
+bf_play's is. The MSVC way isn't built here (this machine has no MSVC linker): GitHub's run is its first
+build, and its tests the first check of it.
+
+In a target folder that another checkout built in last, cargo can take that one's build script output for
+this one's, and the exe comes out without the manifest (seen on the development PC, whose worktrees share
+their target folders): `touch viewer/build.rs` before a worktree's first build in one, as with `src/lib.rs`.
 
 ### The C runtime
 

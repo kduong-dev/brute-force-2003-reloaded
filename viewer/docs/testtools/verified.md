@@ -224,7 +224,9 @@ looked at:
   the next map's replaces it). The working set settles instead of climbing: the flat floor
   918, 987, 995, 999, 1027, 1040, 1076, 1083, 1081, 1079 MB on visits 1-21, sdm_e34 985 ...
   1066, 1075, 1079, 1081, 1089, 1085 MB (private bytes 1262-1367, flat over the last eight
-  visits). The first visits' rise is the allocator and the renderer's caches filling once.
+  visits). The first visits' rise is the allocator and the renderer's caches filling once. (#1058 measured
+  that rise over 41 restarts, and it isn't all so: two leaks of bevy's never settled, and the heap came
+  apart a little more with every map. The recipe, what grew and what stops it: [memory.md](memory.md).)
 * A bank picked before the level list is in (`BF_TEST_MUSIC="0.6,sdm_e10;4,next"`, the list in
   at 1.5 s): next plays sdm_e13, the bank after sdm_e10 (it went to the list's first before):
   the picked level is kept and looked up in the list when it's needed.
