@@ -248,8 +248,34 @@ sets `persist-credentials: false`. The tag check and the notes come first, befor
 manual dry run. Pushing the first tag is the product owner's call; `v0.1.0` was already
 released by hand, so the workflow's first publish is the next version.
 
+### The regression sweep
+
+Before its tag, a release is compared with the last released version: the same scenes played in both
+builds with the test hooks, their frames and state logs compared
+([testtools/captures.md](testtools/captures.md): captures repeat exactly, so every difference is either
+a change the release means to make or a new bug). GitHub can't do it, as the scenes need the game's
+files. How much is played depends on the release:
+
+| Release | What is compared |
+|---|---|
+| a fix release (`0.2.2`) | the areas its tickets touched, and the basics |
+| a feature release (`0.3.0`) | everything: the campaign, combat, squad orders, vehicles, the HUD, matches with bots, every menu page, the map editor |
+| an urgent fix (`hotfix/`) | the basics |
+
+The basics: the game starts and every menu page opens, a campaign level, a deathmatch and a squad
+deathmatch with bots play, and a map is made, saved, loaded and played in the editor.
+
+* **Each difference is explained**, by the ticket that means it or as a bug. A bug found here is fixed
+  or its change is left out of the release; the product owner decides on anything else.
+* It is run on the release branch with every fix in it. After a later fix only the scenes that fix can
+  reach are played again.
+* The report is kept in `todo/v<X.Y.Z>-release/` (local only).
+* The scenes are still chosen and scripted by the testers; one command for it is #1052.
+
 ### How a release is made
 
+0. The regression sweep above has passed on the release branch, and so have the checks on it (CLAUDE.md,
+   "Checks after a merge");
 1. Bump `viewer/Cargo.toml`'s `version`; move `CHANGELOG.md`'s `## [Unreleased]` entries under
    `## [X.Y.Z] - <date>` and update the link references (`The changelog`, below). The root README
    names no version, so it needs no change; update the version's words if the stage changed;
