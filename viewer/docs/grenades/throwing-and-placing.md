@@ -127,13 +127,47 @@
   * **The parked troop ship's walls, decks and ceilings** (#983, [maps/troop-ship.md](../maps/troop-ship.md)), and the
     Phoenix's (#982, [maps/phoenix.md](../maps/phoenix.md)), are met the same way: a step that meets a face of the ship is put its
     radius off it and bounces there (play_ships.rs `into_ship`), and in a corner it is held short of the next face (`held_in`). A Roller, which
-    sweeps for its walls itself ([roller.md](roller.md)), takes only what it rolls on from this. A level's own
-    placed objects are met only by a step that ends within the grenade's radius (0.06 m) of a wall
-    (`Arena::push_out`), so a fast throw can go through a thin wall of theirs, and their ceilings aren't met: that
-    is as it was.
+    sweeps for its walls itself ([roller.md](roller.md)), takes only what it rolls on from this. It comes before the
+    rule below (#917), which meets any other face a step goes through, a level's own placed objects' among them:
+    those had only the walls' push at the step's end (`Arena::push_out`) when this was built.
     One that goes off close under a ceiling of the ship, or against one of its leaning walls, has its effects and scorch on
     the room's floor under it (`under_the_deck`): the ground for them is looked for from 0.5 m over a grenade, and from there it was the
     deck above or the ship's roof, or through the wall the ground outside.
+  * **It doesn't go through a face (#917).** The floor's check looks under a step's end, and the walls' push
+    meets a wall within the ball's radius of that end, so a grenade fast enough (25 m/s is 0.4 m a step at
+    60 fps, 1.7 m at a capture's 15) went through a thin wall, a ledge or a roof and flew on where nothing
+    was: on mp1 beside start_point1 a Frag thrown steeply down passed the parapet at z 21.2 and fell 19 m
+    into the chasm. Now, after those rules, the first face the step from its old place to its new one meets
+    (`Arena::ray_normal`: the terrain, the placed objects and the flat floor, not the blockers or the
+    liquids) is where it meets the world (play_grenade.rs `through`): a floor as its middle crosses it, a
+    wall or a roof as its ball goes 0.2 of its radius into it (counting only a middle that crossed, one
+    wedged in a narrow place crept in until it went through). It goes its radius off the face, back along
+    the step, turned from the velocity the step began with: off a floor or a roof along the face's normal,
+    as off a floor (a first contact, which arms its fuse; a Roller hops off it); off a wall (a face steeper
+    than 65 degrees) as off a wall, then along it (`off_steep`: a wall's turn alone keeps the fall speed,
+    which into a leaning face put every step back where it began, so it hung beside the face, unarmed).
+    * With the ball already against a face where a step begins, it goes along the face by the flight's own
+      step; with a second face in that way, along the line where the two meet; held by both, it rests there,
+      armed (`meet_faces`).
+    * A "floor" the floor's check finds that the flight meets from underneath is none (`underside`): under a
+      slanted roof a grenade was put up through the roof, where it hung.
+    * The last resort (`caught`): one that stays within 0.1 m for 0.25 s while faster than 1 m/s rests where
+      it is, armed. Free flight can't; a narrow place can.
+    * A hand through a wall that the thrower is against lets the grenade go on his side of it
+      (`release_point`, a ray from inside his body's cylinder, under a low roof too; one whose start point
+      put him in a wall, #919, as before).
+    * The game's grenade is an Ipion body, which meets every face.
+
+    Ordinary throws are as before: the flat floor's and e40's Frags, sdm_e34's and e34's rock-wall
+    throws, a Roller's 25 s of hops on e34 and a Molotov give the same state lines (entity ids aside) and the
+    same grenade lines. Checked (`BF_MAP=mp1 BF_TEST_GOTO=4.79,24.46,4.79,24.46,20.9 BF_CAMERA_PITCH=-1.047
+    BF_TEST_THROW=1.5,0.1 BF_TEST_INV=Frag:3 BF_GRENADE_LOG=1 BF_CAPTURE_FRAMES=75`): before, "down 1.20 s
+    after leaving the hand, 17.1 m from the thrower", its blast at (4.51, 0.81, 1.88); now down 0.13 s after,
+    3.0 m out, its blast at (4.52, 19.88, 23.20) on the floor in front of him. A copy of the flight (no
+    Roller, pillars or liquids) that threw 2,088 throws round there ended 1117 of them far below at 15 fps and
+    700 at 60 before, and none now, none at 1/480 s steps either; none hung or stayed unarmed. The same copy
+    from mp2's points, 97,524 throws at 15, 60 and 240 fps, held none over 0.25 s and left none unarmed (58
+    came to the last resort, most in narrow places between rocks).
 * **Placing** (Roller, Sentry): the press drops the count and plays the event sound; the
   stance's `Sc_w1/w2_place_hi` clip takes it in hand at its reach event (0.23-0.47 s over the
   squad's clips: the recordings' "in hand 0.38-0.47 s", input to picture, so ~0.2-0.3 s in the

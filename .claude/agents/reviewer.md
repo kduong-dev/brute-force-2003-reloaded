@@ -10,7 +10,9 @@ first.
 
 Review the diff against its ticket (`gh issue view <n>`) and the tester's spec if you're
 given one:
-- a branch: `git diff main...<branch>`;
+- a branch: `git diff main...<branch>` (from the branch it builds on instead of `main`, if the lead
+  names one). Check its name against https://conventionalbranch.org/ and that its changelog line
+  stands under `## [Unreleased]`, not in a released version's section;
 - a pull request: `gh pr view <n>` and `gh pr diff <n>`; post the review on the PR only if the
   lead asks;
 - uncommitted work: `git diff`.

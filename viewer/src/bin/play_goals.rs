@@ -762,6 +762,8 @@ enum Aim {
 /// `go`'s body (see there): `aim` says which view the motion is picked against and what the move is. True, and nothing asked of
 /// the character, when a deathmatch bot's turn is over by the character push (`go_turn`).
 fn walk(m: &mut Player, g: Option<&Graph>, target: Vec3, mv: Move, aim: Aim, ready: bool, dt: f32) -> bool {
+    // (#944: a deathmatch bot's round a teleporter pad's plate that lies on its line and isn't its route's, `routes::round_plate`; a turn on the spot has no way to go)
+    let target = g.filter(|_| !matches!(aim, Aim::Along)).map_or(target, |g| routes::round_plate(m, g, target));
     let (mut dir, mut stage) = avoid::steer(m, target);
     let mut mv = mv;
     if matches!(aim, Aim::Along) && stage == avoid::Stage::Feelers {
@@ -1483,7 +1485,8 @@ fn reposition_start(m: &mut Player, g: &mut Graph, foe: &Foe, label: &str) -> bo
     let hips = missile::root_point(m);
     let point = g.nodes[own as usize].links.iter().copied().find(|&k| {
         let n = &g.nodes[k as usize];
-        n.state & nav::VALID != 0 && n.at.distance_squared(hips) > REPOSITION_FAR * REPOSITION_FAR && vary::clear_from(m, Some(&*g), n.at, foe)
+        // (#944: never a teleporter pad's entry, on an arena: a step onto its plate is a warp across the map)
+        n.state & nav::VALID != 0 && !g.pad_node(k) && n.at.distance_squared(hips) > REPOSITION_FAR * REPOSITION_FAR && vary::clear_from(m, Some(&*g), n.at, foe)
     });
     let log = log_on();
     let Some(p) = point else {
@@ -2267,6 +2270,28 @@ mod tests {
         assert_eq!(goes(true, foe(3.0, 0)), (false, false), "held on it: no route");
         assert_eq!(goes(true, foe(-3.0, 0)), (true, true), "he's on the bot's other side now: another way");
         assert_eq!(goes(true, foe(9.0, 1)), (true, true), "another point's: along the links");
+    }
+
+    /// #944: GOAL_REPOSITION_LOS_TO_TGT's step to a point linked to the bot's own never takes a teleporter pad's entry, the first of its links here: its plate is a warp across the
+    /// map and no step aside. The next link that will do is taken, and with none the goal is refused.
+    #[test]
+    fn a_step_aside_isn_t_onto_a_teleporter_pad() {
+        let p = |name: u32, x: f32, links: &[u32]| WorldPoint { name, kind: 0xF95A_FB93, at: Vec3::new(x, 0.0, 0.0), flags: 0xffff_4000, radius: -1.0, links: links.to_vec(),
+                                                                state: nav::VALID, cover: None };
+        // (its hips level with the bot's, on the test floor between the pillars)
+        let at = Vec3::new(3.0, 0.0, 6.0);
+        let foe = Foe { who: Who::Npc(2, 0), at, point: None, hips: at, blocked: 0.0, human: false };
+        for (links, next) in [([10, 3].as_slice(), Some(3)), (&[10], None)] {
+            let mut g = Graph::new(&[p(1, 0.0, links), p(10, 5.0, &[1]), p(20, 90.0, &[]), p(3, -5.0, &[1])]);
+            let plate = nav::Plate { inv: Mat4::from_translation(Vec3::X * 5.0).inverse(), half: Vec3::new(1.15, 2.4, 1.15) };
+            let entry = g.add_pads(&[nav::NewPad { point: 1, to: 2, name: 0xA0, had: false, plate }])[0].entry;
+            assert_eq!(g.nodes[0].links.first(), Some(&entry), "the pad's entry in its point's place");
+            let mut m = Player::new(2);
+            m.router.own.point = Some(0);
+            assert_eq!(reposition_start(&mut m, &mut g, &foe, "test"), next.is_some());
+            let to = m.router.walker.as_ref().and_then(|w| w.entries.last()?.point).map(|p| g.nodes[p as usize].name);
+            assert_eq!(to, next);
+        }
     }
 
     /// FUN_0002e9c0's stop: (the near bound + 3 x the stand-off) / 4 (the Red Hand's and the
