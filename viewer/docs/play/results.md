@@ -51,21 +51,27 @@ the world's cutscene bit set: nobody is hurt, no menu opens, the dead are made a
 
 | Press | Keys | What follows |
 |---|---|---|
-| A Replay | Enter, Space, pad A | black, the menus' select sound, then the same map, rules and players (LOADING) |
+| A Replay | Enter, Space, pad A | black, then the same map, rules and players (LOADING) |
 | X Change Map/Rules | R, pad X | black, then SELECT MISSION on the match's map |
 | Y Change Characters | Q, pad Y | black, then the join page on Select Character, the pressing pad's |
 | B Quit | Esc, Backspace, pad B | the box "Are you sure you want to quit?"; A goes to the main menu on CAMPAIGN (the box stays up until the cut, then black for 0.2 s), B back |
 
 **The cut is on the press's frame** for A, X, Y and the box's A (`cut`, #925), as B's box opens on it. The
-takes' black came 0.15 to 0.2 s after a press, which is the recording pad's lag and not a wait of the
-game's: in D6b the black of A, X and Y comes 0.146, 0.165 and 0.173 s after the pad sent the press, and B's
-box, which nothing delays, 0.145 s; in take07 every press reads 0.12 to 0.2 s, START and the box's opening
-among them; and the buttons' handlers wait for nothing (0xfb060, 0xfb3d0, 0xfb500, the box's 0xfb1d0).
-The quit box's black stands 0.2 s (`QUIT_AFTER`; take07: black from 31.200 to 31.400 s, the main menu there
-on the next frame). The other waits are counted from the black, so the lag doesn't touch them: X's and
-Y's page about 0.65 s after it (`PAGE_AFTER`). A's select sound, which the game sends after the replay has
-stopped every voice, goes on over the black and LOADING: it is kept past the map's end (play.rs
-`OutlivesMap`).
+takes' black came 0.15 to 0.2 s after a press, which is the recording's lag and not a wait of the game's: its
+picture is 0.12-0.15 s behind the game and the pad's command 0.02-0.06 s late ([xemu.md](../xemu.md),
+"Timing in the takes"). In D6b the black of A, X and Y comes 0.146, 0.165 and 0.173 s after the pad sent the
+press, and B's box, which nothing delays, 0.145 s; in take07 every press reads 0.12 to 0.2 s, START and the
+box's opening among them; and the buttons' handlers wait for nothing (0xfb060, 0xfb3d0, 0xfb500, the box's
+0xfb1d0). The quit box's black stands 0.2 s (`QUIT_AFTER`; take07: black from 31.200 to 31.400 s, the main
+menu there on the next frame). The other waits are counted from the black, so the lag doesn't touch them:
+X's and Y's page about 0.65 s after it (`PAGE_AFTER`).
+
+**No button has a sound.** A's: todo/800-sdm-round take06 has a squad deathmatch results screen's A sent at
+20.001 s, and its sound track is exact digital silence from 19.981 to 22.309 s, over the black and LOADING. The
+game stops every voice as the replay is asked for (FUN_00084da0) and again as the level unloads (FUN_000d6b30 at
+0xd7a88). #217 had given A the menus' select from the code (the button item sends `menu_selection_made`, the
+menu's +0x66 bit 0 permitting, which it didn't read); #925 took it out. X and Y send no event in the code and
+the box plays nothing here, as before: no take settles those.
 
 A Replay, like the pause menu's RESTART, plays the same bots, those left to chance too: it draws them
 with the last match's seed (`menu::restart_match`, `play_bots::replay_draw`; the product owner's
@@ -143,7 +149,7 @@ All with `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, a scratch `BF_SAVES_DIR` 
 | Y | `y@1.5` | JOIN DEATHMATCH on Select Character, about 0.55 s after (D6b 0.57) |
 | B | `b@1.5;b@3` / `b@1.5;a@3` | the box over the level, back to the table / the box up to the press's frame, black from it for 3 frames (0.2 s, take07's), the main menu on CAMPAIGN |
 | the cut on the press's frame (#925) | `results::tests::a_press_cuts_to_black_on_its_own_frame` (A, X, Y, the box's A at 15 and 60 a second); the captures above: A, X and Y at frame 77, the box's A at frame 100, each the press's | black on the press's frame; the front end after 2, 8, 8 and 3 frames of black at 15 a second |
-| A's select sound | `a@1.5` with `BF_SOUND_LOG=1` and `BF_SETTINGS` naming a file of `[audio]` `master = 0` (nothing is heard) | the select's voice goes on playing into LOADING |
+| no select after A (#925) | todo/800 take06's sound track (ffmpeg); `a@1.5`, `x@1.5`, `b@1.5;a@3` with `BF_SOUND_LOG=1` | the take: exact zeros from 19.981 to 22.309 s. Reloaded asks for no sound at A; after X and the box's A only the front end's own slides and music |
 | RESTART keeps the bots | `BF_MAP=mp1 BF_DEATHMATCH=1 BF_MATCH=5,-,7 BF_BOTS_SEED=fresh BF_TEST_PAUSE="esc@3;row:restart@4;a@5;a@6"` | both matches draw with one seed, the same seven bots (the second's line says it is the restarted match's) |
 | a match set up in the front end, then Y | `BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;right@6.5;a@7.5;a@8.5;right@9;a@9.5;a@10.5;a@11.5" BF_MATCH_KILLS=50 BF_RESULTS_PRESS=y@1 BF_MENU_FRAMES=360` | a deathmatch with three bots: RED WINS, `dm-matches-won +1`; Y keeps the chosen Red team (the default is Blue) on the join page |
 | the same, then X | the same walk plus `;a@19`, `BF_RESULTS_PRESS=x@1 BF_MENU_FRAMES=360` | SELECT MISSION on Arena, and A there shows the rules page as set: SCORE LIMIT 5 (the default is NO LIMIT), TIME 5:00, BOTS 3 |

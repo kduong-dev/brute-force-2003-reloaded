@@ -1508,18 +1508,12 @@ fn startup_ends(mut commands: Commands, from: Res<BeforeStartup>, before: Option
     commands.remove_resource::<BeforeStartup>();
 }
 
-/// A root entity a map's end leaves: the results screen's A's select sound, which the game sends after the
-/// replay it asks for has stopped every voice, so it is heard over the black and LOADING (play_results.rs, #925:
-/// the replay leaves a frame after the press). Its playback despawns it once it has played.
-#[derive(Component)]
-struct OutlivesMap;
-
 /// What a map's end may remove (`despawn_map`): every entity but the window, a screenshot on its
-/// way (BF_CAPTURE) with its observer, a pad's entity (`GamepadSettings`, #863) and one that `OutlivesMap`.
+/// way (BF_CAPTURE) with its observer, and a pad's entity (`GamepadSettings`, #863).
 #[allow(clippy::type_complexity)]
 type MapEntities<'w, 's> = Query<'w, 's, (Entity, Option<&'static ChildOf>),
     (Without<Window>, Without<GamepadSettings>, Without<bevy::render::view::screenshot::Screenshot>,
-     Without<bevy::ecs::observer::Observer>, Without<OutlivesMap>)>;
+     Without<bevy::ecs::observer::Observer>)>;
 
 /// Leaving a map: remove everything it spawned (its roots; children go with them, `despawn_map`), and its
 /// collision. A screenshot on its way (BF_CAPTURE) is left to finish, with its observer (the
@@ -12384,25 +12378,6 @@ mod tests {
         assert!(world.get_entity(existing).is_ok());
         assert!(world.get::<GamepadSettings>(connected).is_some());
         assert!(world.get::<GamepadSettings>(disconnected).is_some());
-        assert!(world.get_entity(map).is_err());
-    }
-
-    /// #925: a root entity marked `OutlivesMap` (the results screen's A's select sound) goes on past the map it
-    /// was made in, the map's others don't.
-    #[test]
-    fn a_marked_sound_outlives_the_map() {
-        use bevy::ecs::system::RunSystemOnce;
-
-        let mut world = World::new();
-        world.insert_resource(Before::default());
-        let select = world.spawn(OutlivesMap).id();
-        let map = world.spawn_empty().id();
-
-        world.run_system_once(|mut commands: Commands, before: Option<Res<Before>>, all: MapEntities| {
-            despawn_map(&mut commands, before.as_deref(), &all)
-        }).unwrap();
-
-        assert!(world.get_entity(select).is_ok());
         assert!(world.get_entity(map).is_err());
     }
     /// #270 (FUN_0012cd10, FUN_0012b630): the jump the demo flies (JUMP_TAKE_OFF's parabola)

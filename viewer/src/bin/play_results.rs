@@ -24,9 +24,9 @@
 //!    Map/Rules, SELECT MISSION on the match's map; Y Change Characters, the join page on Select
 //!    Character; B Quit, "Are you sure you want to quit?" (h_fa796b36), whose A goes to the main menu on
 //!    CAMPAIGN and whose B goes back. A, X, Y and the box's A cut to black on the press's frame (`cut`), as
-//!    B's box opens on it. A has the menus' select sound, which goes on over the black and LOADING, the rest
-//!    none. Keys as the mission end screen's: A Enter or Space, B Esc or Backspace, X R, Y Q, or a pad's
-//!    A, B, X, Y.
+//!    B's box opens on it. No button has a sound: A has none in todo/800 take06, whose sound track is exact
+//!    zeros from the press through LOADING. Keys as the mission end screen's: A Enter or Space, B Esc or
+//!    Backspace, X R, Y Q, or a pad's A, B, X, Y.
 //!  - **Counters** (spec §4, §7 Q2; the profile's dm-matches-won and sdm-matches-won): the player's, at a
 //!    limit only, never at a quit: deathmatch's when his team's score (a colour's sum, else his own) is at
 //!    the score limit, or at the time limit is the top score and above 0; squad deathmatch's when his team
@@ -84,8 +84,6 @@ const S_TIE_SDM: u32 = 0xE7D3_60FC;
 const S_COLOURS: [u32; 4] = [0x0685_B609, 0xF506_71E3, 0x1B69_90E7, 0x0368_8869];
 /// "Are you sure you want to quit?", the quit box's question (the pause menu's in a match).
 const S_ASK_QUIT: u32 = 0xFA79_6B36;
-/// A's select sound, `menu_selection_made` (spec §7 Q3; play_endmenu.rs SND_SELECT).
-const SND_SELECT: u32 = 0xE6B8_BF54;
 /// The longest deathmatch title (FUN_000fa0c0: 0x2ea9a9 with 0x3c).
 const DM_TITLE_MOST: usize = 60;
 /// The longest squad deathmatch title (FUN_000f9f10: 0x2ea9a9 with 0x50).
@@ -395,7 +393,7 @@ fn pressed(keys: &ButtonInput<KeyCode>, pads: &Query<(Entity, &Gamepad)>) -> Opt
 #[allow(clippy::too_many_arguments)]
 fn input(mut commands: Commands, mut results: ResMut<Results>, mut keys: ResMut<ButtonInput<KeyCode>>, mut mouse: ResMut<ButtonInput<MouseButton>>,
          mut pads: ParamSet<(Query<(Entity, &Gamepad)>, Query<&mut Gamepad>)>, mut game: ResMut<GameData>, mut images: ResMut<Assets<Image>>,
-         mut vis: Query<&mut Visibility>, mut sounds: endmenu::Sounds) {
+         mut vis: Query<&mut Visibility>) {
     if results.stage == Stage::Off {
         return;
     }
@@ -429,11 +427,11 @@ fn input(mut commands: Commands, mut results: ResMut<Results>, mut keys: ResMut<
         }
         (Some(_), _) => return,
         (None, Button::A) => {
-            // (the game's button sends the select after the replay it asks for has stopped every voice, 0x1096a6
-            // after FUN_00084da0, so it is heard over the black and LOADING: kept past the map's end)
-            if let Some(voice) = endmenu::play(&mut commands, &game.0, &mut sounds, SND_SELECT, false, "A select on a match's results", up) {
-                commands.entity(voice).insert(super::OutlivesMap);
-            }
+            // (no select: todo/800 take06's A on this screen leaves the sound track at exact zeros from 19.981 to
+            // 22.309 s, over the black and LOADING, sent at 20.001. The game stops every voice as the replay is
+            // asked for (FUN_00084da0) and again as the level unloads (FUN_000d6b30 at 0xd7a88). #217 had given A
+            // the select from the code, its button item's `menu_selection_made`, with the menu's +0x66 bit 0,
+            // which that hangs on, unread)
             println!("results: +{up:.2} s: A: Replay");
             To::Replay
         }
@@ -464,8 +462,9 @@ fn input(mut commands: Commands, mut results: ResMut<Results>, mut keys: ResMut<
 /// The cut to black, on the frame a press that leaves is taken: the screen and the quit box gone, the black
 /// over everything until the map ends. The game cuts on that frame: in the takes the black comes 0.15 to 0.2 s
 /// after the pad sent the press, as long as it takes to open B's quit box or the pause menu, which is the
-/// recording pad's lag and not a wait (D6b: A black 0.146 s after the send, B's box 0.145 s; #925), and the
-/// buttons' handlers wait for nothing (0xfb060, 0xfb3d0, 0xfb500 and the box's 0xfb1d0).
+/// recording's lag and not a wait: its picture is 0.12-0.15 s behind the game and the pad's command 0.02-0.06 s
+/// late (docs/xemu.md, "Timing in the takes"; D6b: A black 0.146 s after the send, B's box 0.145 s; #925), and
+/// the buttons' handlers wait for nothing (0xfb060, 0xfb3d0, 0xfb500 and the box's 0xfb1d0).
 fn cut(commands: &mut Commands, results: &mut Results) {
     for e in [results.root.take(), results.boxed.take()].into_iter().flatten() {
         commands.entity(e).despawn();
@@ -797,8 +796,6 @@ mod tests {
         world.init_resource::<ButtonInput<KeyCode>>();
         world.init_resource::<ButtonInput<MouseButton>>();
         world.init_resource::<Assets<Image>>();
-        world.init_resource::<Assets<AudioSource>>();
-        world.init_resource::<SoundCache>();
         world.init_resource::<mission::Fade>();
         world.init_resource::<slots::Slots>();
         world.init_resource::<stats::Stats>();

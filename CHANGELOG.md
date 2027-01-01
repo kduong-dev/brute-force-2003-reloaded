@@ -21,7 +21,7 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 - At the start of a match, a replayed one and squad deathmatch's next round, the gun-switch sounds play and the weapon panel lists your guns with their names, as in the original. Coming back after a death in a deathmatch lists them too, without the sounds.
 - If Reloaded met an error it didn't expect while reading the game's files as it started, the loading screen stayed up for good. It now says what went wrong and offers Quit, and the error is in the log.
 - With a folder on a network drive that can't be reached, the window could stop answering for some 20 seconds: choosing that folder in the setup, or opening the credits or the Game Files tab in Options with another copy of the files on the PC. The window keeps answering now.
-- On the results screen after a match, A, X, Y and the quit box now cut to black the moment you press, as in the original, and the black after quitting is a little shorter. Before, the screen stayed up for a moment first. Replay's menu sound is also heard in full now, over the loading screen.
+- On the results screen after a match, A, X, Y and the quit box now cut to black the moment you press, as in the original, and the black after quitting is a little shorter. Before, the screen stayed up for a moment first. Replay no longer plays a menu sound, as in the original.
 
 ## [0.2.2] - 2027-01-01
 
