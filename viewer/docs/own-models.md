@@ -50,7 +50,7 @@ A map file names a model in words, in a source of its own:
   `yaw` 0 the bow points to +x, at a quarter turn (1.5708) to -z.
 * **A program without the model** says so and goes on: an entry of a source or a name it hasn't got is
   skipped with a problem on the console and in the status bar, and kept, so saving the map writes it back as
-  it was. 0.2.1 and older don't know the kind: "placed thing 1: a thing of a kind this demo doesn't know
+  it was. 0.2.2 and older don't know the kind: "placed thing 1: a thing of a kind this demo doesn't know
   ("model") (skipped)", the rest of the map loads, and their save keeps the entry too. But without the ship
   the characters saved on it come down to the ground under it, and that's where such a save has them (in
   0.2.1 four guards on the pad and the walkway were saved 134 and 80 m lower; crates, a hummer, turrets, a
@@ -58,13 +58,12 @@ A map file names a model in words, in a source of its own:
 * **What stands on it** is made after it. A character or an object comes down on the floor under its place as
   it's made, and a model comes in once the scenery list has been read, some seconds into a load: made first, a
   guard saved on the ship's deck would stand on the ground under the ship, and the next save would have him
-  there. So of a file with a model in it the model is asked for first, before the rest of the scenery (a large
-  map's takes minutes), and the characters and the objects wait till it's in (`OwnModels::hold`, `release`).
-  They wait as long as it takes: if it never came they'd be left out with it, said to be so when the load
-  gives up (play_editor_maps.rs `LOAD_WAIT`, 60 s), and kept in the map as the file has them. What stands on a
-  piece of the game's doesn't wait for it, as in 0.2.1: a guard or a pickup saved on a rock comes down to the
-  ground under it when the map is loaded again, and from one past the edge the guard is brought onto the
-  ground and the pickup falls out of the map. (A crate and a gun stay.)
+  there. So the characters and the objects of a file wait till all of its scenery is in, the models with the
+  rest (#1045, play_editor_maps.rs `wait_for_pieces`: [editor.md](editor.md), "Saving and loading a map"). The
+  models are asked for first (a large map's other scenery takes minutes), and one counts as in only once its
+  collision is in the arena (`dress`, `Pending::piece_in`), which is later in the frame than the tool puts it
+  down. One that never got there would be given up on 60 s after the last piece came in (`LOAD_WAIT`), as a
+  piece of the game's that never comes is, and the characters and the objects made without it.
 * **Past the edge and over holes.** A made map ends at its ground's edge (#674) and what goes over it falls
   out of the map. The ship is longer than most grounds, so its decks reach past the edge, and what stands on
   them, or on any piece of scenery put there, now has a floor: it doesn't die or get brought back. So it is on
@@ -305,10 +304,10 @@ repository.)
   rooms, the colours, the pictures' smaller levels, what the stamp covers (own_models.rs); how the engines'
   halo falls off, their insides, which of a file's triangles are theirs (engine_glow.rs); the solids, their
   cells, the same answers as from each on its own, moved and stood still again, the troop ship through the bay
-  (arena/solids.rs); when the far one shows, where a new one goes, how far the pointer reaches, what of a map
-  file waits for the ship (play_placed_models.rs); a map file's entry, and one of a name or a source this
-  build hasn't (play_editor_maps.rs); a deck past the edge, one far down and one that has just moved
-  (play_editor_edge.rs).
+  (arena/solids.rs); when the far one shows, where a new one goes, how far the pointer reaches
+  (play_placed_models.rs); a map file's entry, one of a name or a source this build hasn't, what of a map
+  file waits for the ship, and that it's in once its collision is or given up on (play_editor_maps.rs); a deck
+  past the edge, one far down and one that has just moved (play_editor_edge.rs).
 * **Walked**, on the flat test map with the ship at (0, -1.05, -170), yaw 0: Brutus, the squad's largest,
   Hawk, its smallest, and Tex, from the bay's walkway, once round it and out on both jetties, down the
   corridor, through the hall and up the stair's 144 steps to the deck, 62 legs, none stuck and none fallen:

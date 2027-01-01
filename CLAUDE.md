@@ -25,14 +25,16 @@ them is tracked separately.
 
 - The GNU toolchain's dlltool fails on paths with spaces ("XBE Mod"), so build outside the
   repo. `viewer/.cargo/config.toml` (ignored, per machine) sets
-  `target-dir = "C:/Users/Kevin/.cargo/target/bf_viewer"`. A git worktree has no copy of it:
+  `target-dir = "D:/cargo-target/bf_viewer"`. A git worktree has no copy of it:
   set `CARGO_TARGET_DIR` to one of the two build slots,
-  `C:/Users/Kevin/.cargo/target/bf_slot1` or `bf_slot2`, one per heavy slot (the lead says
-  which). They're kept between tickets, so a new ticket's first build only catches up on what
-  changed (a minute or two) instead of a fresh folder's ~15 minutes. Never give two agents the
-  same slot at once. A slot last used by another tree can hand back that tree's build products
-  as fresh (cargo saw 135 library tests where the tree had 127): before a worktree's first
-  build in a slot, `touch viewer/src/lib.rs` (or `cargo clean -p bf_viewer`).
+  `D:/cargo-target/bf_slot1` or `bf_slot2`, one per heavy slot (the lead says
+  which). The old paths in `C:/Users/Kevin/.cargo/target/` are links to these folders (moved to
+  free C:); `bf_main`, `bf_unreleased` and the outside tools' folders are still there. The slots
+  are kept between tickets, so a new ticket's first build only catches up on what changed (a
+  minute or two) instead of a fresh folder's ~15 minutes. Never give two agents the same slot at
+  once. A slot last used by another tree can hand back that tree's build products as fresh
+  (cargo saw 135 library tests where the tree had 127): before a worktree's first build in a
+  slot, `touch viewer/src/lib.rs` (or `cargo clean -p bf_viewer`).
 - The same ignored config sets `incremental = false`, so a worktree build also sets
   `CARGO_INCREMENTAL=0`. Without it cargo builds the package again as another profile and
   replaces the slot's exes with a build that renders differently (#914: a reviewer's build in a

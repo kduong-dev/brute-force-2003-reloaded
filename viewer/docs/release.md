@@ -162,15 +162,31 @@ again, and the LTO link).
 
 ## CI and the release workflow (#766, of the release epic #44)
 
-Two workflows in `.github/workflows/`, both on `windows-latest` with the stable **MSVC** toolchain
-(`stable-x86_64-pc-windows-msvc`: the release zip's target, whose static C runtime the repository's
+Two workflows in `.github/workflows/`, both on `windows-latest` with the **MSVC** toolchain of Rust 1.99.0
+(`1.99.0-x86_64-pc-windows-msvc`: the release zip's target, whose static C runtime the repository's
 `.cargo/config.toml` sets; no GNU `dlltool`, which fails on paths with spaces, and the standard
 GitHub runners are free for a public repository).
 
+**The Rust version** is pinned to 1.99.0, the one this project's PC builds and tests with. With `stable`,
+the public 0.2.1 came out built by Rust 1.101.0 while its tickets had been tested on 1.99.0. To move to a
+newer Rust, do it early in a release, never just before one: update the PC (`rustup update`), change the
+version in `ci.yml` and `release.yml` (two lines each) and in this section and `building.md`, then build and
+test as for any change.
+
 ### `ci.yml`
 
-Every push to `main` and every pull request, from `viewer/` (where cargo finds the repository's
-`.cargo/config.toml`):
+Every push to `main` or a release branch and every pull request, from `viewer/` (where cargo finds the
+repository's `.cargo/config.toml`). A push or pull request that changes only documents (`*.md`) starts no
+run: nothing compiled or tested here reads one.
+
+The three checks below run side by side as jobs of their own (`build`, `clippy`, `tests`; #1005), each with
+its own cache, and one that fails doesn't stop the others. Reloaded's own code is built unoptimised there
+(`CARGO_PROFILE_DEV_OPT_LEVEL: '0'`, where the dev profile has 2), as the builds are thrown away; the crates
+keep the profile's level. Measured on GitHub: with the crates cached, tests 3 min 49 s, build 3 min 15 s and
+clippy 2 min 3 s, so a run takes about 4 minutes, where one job doing all three took 10 to 41. At opt-level 2
+the tests alone took 8 min 5 s. With no cache (a new Rust version or changed crates) a run takes 20 to
+25 minutes. That each check still fails its run was shown with a commit that had an unused function in
+`glb_viewer` and a failing library test: `build` stopped on the first, `tests` on the second.
 
 * `cargo build --bins --locked` with **no warnings**: the step adds `-D warnings` through
   `--config 'target.x86_64-pc-windows-msvc.rustflags=["-C", "target-feature=+crt-static", "-D",
@@ -189,7 +205,7 @@ Every push to `main` and every pull request, from `viewer/` (where cargo finds t
 * `cargo test --locked --lib --bin bf_play` with the same `--config`, one command for both test
   targets: the tests that need no game data. (Two commands in one `pwsh` step would hide the first
   one's failure: GitHub's wrapper ends with `exit $LASTEXITCODE`, the second command's code.) The
-  same flags as the build mean the tests don't compile the crates again. A fresh clone has no game
+  same flags as the build mean a warning in the tests' own code fails too. A fresh clone has no game
   data, and the tests that need it skip themselves (the suite passes on a checkout without
   `Brute Force/` or `decompiled/`, as the workflow's own checkout is; `build.rs` leaves the exe
   without its icon there).
@@ -211,7 +227,7 @@ sets `persist-credentials: false`. The tag check and the notes come first, befor
    release title already names the version). The run fails when the version has no section, or an empty one
    (`The changelog`, below, says what a release's entry is). This and the tag check run before the
    build, so either fails in seconds;
-3. the toolchain, stable MSVC; then **cargo-about 0.9.3** (the version `package.ps1` requires),
+3. the toolchain, MSVC at the pinned version; then **cargo-about 0.9.3** (the version `package.ps1` requires),
    built from source on every run with `cargo install cargo-about --locked --features cli --version
    0.9.3 --force`, with no cache: the job holds `contents: write`, so it must not run an exe a
    cache key could have had swapped by a run on `main`;
@@ -235,8 +251,34 @@ sets `persist-credentials: false`. The tag check and the notes come first, befor
 manual dry run. Pushing the first tag is the product owner's call; `v0.1.0` was already
 released by hand, so the workflow's first publish is the next version.
 
+### The regression sweep
+
+Before its tag, a release is compared with the last released version: the same scenes played in both
+builds with the test hooks, their frames and state logs compared
+([testtools/captures.md](testtools/captures.md): captures repeat exactly, so every difference is either
+a change the release means to make or a new bug). GitHub can't do it, as the scenes need the game's
+files. How much is played depends on the release:
+
+| Release | What is compared |
+|---|---|
+| a fix release (`0.2.2`) | the areas its tickets touched, and the basics |
+| a feature release (`0.3.0`) | everything: the campaign, combat, squad orders, vehicles, the HUD, matches with bots, every menu page, the map editor |
+| an urgent fix (`hotfix/`) | the basics |
+
+The basics: the game starts and every menu page opens, a campaign level, a deathmatch and a squad
+deathmatch with bots play, and a map is made, saved, loaded and played in the editor.
+
+* **Each difference is explained**, by the ticket that means it or as a bug. A bug found here is fixed
+  or its change is left out of the release; the product owner decides on anything else.
+* It is run on the release branch with every fix in it. After a later fix only the scenes that fix can
+  reach are played again.
+* The report is kept in `todo/v<X.Y.Z>-release/` (local only).
+* The scenes are still chosen and scripted by the testers; one command for it is #1052.
+
 ### How a release is made
 
+0. The regression sweep above has passed on the release branch, and so have the checks on it (CLAUDE.md,
+   "Checks after a merge");
 1. Bump `viewer/Cargo.toml`'s `version`; move `CHANGELOG.md`'s `## [Unreleased]` entries under
    `## [X.Y.Z] - <date>` and update the link references (`The changelog`, below). The root README
    names no version, so it needs no change; update the version's words if the stage changed;
@@ -287,7 +329,8 @@ To try the workflow without publishing, run **Release** from the Actions tab (**
   logs\latest.log beside bf_play.exe" (the file the run opened, `latest-<pid>.log` included, beside the
   exe by the exe's own name, or its whole path under `%LOCALAPPDATA%`) where a debug build says "on the
   console", and nothing of where when a release run has no log file ([setup.md](setup.md), "An error
-  Reloaded didn't expect").
+  Reloaded didn't expect"). The editor's status line has less room and uses the short form, "see
+  logs\latest.log" or "see latest.log in AppData" (`said_short`, #841, [editor.md](editor.md)).
 
 **`--import` on a command prompt** is the exception (play_import.rs `console`, import.md): its lines are
 for the console it was typed on. Its output and its errors each stay where the parent sends them when

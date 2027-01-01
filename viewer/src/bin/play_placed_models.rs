@@ -14,10 +14,11 @@
 //!    (`InArena`), by which the selection moves and deletes it. Once it has been moved and let go of,
 //!    `settle` stands it still where it is: a moved thing's triangles are looked through one by one by
 //!    everything near it, and the ship's 34,000 are too many to leave so.
-//!  - **What a map file has standing on it** is made after it (`hold`, `release`): a character is put on the
-//!    floor under its place as it's made, and the models come some seconds into the load, once the
-//!    scenery list has been read. They're made before the file's other scenery, of which a large map has
-//!    minutes' worth.
+//!  - **What a map file has standing on it** is made after it, as what stands on any piece is (#1045,
+//!    play_editor_maps.rs `wait_for_pieces`): a character is put on the floor under its place as it's made,
+//!    and the pieces come some seconds into the load, once the scenery list has been read. A model is in for
+//!    that wait once `dress` has put its collision in (`Dressed`, `Pending::piece_in`). The models are made
+//!    before the file's other scenery, of which a large map has minutes' worth.
 //!  - **Its rooms are dark**: what's in its rooms (own_models.rs `OwnModel::rooms`) is flagged indoor, so on
 //!    a level it takes the level's indoor light, as a building's rooms do. The test map has none until its
 //!    maker gives it one, and lights an indoor surface as an outdoor one till then (play_editor_indoor.rs),
@@ -47,7 +48,6 @@ use super::*;
 use super::editor::{InArena, Placements, Thing};
 use super::editor_indoor::floor_pair;
 use super::editor_lighting::{FloorLight, LightingUpdate, MapLight, MapLit};
-use super::editor_select::{Asks, Remake, Selection};
 use super::testscenery::PlacedScenery;
 use super::testtools::{Spot, AIR_MIN_HEIGHT, AIR_RANGE, PICK_RANGE};
 
@@ -84,15 +84,6 @@ pub(super) struct OwnModels {
     indoor: HashMap<AssetId<LevelMaterial>, Handle<LevelMaterial>>,
     rooms: Option<Handle<ShaderStorageBuffer>>,
     written: Option<Vec<u8>>,
-    /// a map file's things that wait for the models it has (`hold`)
-    held: Option<Held>,
-}
-
-/// A map file's things held back until the models it has are in the arena (`OwnModels::hold`).
-struct Held {
-    /// the models' numbers in the map's listing
-    models: Vec<u32>,
-    things: Vec<Remake>,
 }
 
 /// The stores a model's parts are made in (`OwnModels::make`).
@@ -147,33 +138,20 @@ impl OwnModels {
         self.made.insert(kind, Made { model, parts, solids, lo, hi });
         far
     }
-
-    /// Of `things`, what a map file's load asks the tools for (play_editor_maps.rs `load_things`), those to
-    /// ask for now: all of them, unless one of these models is among them. Then the models come first, and
-    /// the characters and the objects wait for them (`release`): each comes down on the floor under it as
-    /// it's made, and one saved on a ship's deck would be under the ship, and be saved there. They wait as
-    /// long as it takes: if a model never came they'd be told as not made when the load gives up waiting
-    /// (LOAD_WAIT), and kept in the map as the file has them. What an earlier file's load still waits for is
-    /// let go of: this one takes its place.
-    pub(super) fn hold(&mut self, things: Vec<Remake>) -> Vec<Remake> {
-        self.held = None;
-        let own = |r: &Remake| matches!(&r.thing, Thing::Scenery { zone, kind, .. } if of_piece(zone, *kind).is_some());
-        let models: Vec<u32> = things.iter().filter(|r| own(r)).map(|r| r.id).collect();
-        if models.is_empty() {
-            return things;
-        }
-        let (mut at_once, things): (Vec<Remake>, _) = things.into_iter().partition(|r| matches!(r.thing, Thing::Scenery { .. } | Thing::Light(_)));
-        at_once.sort_by_key(|r| !own(r));
-        self.held = Some(Held { models, things });
-        at_once
-    }
 }
 
-/// A placed model with everything it has (`dress`): its key, the root of its near model, its far model's
-/// parts, which of the two shows (None before `detail` first says), and, while the selection moves it,
-/// where it was last and for how many frames it has been there (`settle`).
+/// Whether `thing` is one of these models: a map file's load asks for those before its other scenery, and has
+/// one in only once it's `Dressed` (play_editor_maps.rs `wait_for_pieces`, `maps`).
+pub(super) fn is_own(thing: &Thing) -> bool {
+    matches!(thing, Thing::Scenery { zone, kind, .. } if of_piece(zone, *kind).is_some())
+}
+
+/// A placed model with everything it has (`dress`), its collision in the arena among it, which a map file's
+/// load waits for (play_editor_maps.rs `Pending::piece_in`): its key, the root of its near model, its far
+/// model's parts, which of the two shows (None before `detail` first says), and, while the selection moves
+/// it, where it was last and for how many frames it has been there (`settle`).
 #[derive(Component)]
-struct Dressed {
+pub(super) struct Dressed {
     kind: u32,
     near: Entity,
     far: Vec<Entity>,
@@ -196,7 +174,7 @@ pub fn plugin(app: &mut App) {
     app.world_mut().resource_mut::<MainScheduleOrder>().insert_after(super::editor_effects::StaysUpdate, ModelsUpdate);
     bf_viewer::engine_glow::plugin(app);
     app.init_resource::<OwnModels>()
-        .add_systems(ModelsUpdate, (dress, release, detail, settle).chain().run_if(super::testtools::active))
+        .add_systems(ModelsUpdate, (dress, detail, settle).chain().run_if(super::testtools::active))
         .add_systems(ModelsUpdate, forget.run_if(not(super::testtools::active)))
         .add_systems(LightingUpdate, rooms_light.after(MapLit).run_if(super::testtools::active));
 }
@@ -243,21 +221,6 @@ fn dress(mut commands: Commands, mut own: ResMut<OwnModels>, new: Query<(Entity,
         }
         commands.entity(root).insert((Dressed { kind: piece.kind, near, far, shows_far: None, moved: None }, InArena { object, rest }));
     }
-}
-
-/// Asks the tools for what a map file has besides its models (`OwnModels::hold`) once each of those is in the
-/// arena. The selection waits for them from now, as `load_things` had it wait from the load's start: a slow
-/// disk may take longer over the scenery list than it waits (play_editor_select.rs MAKE_WAIT), and what's
-/// asked for after that it lets go of.
-fn release(mut own: ResMut<OwnModels>, placements: Res<Placements>, standing: Query<(), With<Dressed>>, mut asks: ResMut<Asks>,
-           mut selection: ResMut<Selection>, player: Res<Player>) {
-    let stands = |id: &u32| placements.get(*id).and_then(|p| p.entity).is_some_and(|e| standing.contains(e));
-    if !own.held.as_ref().is_some_and(|h| h.models.iter().all(stands)) {
-        return;
-    }
-    let things = own.held.take().map_or(vec![], |h| h.things);
-    selection.loading(things.iter().map(|r| r.id), super::editor_freeze::hooks_clock(&player));
-    asks.remake.extend(things);
 }
 
 /// How far (m) `eye` is from the box `lo`..`hi` that stands at `at` (never scaled): 0 inside it.
@@ -482,33 +445,6 @@ mod tests {
         let up = Quat::from_rotation_x(0.1) * Vec3::NEG_Z;
         assert!(matches!(spot(800.0, eye, up, true, 4.0), Spot::Air { at, below } if (at - eye).length() > 479.9 && below.y == GROUND));
         assert!(matches!(spot(800.0, eye, up, false, 4.0), Spot::Ground(p) if p.y == GROUND));
-    }
-
-    /// A map file's things are asked for in the file's order on a map without one of these models, and none
-    /// waits. With one the model comes first however late the file has it, the rest of the scenery in the
-    /// file's order after it, and the character and what else came before it wait for it.
-    #[test]
-    fn a_loaded_maps_guards_wait_for_the_ship() {
-        let ask = |id: u32, thing: Thing| Remake { id, thing, at: Vec3::ZERO, yaw: 0.0, air: false, same: true };
-        let piece = |id: u32, zone: &str, kind: u32| {
-            ask(id, Thing::Scenery { zone: zone.into(), kind, archetype: kind, light: super::super::editor_indoor::LightUse::Level })
-        };
-        let guard = |id: u32| {
-            ask(id, Thing::Npc { id, kind: 3, team: 1, fight: true, follow: false, frozen: false, placement: None, weapon: None })
-        };
-        let ids = |things: &[Remake]| things.iter().map(|r| r.id).collect::<Vec<_>>();
-        let mut own = OwnModels::default();
-        let asked = own.hold(vec![guard(1), piece(2, "sdm_e34", 7), guard(3), piece(4, "e34", 8)]);
-        assert_eq!(ids(&asked), [1, 2, 3, 4]);
-        assert!(own.held.is_none());
-        let ship = bf_viewer::own_models::by_name("capital_ship").expect("the ship").key();
-        let asked = own.hold(vec![guard(1), piece(2, "sdm_e34", 7), guard(3), piece(4, "e34", 8), piece(5, SOURCE, ship), piece(6, "e34", 9)]);
-        assert_eq!(ids(&asked), [5, 2, 4, 6]);
-        let held = own.held.as_ref().expect("the guards wait");
-        assert_eq!((ids(&held.things), &held.models[..]), (vec![1, 3], &[5][..]));
-        // (the next file has no ship: what the last one's still waited for is let go of)
-        assert_eq!(ids(&own.hold(vec![guard(7)])), [7]);
-        assert!(own.held.is_none());
     }
 
     /// The pointer reaches farther only on a map with one of these models on it.

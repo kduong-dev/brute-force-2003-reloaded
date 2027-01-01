@@ -181,6 +181,13 @@ pub fn burns_at(a: &world::Arena, p: Vec3) -> bool {
 /// his feet 0.10 m over the surface (#146's take01 has the game's at 0.05 m under it).
 const PART_REACH: f32 = 0.15;
 
+/// Whether a character standing with its feet at `feet` has a part in a liquid that burns it (`burns_at`): its feet, or, with the surface
+/// just under them, what of it reaches below them (`PART_REACH`). Where a hummer's hidden driver isn't taken and its mates aren't sent (#1003,
+/// play_vehicles.rs `ride_along`, `Vehicle::door_spot`).
+pub fn burns_standing(a: &world::Arena, feet: Vec3) -> bool {
+    burns_at(a, feet) || burns_at(a, feet - Vec3::Y * PART_REACH)
+}
+
 /// How far ahead (m) a wingman looks for ground in a liquid that burns before setting off toward
 /// its place (`burning_ahead`): the ledge probe's points (play.rs LEDGE_PROBE).
 const BURNING_AHEAD: [f32; 3] = [0.4, 0.8, 1.2];
@@ -234,7 +241,9 @@ fn run_liquids(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Sq
     let log = std::env::var("BF_LIQUID_LOG").is_ok();
     let now = player.sim_time;
     for u in std::iter::once(&mut *player).chain(squad.0.iter_mut()) {
-        if u.dead || u.absent || u.stand_in {
+        // (nor a body parked in a vehicle, #1003: a wading hummer takes its driver's hidden body along through the liquid beside it, and it is
+        // no part of the liquid's: play_vehicles.rs `ride_along`; its damage is `safe_inside`'s, #649)
+        if u.dead || u.absent || u.stand_in || super::vehicles::parks(u) {
             // (its wade entries go with its parts; char+0x414 stays)
             let surface = u.wading.surface;
             u.wading = Wading { surface, ..Default::default() };
