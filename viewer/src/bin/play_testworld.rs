@@ -270,8 +270,45 @@ struct Lists {
     skies: Vec<usize>,
     banks: Vec<(usize, Vec<String>)>,
     scanned: bool,
-    scan: Option<Mutex<Receiver<Scan>>>,
+    /// the scan's thread stopped with no lists (#1062): the menus say they couldn't be read, and the next
+    /// map's start asks again
+    failed: bool,
+    scan: Option<Mutex<Receiver<Result<Scan, String>>>>,
     ready: HashMap<String, (SkyLayers, [f32; 3])>,
+}
+
+/// What the sky's and the music's menus say below their list while the levels' skies or music banks
+/// (`what`) aren't in: they're being listed, or couldn't be read (#1062); nothing once they are.
+fn listing_line(lists: &Lists, what: &str) -> Option<String> {
+    match (lists.scanned, lists.failed) {
+        (true, _) => None,
+        (false, true) => Some(format!("(couldn't read {what})")),
+        (false, false) => Some(format!("(listing {what}...)")),
+    }
+}
+
+/// The scan's answer, if it's in (`poll`): the lists (`scan`), or why there are none (its thread stopped:
+/// the menus say so, and the next map asks again, #1062).
+fn take_scan(lists: &mut Lists, world: &mut World) {
+    let Some(got) = lists.scan.as_ref().and_then(poll) else { return };
+    lists.scan = None;
+    let Scan(found, secs) = match got {
+        Ok(found) => found,
+        Err(e) => {
+            eprintln!("test tools: the levels' skies and music banks couldn't be read: {e}");
+            lists.failed = true;
+            return;
+        }
+    };
+    lists.skies = found.iter().filter(|f| f.1).map(|f| f.0).collect();
+    lists.banks = found.into_iter().filter(|f| !f.2.is_empty()).map(|f| (f.0, f.2)).collect();
+    // (before the list was in, the music menu's picks past "this map's own" were the unused
+    // tracks': the banks come in before them, so a pick on one of those moves down with it)
+    if world.music_pick >= 2 {
+        world.music_pick += lists.banks.len();
+    }
+    lists.scanned = true;
+    println!("test tools: {} levels, {} with a sky, {} with a music bank (listed in {secs:.1} s)", lists.levels.len() - 1, lists.skies.len(), lists.banks.len());
 }
 
 /// A level's sky loaded on a thread: the game data holding its meshes and textures (dropped
@@ -491,6 +528,19 @@ pub(super) fn level_list(game: &Game) -> Vec<Entry> {
     out
 }
 
+/// How many scans BF_TEST_SCAN_FAIL has stopped in the run.
+static FAILED_SCANS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Test hook: BF_TEST_SCAN_FAIL=<times> makes the first <times> scans of the levels' skies and music banks
+/// (`scan`) panic on their thread, as a bug in one would (#1062: the sky's and the music's menus say they
+/// couldn't be read, and the next map's start asks again).
+fn fail_scan_if_asked() {
+    let times = std::env::var("BF_TEST_SCAN_FAIL").ok().and_then(|v| v.trim().parse::<u32>().ok());
+    if times.is_some_and(|n| FAILED_SCANS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < n) {
+        panic!("BF_TEST_SCAN_FAIL: a panic on purpose, for a test");
+    }
+}
+
 /// Which levels have a sky and a music bank (see `Scan`): each one's level file alone (its
 /// archive read up to it) and the start of its music bank.
 fn scan(schemas: SchemaSet, levels: Vec<String>) -> Scan {
@@ -520,13 +570,14 @@ fn start_map(mut world: ResMut<World>, mut lists: ResMut<Lists>, game: Res<GameD
     if lists.levels.is_empty() {
         lists.levels = level_list(&game.0);
     }
+    // (a scan whose thread stopped left none to poll and nothing read: asked again, #1062)
     if !lists.scanned && lists.scan.is_none() {
-        let (tx, rx) = std::sync::mpsc::channel();
+        lists.failed = false;
         let (schemas, levels) = (game.0.schemas.clone(), lists.levels.iter().map(|e| e.zone.clone()).collect());
-        std::thread::spawn(move || {
-            let _ = tx.send(scan(schemas, levels));
-        });
-        lists.scan = Some(Mutex::new(rx));
+        lists.scan = Some(Mutex::new(super::menu::answering_thread(move || {
+            fail_scan_if_asked();
+            Ok(scan(schemas, levels))
+        })));
     }
     world.level_pick = lists.levels.iter().position(|e| e.zone == current.0).unwrap_or(0);
     world.sky = if current.0 == "flat" { "none".into() } else { format!("{}'s own", current.0) };
@@ -610,19 +661,7 @@ fn world_menus(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
     // (a plain reference, so the track lists and the picks can be borrowed side by side)
     let world = &mut *world;
     // the scan's lists, once in
-    let got = lists.scan.as_ref().and_then(|r| r.lock().ok().and_then(|r| r.try_recv().ok()));
-    if let Some(Scan(found, secs)) = got {
-        lists.skies = found.iter().filter(|f| f.1).map(|f| f.0).collect();
-        lists.banks = found.into_iter().filter(|f| !f.2.is_empty()).map(|f| (f.0, f.2)).collect();
-        // (before the list was in, the music menu's picks past "this map's own" were the unused
-        // tracks': the banks come in before them, so a pick on one of those moves down with it)
-        if world.music_pick >= 2 {
-            world.music_pick += lists.banks.len();
-        }
-        lists.scanned = true;
-        lists.scan = None;
-        println!("test tools: {} levels, {} with a sky, {} with a music bank (listed in {secs:.1} s)", lists.levels.len() - 1, lists.skies.len(), lists.banks.len());
-    }
+    take_scan(&mut lists, world);
     let log = std::env::var("BF_TOOLS_LOG").is_ok();
     let mut sky: Option<Pick> = None;
     let mut bank: Option<Pick> = None;
@@ -882,7 +921,8 @@ fn world_menus(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
     }
     if step_bank != 0 {
         if lists.banks.is_empty() {
-            status.message = Some(("Still listing the music banks".into(), MESSAGE_TIME));
+            let why = if lists.failed { "Couldn't read the music banks" } else { "Still listing the music banks" };
+            status.message = Some((why.into(), MESSAGE_TIME));
         } else {
             // (from the bank playing: one picked, else the map's own, else the list's ends)
             let n = lists.banks.len() as i32;
@@ -1082,9 +1122,9 @@ fn publish(seam: &mut super::editor_screen::ToolLists, panel: Panel, world: &mut
             tool.rows_of("sky", n, || [plain("none".into(), Icon::Off), plain(format!("this map's own ({map})"), Icon::Sky)].into_iter()
                 .chain(lists.skies.iter().map(|&i| level(i, Icon::Sky))).collect());
             tool.pick = Some(world.sky_pick.min(n - 1));
-            tool.partial = !lists.scanned;
+            tool.partial = !lists.scanned && !lists.failed;
             let loading = world.sky_loading.as_ref().map_or(String::new(), |l| format!("   (loading {})", l.0));
-            let listing = if lists.scanned { "" } else { "\n(listing the levels' skies...)" };
+            let listing = listing_line(lists, "the levels' skies").map_or(String::new(), |l| format!("\n{l}"));
             tool.show(vec![button("Fog...".into()), button(super::editor_lighting::OPEN_BUTTON.into())],
                       format!("now: {}{loading}\nfog: {fog}{listing}", world.sky));
         }
@@ -1116,8 +1156,8 @@ fn publish(seam: &mut super::editor_screen::ToolLists, panel: Panel, world: &mut
                                                                    thumb: Thumb::Icon(Icon::Music) }))
                         .collect());
                     tool.pick = Some(world.music_pick.min(n - 1));
-                    tool.partial = !lists.scanned;
-                    let listing = if lists.scanned { "" } else { "\n(listing the music banks...)" };
+                    tool.partial = !lists.scanned && !lists.failed;
+                    let listing = listing_line(lists, "the music banks").map_or(String::new(), |l| format!("\n{l}"));
                     tool.show(vec![button("Its tracks (Shift+Enter)".into()), button("Previous (Left)".into()), button("Next (Right)".into())],
                               format!("now: {}{loading}{listing}", world.music));
                 }
@@ -1172,8 +1212,9 @@ fn show_sky(commands: &mut Commands, layers: &SkyLayers, background: [f32; 3], s
 }
 
 /// A thread's result, if it's in: its own, or an error if the thread ended without one (it
-/// panicked), so nothing waits on it for ever.
-fn poll<T>(rx: &Mutex<Receiver<Result<T, String>>>) -> Option<Result<T, String>> {
+/// panicked), so nothing waits on it for ever (a map's load from the front end too, play_menu.rs
+/// `finish_loading`, #1062).
+pub(super) fn poll<T>(rx: &Mutex<Receiver<Result<T, String>>>) -> Option<Result<T, String>> {
     match rx.lock().ok()?.try_recv() {
         Ok(x) => Some(x),
         Err(std::sync::mpsc::TryRecvError::Empty) => None,
@@ -1325,8 +1366,8 @@ fn world_text(tools: Res<Tools>, world: Res<World>, lists: Res<Lists>, current: 
                 };
                 s += &format!("{} {label}\n", mark(k == world.sky_pick));
             }
-            if !lists.scanned {
-                s += "  (listing the levels' skies...)\n";
+            if let Some(line) = listing_line(&lists, "the levels' skies") {
+                s += &format!("  {line}\n");
             }
             s += "Up / Down pick   click / Enter: show it";
         }
@@ -1388,8 +1429,8 @@ fn world_text(tools: Res<Tools>, world: Res<World>, lists: Res<Lists>, current: 
                 }
                 _ => {}
             }
-            if !lists.scanned {
-                s += "  (listing the music banks...)\n";
+            if let Some(line) = listing_line(&lists, "the music banks") {
+                s += &format!("  {line}\n");
             }
             s += "Up / Down pick   click / Enter: play the mix\n";
             s += "Left / Right: previous / next bank\n";
@@ -1421,16 +1462,38 @@ fn world_text(tools: Res<Tools>, world: Res<World>, lists: Res<Lists>, current: 
     }
 }
 
+/// How many loads BF_TEST_LEVEL_FAIL has stopped in the run, for its `<times>`.
+static FAILED_LOADS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// BF_TEST_LEVEL_FAIL's value read: the level whose loads stop, and how many of them (none given: every one).
+/// None for an empty value or `<times>` that isn't a whole number (as play_setup.rs reads BF_TEST_SETUP_FAIL).
+fn level_fail(value: &str) -> Option<(&str, Option<u32>)> {
+    let (level, times) = match value.split_once(':') {
+        Some((level, times)) => (level.trim(), Some(times.trim().parse::<u32>().ok()?)),
+        None => (value.trim(), None),
+    };
+    (!level.is_empty()).then_some((level, times))
+}
+
+/// Test hook: BF_TEST_LEVEL_FAIL=<level>[:<times>] makes a load of that level panic on its thread, as a bug in
+/// it would: the front end's behind LOADING (play_menu.rs `start_loading`, #1062: back to the menu), and the
+/// map editor's level switch (`load_level`: the fall back in `finish_switch`); every load of it, or its first
+/// <times> only, so a test sees the map load after it. A BF_TEST_ hook, so a run with it is a test run (a run
+/// of the front end stays in the menu only with BF_MENU_PRESS: play_menu.rs `unattended`).
+pub(super) fn fail_if_asked(level: &str) {
+    let Ok(value) = std::env::var("BF_TEST_LEVEL_FAIL") else { return };
+    let Some((asked, times)) = level_fail(&value) else { return };
+    if asked != level || times.is_some_and(|n| FAILED_LOADS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) >= n) {
+        return;
+    }
+    panic!("BF_TEST_LEVEL_FAIL={}: a panic on purpose, for a test", value.trim());
+}
+
 /// Loads a level for the switch (on a thread), as the front end does, with the test map's
 /// weapon data on top (testmap::load_weapon_data). One that doesn't load (no level file): the
 /// test map instead, and a note saying so.
-///
-/// Test hook: BF_TEST_LEVEL_FAIL=<level> makes loading that level panic on its thread (for the
-/// fall back in `finish_switch`).
 fn load_level(to: &str, deathmatch: bool) -> LevelLoad {
-    if std::env::var("BF_TEST_LEVEL_FAIL").is_ok_and(|z| z == to) {
-        panic!("BF_TEST_LEVEL_FAIL: {to}");
-    }
+    fail_if_asked(to);
     let mut game = super::load_game()?;
     let level = super::load_map(&mut game, to);
     if to != "flat" && level.is_none() {
@@ -1539,6 +1602,43 @@ mod tests {
 
     use bf_viewer::bf::audio::MUSIC_TYPE;
     use bf_viewer::bf::hash::h;
+
+    /// BF_TEST_LEVEL_FAIL's value: a level, its loads stopped every one or the first few; anything else, none.
+    #[test]
+    fn the_level_fail_hook_reads_a_level_and_times() {
+        assert_eq!(level_fail("mp1"), Some(("mp1", None)));
+        assert_eq!(level_fail(" m01_b : 1 "), Some(("m01_b", Some(1))));
+        assert_eq!(level_fail(""), None);
+        assert_eq!(level_fail("mp1:once"), None);
+    }
+
+    /// A scan of the skies and music banks whose thread stops is "couldn't be read", not being listed for
+    /// ever, and nothing is left to wait on, so the next map's start asks again (#1062). One that answers
+    /// fills the lists, moving a pick on the tracks past them.
+    #[test]
+    fn a_scan_that_stops_is_not_listed_for_ever() {
+        let mut lists = Lists::default();
+        lists.levels = vec![Entry { zone: "flat".into(), title: "TEST MAP".into(), group: "test", deathmatch: false }];
+        let mut world = World { music_pick: 3, ..World::default() };
+        let (tx, rx) = std::sync::mpsc::channel::<Result<Scan, String>>();
+        lists.scan = Some(Mutex::new(rx));
+        take_scan(&mut lists, &mut world);
+        assert!(lists.scan.is_some() && !lists.failed, "still at work");
+        assert_eq!(listing_line(&lists, "the music banks"), Some("(listing the music banks...)".into()));
+        drop(tx);
+        take_scan(&mut lists, &mut world);
+        assert!(lists.scan.is_none() && lists.failed && !lists.scanned);
+        assert_eq!(listing_line(&lists, "the music banks"), Some("(couldn't read the music banks)".into()));
+        assert_eq!(world.music_pick, 3);
+        // (asked again, as `start_map` does, and answered)
+        let (tx, rx) = std::sync::mpsc::channel();
+        (lists.failed, lists.scan) = (false, Some(Mutex::new(rx)));
+        tx.send(Ok(Scan(vec![(0, true, vec!["a".to_string()])], 0.1))).expect("send");
+        take_scan(&mut lists, &mut world);
+        assert!(lists.scanned && !lists.failed && lists.scan.is_none());
+        assert_eq!((&lists.skies[..], lists.banks.len(), world.music_pick), (&[0][..], 1, 4));
+        assert_eq!(listing_line(&lists, "the music banks"), None);
+    }
 
     /// The five bank tracks are the catalogue's (todo/cut-content/catalogue.md 3.3), each with its
     /// banks, first the one it is read from; no name repeats, each plays for a plausible time, and

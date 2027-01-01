@@ -34,6 +34,10 @@
 //! level to build on) and TEST LEVEL (the test map). Each shows LOADING too, then opens the map editor
 //! (play_editor.rs) in its edit mode, as `--edit` does; leaving it (Backspace twice) comes back to
 //! that menu, and Back from it to the main menu on EDITOR.
+//! A map that doesn't load (its files can't be read, #1063, or its loading thread stops on an error,
+//! #1062) leaves LOADING for its mode's menu, with why in the log: SELECT MISSION on it, CAMPAIGN TYPE
+//! for a campaign's zone, the editor's menu (`finish_loading`); a run with nobody at its menus
+//! (`unattended`) ends with 1 instead.
 //!
 //! OPTIONS (#507) opens the settings screen (play_settings_menu.rs): tabs of rows that read and
 //! write `Settings` (play_settings.rs), each change saved at once; Back comes back here on OPTIONS.
@@ -789,6 +793,8 @@ pub fn plugin(app: &mut App) {
             bevy::time::TimeUpdateStrategy::Automatic
         })
         .insert_resource(Presses::read())
+        // (whether a map that doesn't load has anyone to go back to the menu for: `finish_loading`, #1062)
+        .insert_resource(Unattended(unattended(&super::settings::Env::current())))
         .add_systems(OnEnter(super::AppState::Boot), start_boot)
         .init_resource::<Opening>()
         .add_systems(Update, (fit, finish_boot, pulse_emblem, leave_boot).chain().run_if(in_state(super::AppState::Boot)))
@@ -1710,15 +1716,50 @@ pub struct Return {
     pub editor: bool,
 }
 
+/// What a map's load is for, which says where one that doesn't load goes back to (#1062, #1063:
+/// `finish_loading`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum For {
+    /// a match on a map SELECT MISSION lists: from the match's screens, or its restart or replay
+    Match,
+    /// a campaign's zone (`load_next`: a briefing's end, a Clone Squad)
+    Campaign,
+    /// the map editor's session (EDITOR's menu, #193, #309)
+    Editor,
+}
+
+/// A campaign's zone didn't load: the menu opens again on CAMPAIGN TYPE (`open_menu`), the campaign's
+/// own menu, from which it is taken up again (#1063).
+#[derive(Resource)]
+struct FromCampaign;
+
+/// Whether nobody can press anything in this run's menus (`unattended`), worked out as the app is
+/// built: a map that doesn't load then ends the run instead of going back to a menu (#1062).
+#[derive(Resource)]
+struct Unattended(bool);
+
+/// Whether nobody is at this run's menus, `env` its environment: no BF_MENU_PRESS to press anything in them,
+/// and a run made to go by itself: a test run (play_settings.rs `test_run`: a capture, a background run, a
+/// test hook) or BF_SETTINGS=none, an agent's sound or input check (the two are `place`'s reasons for the
+/// plain defaults), or a BF_EDITOR_ hook, which drives the map editor. A file BF_SETTINGS names is none of
+/// these: a player's shortcut sets it too (the product owner's do), and there a map that doesn't load comes
+/// back to the menu. (The start's own failure asks more of a run, that it may use the player's folders:
+/// play_game_files.rs `screen_wanted`, #1027.)
+fn unattended(env: &super::settings::Env) -> bool {
+    env.get("BF_MENU_PRESS").is_none() && (super::settings::place(env).1.is_some() || super::settings::editor_hook(env))
+}
+
 /// A zone to load behind the LOADING screen as the menu opens (the mission flow's, #226: after a
 /// briefing's movies, a restart): the menu opens straight onto LOADING (`open_menu`). `deathmatch`
-/// is the single-character deathmatch (`Mode`), and `rules` the match rules to play it by where
-/// they are kept (a match's restart, #40), else the screen's own (none).
+/// is the single-character deathmatch (`Mode`), `rules` the match rules to play it by where
+/// they are kept (a match's restart, #40), else the screen's own (none), and `what` whose load it is
+/// (a campaign's zone or a match's restart).
 #[derive(Resource)]
 struct LoadNext {
     map: String,
     deathmatch: bool,
     rules: Option<crate::match_rules::Rules>,
+    what: For,
 }
 
 /// The front end as a match's results screen leaves for it (#217, play_results.rs): its pages keep the
@@ -1734,7 +1775,7 @@ pub struct Resume {
 /// Load the zone in archive `map` behind the front end's LOADING screen and play it (from a
 /// briefing, or from a map: its state ends first).
 pub fn load_next(commands: &mut Commands, next: &mut NextState<super::AppState>, map: &str) {
-    commands.insert_resource(LoadNext { map: map.to_string(), deathmatch: false, rules: None });
+    commands.insert_resource(LoadNext { map: map.to_string(), deathmatch: false, rules: None, what: For::Campaign });
     next.set(super::AppState::Menu);
 }
 
@@ -1749,29 +1790,52 @@ pub fn restart_match(commands: &mut Commands, next: &mut NextState<super::AppSta
     if crate::damage::slots() && rules.bots > 0 {
         crate::play_bots::replay_draw();
     }
-    commands.insert_resource(LoadNext { map: map.to_string(), deathmatch, rules: Some(rules) });
+    commands.insert_resource(LoadNext { map: map.to_string(), deathmatch, rules: Some(rules), what: For::Match });
     next.set(super::AppState::Menu);
 }
 
-/// The map loading on a thread (its result arrives here) and which it is; `editor`: the map
-/// editor's test map (EDITOR, #193).
+/// The map loading on a thread (its result arrives here), which it is and what for (`For`).
 #[derive(Resource)]
 struct Pending {
     result: std::sync::Mutex<std::sync::mpsc::Receiver<Result<super::LoadedMap, String>>>,
     map: String,
     deathmatch: bool,
-    editor: bool,
+    what: For,
+}
+
+/// The words a thread panicked with, when they are text, as `panic!`'s are.
+fn panic_words(panic: &(dyn std::any::Any + Send)) -> Option<String> {
+    panic.downcast_ref::<&str>().map(ToString::to_string).or_else(|| panic.downcast_ref::<String>().cloned())
+}
+
+/// A thread running `work`, its answer on a channel (`testworld::poll`): a map's loading thread (`Pending`,
+/// which `finish_loading` reads), and the test tools' list of skies and music banks (play_testworld.rs
+/// `start_map`). One that stops on an error it didn't expect (a panic) answers with that error's words, as the
+/// boot's does (`spawn_boot`, #1027), so nothing waits for a thread that has gone (#1062).
+pub(super) fn answering_thread<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static)
+                                                  -> std::sync::mpsc::Receiver<Result<T, String>> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).unwrap_or_else(|panic| {
+            let words = panic_words(panic.as_ref()).unwrap_or_else(|| "it didn't say why".into());
+            Err(format!("the loading thread stopped: {words}"))
+        });
+        let _ = tx.send(done);
+    });
+    rx
 }
 
 /// Show the loading screen and load `map` on a thread (the game data, the level, its collision);
-/// `finish_loading` plays it once it's there. `editor`: the map editor's session (EDITOR's menu),
-/// with the test map's data on top as `--test` loads it (play_testmap.rs `load_weapon_data`: every
-/// weapon, grenade and character type its tools offer), by no match's rules, and a deathmatch arena
-/// played alone, as `--edit` with BF_MAP plays one (play.rs `main`, play_testworld.rs `arena`).
-fn start_loading(commands: &mut Commands, menu: &mut Menu, next: &mut NextState<super::AppState>, map: &str, deathmatch: bool, editor: bool,
+/// `finish_loading` plays it once it's there. `what` says whose load it is (`For`): the map editor's
+/// session (EDITOR's menu) has the test map's data on top as `--test` loads it (play_testmap.rs
+/// `load_weapon_data`: every weapon, grenade and character type its tools offer), by no match's rules,
+/// and a deathmatch arena played alone, as `--edit` with BF_MAP plays one (play.rs `main`,
+/// play_testworld.rs `arena`).
+fn start_loading(commands: &mut Commands, menu: &mut Menu, next: &mut NextState<super::AppState>, map: &str, deathmatch: bool, what: For,
                  cm: Option<&campaign::CampaignMenus>) {
     menu.screen = Screen::Loading;
     next.set(super::AppState::Loading);
+    let editor = what == For::Editor;
     // (the match screens' rules, which this match plays by: play_match.rs; a start that didn't
     // come from the front end takes the default, no limit; so does the editor's session, #309: the
     // match screens' default, a 5-minute limit and the squads, would end a squad deathmatch map
@@ -1781,20 +1845,20 @@ fn start_loading(commands: &mut Commands, menu: &mut Menu, next: &mut NextState<
     } else {
         commands.insert_resource(menu.rules(cm.map_or(&[], |cm| cm.characters.as_slice())));
     }
-    let (tx, rx) = std::sync::mpsc::channel();
     let name = map.to_string();
-    std::thread::spawn(move || {
-        let loaded = super::load_game().map(|mut game| {
+    let rx = answering_thread(move || {
+        // (BF_TEST_LEVEL_FAIL: a panic on purpose, play_testworld.rs, #1062)
+        super::testworld::fail_if_asked(&name);
+        super::load_game().map(|mut game| {
             let level = super::load_map(&mut game, &name);
             if editor {
                 super::testmap::load_weapon_data(&mut game);
             }
             let deathmatch = deathmatch || (editor && super::testworld::arena(&game, &name));
             super::LoadedMap { game, level, deathmatch, map: name, test: editor }
-        });
-        let _ = tx.send(loaded);
+        })
     });
-    commands.insert_resource(Pending { result: std::sync::Mutex::new(rx), map: map.to_string(), deathmatch, editor });
+    commands.insert_resource(Pending { result: std::sync::Mutex::new(rx), map: map.to_string(), deathmatch, what });
 }
 
 /// BF_MENU_GO on the main menu's EDITOR (#193): the editor menu's TEST LEVEL (#309,
@@ -2044,8 +2108,7 @@ fn spawn_boot(load: bool, work: impl FnOnce(&std::sync::mpsc::Sender<BootSays>) 
     let kept = why.clone();
     std::thread::spawn(move || {
         if let Err(panic) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&tx))) {
-            let words = panic.downcast_ref::<&str>().map(ToString::to_string).or_else(|| panic.downcast_ref::<String>().cloned());
-            *kept.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = words;
+            *kept.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = panic_words(panic.as_ref());
         }
         // (the channel closes only now, with the words in place)
         drop(tx);
@@ -2396,17 +2459,26 @@ fn close_boot(mut commands: Commands, parts: Query<Entity, With<BootPart>>) {
     commands.remove_resource::<BootPulse>();
 }
 
-/// The map has loaded: play it, or (EDITOR) open the map editor on it (or, if it couldn't, back
-/// to its list, or to EDITOR).
-fn finish_loading(mut commands: Commands, pending: Option<Res<Pending>>, mut next: ResMut<NextState<super::AppState>>,
-                  mut mode: ResMut<NextState<super::editor::EditorMode>>, rules: Option<Res<crate::match_rules::Rules>>) {
+/// The map has loaded: play it, or (EDITOR) open the map editor on it. One that couldn't goes back to
+/// its mode's menu: SELECT MISSION on the map, CAMPAIGN TYPE (a campaign's zone) or EDITOR's menu.
+///
+/// The answer is taken only once `Loading` is the state. One that is there in the frame the load was
+/// asked for (the game's folder gone, #1063) would ask for the menu before `Loading` was entered: Menu
+/// to Menu, an identity transition, which runs no `OnEnter` (Bevy 0.16), so `open_menu` never drew the
+/// menu again and LOADING stayed up for good. A thread that stopped with no answer is an error too
+/// (#1062). A run with nobody at its menus (`Unattended`) ends with 1 in place of the menu.
+fn finish_loading(mut commands: Commands, pending: Option<Res<Pending>>, state: Res<State<super::AppState>>,
+                  mut next: ResMut<NextState<super::AppState>>, mut mode: ResMut<NextState<super::editor::EditorMode>>,
+                  rules: Option<Res<crate::match_rules::Rules>>, unattended: Option<Res<Unattended>>, mut exit: EventWriter<AppExit>) {
     let Some(pending) = pending else { return };
-    let got = pending.result.lock().ok().and_then(|r| r.try_recv().ok());
-    let Some(got) = got else { return };
+    if *state.get() != super::AppState::Loading {
+        return;
+    }
+    let Some(got) = super::testworld::poll(&pending.result) else { return };
     commands.remove_resource::<Pending>();
     match got {
         Ok(map) => {
-            if pending.editor {
+            if pending.what == For::Editor {
                 super::editor::open_from_menu(&mut commands, &mut mode);
             }
             let rules = rules.as_deref().copied().unwrap_or_default();
@@ -2417,20 +2489,31 @@ fn finish_loading(mut commands: Commands, pending: Option<Res<Pending>>, mut nex
             eprintln!("menu: couldn't load {}: {e}", pending.map);
             // (a restart or a replay that didn't load: the next match draws its own bots, #217)
             crate::play_bots::forget_replay();
-            let map = (!pending.editor).then(|| pending.map.clone());
-            commands.insert_resource(Return { map, deathmatch: pending.deathmatch, main: false, editor: pending.editor });
+            if unattended.is_some_and(|u| u.0) {
+                eprintln!("menu: nobody is at this run's menus (no BF_MENU_PRESS; a test run, BF_SETTINGS=none or a BF_EDITOR_ hook): it ends here");
+                exit.write(AppExit::error());
+                return;
+            }
+            if pending.what == For::Campaign {
+                commands.insert_resource(FromCampaign);
+            } else {
+                let editor = pending.what == For::Editor;
+                let map = (!editor).then(|| pending.map.clone());
+                commands.insert_resource(Return { map, deathmatch: pending.deathmatch, main: false, editor });
+            }
             next.set(super::AppState::Menu);
         }
     }
 }
 
 /// Open the menu: its camera, the movie behind, the 640 x 480 screen in front, the music; the
-/// title, or (back from a map) that map's SELECT MISSION, or the main menu; or, a zone to load
-/// (`LoadNext`), the LOADING screen at once, with no music.
+/// title, or (back from a map) that map's SELECT MISSION, or the main menu, or (`FromCampaign`)
+/// CAMPAIGN TYPE; or, a zone to load (`LoadNext`), the LOADING screen at once, with no music.
 #[allow(clippy::too_many_arguments)]
 fn open_menu(mut commands: Commands, mut images: ResMut<Assets<Image>>, media: Res<MenuMedia>, assets: Res<Assets2>,
              ret: Option<Res<Return>>, credits: Option<Res<FromCredits>>, load: Option<Res<LoadNext>>, mut next: ResMut<NextState<super::AppState>>,
-             old: Option<Res<Menu>>, from_demos: Option<Res<FromDemos>>, cm: Option<Res<campaign::CampaignMenus>>, resume: Option<Res<Resume>>) {
+             old: Option<Res<Menu>>, from_demos: Option<Res<FromDemos>>, cm: Option<Res<campaign::CampaignMenus>>, resume: Option<Res<Resume>>,
+             from_campaign: Option<Res<FromCampaign>>) {
     commands.insert_resource(ClearColor(Color::BLACK));
     commands.remove_resource::<Resume>();
     let from_demos = from_demos.is_some();
@@ -2515,6 +2598,13 @@ fn open_menu(mut commands: Commands, mut images: ResMut<Assets<Image>>, media: R
         commands.remove_resource::<Return>();
         editor_menu::back_to(&mut menu, old.as_deref().map(|m| &m.editor));
     }
+    if from_campaign.is_some() {
+        // a campaign's zone that didn't load (`finish_loading`): CAMPAIGN TYPE on its first button, the
+        // campaign's own menu, its B to the main menu on CAMPAIGN (#1063)
+        commands.remove_resource::<FromCampaign>();
+        (menu.screen, menu.path) = campaign::open();
+        menu.main = 0;
+    }
     if credits.is_some() {
         // back from the credits: the main menu, on CREDITS
         commands.remove_resource::<FromCredits>();
@@ -2529,11 +2619,11 @@ fn open_menu(mut commands: Commands, mut images: ResMut<Assets<Image>>, media: R
             menu.demos = d;
         }
     }
-    if let Some(LoadNext { map, deathmatch, rules }) = load.as_deref() {
+    if let Some(LoadNext { map, deathmatch, rules, what }) = load.as_deref() {
         // a zone to load: LOADING at once (a match's restart keeps its rules: `start_loading`
         // puts the screen's, whose insert this one follows)
         commands.remove_resource::<LoadNext>();
-        start_loading(&mut commands, &mut menu, &mut next, map, *deathmatch, false, cm.as_deref());
+        start_loading(&mut commands, &mut menu, &mut next, map, *deathmatch, *what, cm.as_deref());
         if let Some(rules) = rules {
             commands.insert_resource(*rules);
         }
@@ -3557,7 +3647,7 @@ fn shot(mut commands: Commands, mut frames: Local<u32>, mut up: Local<bool>, men
             match assets.maps.get(&menu.kind).and_then(|v| v.get(menu.pick.get(&menu.kind).copied().unwrap_or(0) % v.len().max(1))) {
                 Some(m) => {
                     let (file, solo) = (m.file.clone(), menu.kind == LEVEL_DEATHMATCH);
-                    start_loading(&mut commands, &mut menu, &mut next, &file, solo, false, cm.as_deref());
+                    start_loading(&mut commands, &mut menu, &mut next, &file, solo, For::Match, cm.as_deref());
                 }
                 None => {
                     exit.write(AppExit::Success);
@@ -3697,6 +3787,156 @@ mod tests {
             std::thread::yield_now();
         }
         assert!(hear(&world).is_none(), "not a stop");
+    }
+
+    /// A map's loading thread that stops on an error answers with that error's words, a literal's and a
+    /// formatted one's (`answering_thread`, #1062); one that ends answers with what it found.
+    #[test]
+    fn a_loading_thread_that_stops_says_why() {
+        fn answer(rx: std::sync::mpsc::Receiver<Result<(), String>>) -> Result<(), String> {
+            rx.recv_timeout(std::time::Duration::from_secs(10)).expect("no answer")
+        }
+        assert_eq!(answer(answering_thread(|| Ok(()))), Ok(()));
+        assert_eq!(answer(answering_thread(|| Err("no files".into()))), Err("no files".into()));
+        assert_eq!(answer(answering_thread(|| panic!("a panic on purpose, for a test"))), Err("the loading thread stopped: a panic on purpose, for a test".into()));
+        assert_eq!(answer(answering_thread(|| panic!("number {}", 7))), Err("the loading thread stopped: number 7".into()));
+    }
+
+    /// How often the menu was entered, in `failed_load`'s app.
+    #[derive(Resource, Default)]
+    struct Entered(usize);
+
+    /// The app's ends `failed_load`'s app asked for.
+    #[derive(Resource, Default)]
+    struct Exits(Vec<AppExit>);
+
+    /// An app with the real states in which a load is asked for from the menu, its thread's answer there
+    /// before LOADING is entered: `answer`'s error, or (None) a thread that stopped with no answer.
+    /// `finish_loading` then has its frames to take it in.
+    fn failed_load(what: For, answer: Option<&'static str>, unattended: bool) -> App {
+        use super::super::AppState;
+        use bevy::state::app::StatesPlugin;
+        let ask = move |mut commands: Commands, mut next: ResMut<NextState<AppState>>, mut asked: Local<bool>| {
+            if std::mem::replace(&mut *asked, true) {
+                return;
+            }
+            // as `start_loading` does, its channel answered, or closed, already
+            let (tx, rx) = std::sync::mpsc::channel();
+            if let Some(words) = answer {
+                tx.send(Err(words.to_string())).expect("send");
+            }
+            next.set(AppState::Loading);
+            commands.insert_resource(Pending { result: std::sync::Mutex::new(rx), map: "mp1".into(), deathmatch: true, what });
+        };
+        let mut app = App::new();
+        app.add_plugins(StatesPlugin)
+            .insert_state(AppState::Menu)
+            .init_resource::<Entered>()
+            .init_resource::<Exits>()
+            .init_resource::<NextState<super::super::editor::EditorMode>>()
+            .insert_resource(Unattended(unattended))
+            .add_systems(OnEnter(AppState::Menu), |mut n: ResMut<Entered>| n.0 += 1)
+            .add_systems(Update, (ask, finish_loading).chain())
+            .add_systems(Last, |mut said: EventReader<AppExit>, mut exits: ResMut<Exits>| exits.0.extend(said.read().cloned()));
+        for _ in 0..6 {
+            app.update();
+        }
+        app
+    }
+
+    /// A load that fails goes back to its mode's menu, which is entered again to draw it: also when the error is
+    /// there in the frame the load was asked for, before LOADING is entered (#1063, the game's folder gone: the
+    /// menu was asked for from the menu, and Menu to Menu enters nothing), and when its thread stopped with no
+    /// answer (#1062). A match comes back on its map, a campaign's zone to CAMPAIGN TYPE, the editor to its
+    /// menu.
+    #[test]
+    fn a_load_that_fails_goes_back_to_its_menu() {
+        use super::super::AppState;
+        for (why, answer) in [("its files can't be read", Some("no files here")), ("its thread stopped", None)] {
+            for what in [For::Match, For::Campaign, For::Editor] {
+                let app = failed_load(what, answer, false);
+                let world = app.world();
+                let which = format!("{why}, {what:?}");
+                assert_eq!(world.resource::<State<AppState>>().get(), &AppState::Menu, "{which}");
+                assert_eq!(world.resource::<Entered>().0, 2, "{which}: the menu entered again");
+                assert!(!world.contains_resource::<Pending>(), "{which}");
+                assert!(world.resource::<Exits>().0.is_empty(), "{which}");
+                let back = world.get_resource::<Return>().map(|r| (r.map.clone(), r.deathmatch, r.main, r.editor));
+                match what {
+                    For::Match => assert_eq!(back, Some((Some("mp1".into()), true, false, false)), "{which}"),
+                    For::Campaign => assert_eq!(back, None, "{which}"),
+                    For::Editor => assert_eq!(back, Some((None, true, false, true)), "{which}"),
+                }
+                assert_eq!(world.contains_resource::<FromCampaign>(), what == For::Campaign, "{which}");
+            }
+        }
+    }
+
+    /// A run with nobody at its menus ends with 1 on a load that fails, where it would stand in the menu for
+    /// ever (#1062).
+    #[test]
+    fn a_load_that_fails_unattended_ends_the_run() {
+        for answer in [Some("no files here"), None] {
+            let app = failed_load(For::Match, answer, true);
+            assert_eq!(app.world().resource::<Exits>().0, [AppExit::error()], "{answer:?}");
+            assert!(!app.world().contains_resource::<Return>(), "{answer:?}");
+        }
+    }
+
+    /// A campaign's zone that didn't load opens the menu on CAMPAIGN TYPE, once (#1063).
+    #[test]
+    fn a_failed_campaign_zone_opens_campaign_type() {
+        use bevy::ecs::system::RunSystemOnce;
+        let font = || AtlasFont::new(Handle::default(), HashMap::new());
+        let mut world = World::new();
+        world.insert_resource(Assets::<Image>::default());
+        world.insert_resource(NextState::<super::super::AppState>::default());
+        world.insert_resource(MenuMedia { music: None, frames: Arc::new(Frames::Held(vec![])) });
+        world.insert_resource(Assets2 { maps: HashMap::new(), strings: HashMap::new(), font: font(), body: font(), buttons: Handle::default(),
+                                        squads: vec![], button_rects: vec![], logo: None, panel: vec![], arrow: None, ring: vec![] });
+        world.insert_resource(FromCampaign);
+        world.run_system_once(open_menu).expect("open_menu");
+        let menu = world.resource::<Menu>();
+        assert_eq!((menu.screen, menu.main), (Screen::Campaign(campaign::Step::Type), 0));
+        assert!(!world.contains_resource::<FromCampaign>());
+        // (the next way in is the title as ever)
+        world.run_system_once(open_menu).expect("open_menu");
+        assert_eq!(world.resource::<Menu>().screen, Screen::Title);
+    }
+
+    /// Nobody is at the menus of a run that goes by itself: a test run, BF_SETTINGS=none or a BF_EDITOR_ hook,
+    /// with no BF_MENU_PRESS. A player's run has someone there, one with a shortcut's BF_SETTINGS=<file> too: a
+    /// map that doesn't load comes back to its menu there (#1062).
+    #[test]
+    fn who_is_at_the_menus() {
+        use super::super::settings::Env;
+        // the product owner's shortcut: settings, saves and maps folders of its own, and no hook
+        let shortcut = [("BF_SETTINGS", "C:/play/settings.toml"), ("BF_SAVES_DIR", "C:/play/saves"), ("BF_MAPS_DIR", "C:/maps"),
+                        ("BF_DATA_DIR", "C:/game/data"), ("BF_SCENERY_BREAKS", "1")];
+        let rows: [(&[(&str, &str)], bool); 16] = [
+            // someone is there
+            (&[], false),
+            (&shortcut, false),
+            (&[("BF_SETTINGS", "C:/play/settings.toml"), ("BF_MAP", "sdm_e40")], false),
+            (&[("BF_SETTINGS", "  ")], false),
+            (&[("BF_MAP", "flat"), ("BF_MUTE", "1")], false),
+            // BF_MENU_PRESS presses the keys, whatever else the run is
+            (&[("BF_MENU_PRESS", "a@0.5")], false),
+            (&[("BF_MENU_PRESS", "a@0.5"), ("BF_CAPTURE", "c:/caps"), ("BF_SETTINGS", "none")], false),
+            // nobody is there
+            (&[("BF_SETTINGS", "none")], true),
+            (&[("BF_SETTINGS", "None"), ("BF_MUTE", "1")], true),
+            (&[("BF_CAPTURE", "c:/caps")], true),
+            (&[("BF_BACKGROUND", "1"), ("BF_SETTINGS", "C:/t/settings.toml")], true),
+            (&[("BF_MENU_GO", "1")], true),
+            (&[("BF_TEST_LEVEL_FAIL", "mp1")], true),
+            (&[("BF_STATE_LOG", "state.log")], true),
+            (&[("BF_EDITOR_TOOL", "0.3,scenery")], true),
+            (&[("BF_EDITOR_TOOL", "0.3,scenery"), ("BF_SETTINGS", "C:/t/settings.toml")], true),
+        ];
+        for (vars, nobody) in rows {
+            assert_eq!(unattended(&Env::of(vars, Some("C:/app/BruteForceReloaded"))), nobody, "{vars:?}");
+        }
     }
 
     /// Walks `steps` from `start` (the screen shown before the first, none at the menu's first),
@@ -4388,13 +4628,13 @@ mod tests {
         world.insert_resource(Assets2 { maps: HashMap::new(), strings: HashMap::new(), font: font(), body: font(), buttons: Handle::default(),
                                         squads: vec![], button_rects: vec![], logo: None, panel: vec![], arrow: None, ring: vec![] });
         let restart = Rules { score_limit: Some(5), time_limit: Some(60.0), ..default() };
-        for (way, rules) in [("a restart", Some(restart)), ("a load with no rules", None)] {
+        for (way, rules, what) in [("a restart", Some(restart), For::Match), ("a load with no rules", None, For::Campaign)] {
             let mut menu = Menu { kind: LEVEL_DEATHMATCH, ..default() };
             menu.setup = multiplayer::Setup { score: 25, time: 15, bots: 5, bots_changed: true, ..default() };
             menu.bot_page.rows[0].pick = Pick::Place(3);
             menu.pick.insert(LEVEL_DEATHMATCH, 2);
             world.insert_resource(menu);
-            world.insert_resource(LoadNext { map: "no_such_map".into(), deathmatch: rules.is_some(), rules });
+            world.insert_resource(LoadNext { map: "no_such_map".into(), deathmatch: rules.is_some(), rules, what });
             world.run_system_once(open_menu).expect("open_menu");
             let menu = world.resource::<Menu>();
             assert_eq!(menu.screen, Screen::Loading, "{way}");

@@ -2,7 +2,11 @@
 
 * **Skies** (`play_testworld.rs`): the list is every level whose level file names a sky mesh
   (`<sky><object mesh-name>`, `Level::sky_mesh`), read from each level archive (up to its
-  levels-*.xmb) on a thread when the session starts. A pick loads that level's data on a thread
+  levels-*.xmb) on a thread when the session starts. The same thread reads the music banks' track
+  names (**Music**, below); if it stops without answering (an error it didn't expect, #1062), both
+  menus say they couldn't be read (`(couldn't read the levels' skies)`, `(couldn't read the music
+  banks)`, and the log has why) and the next map's start asks again (`BF_TEST_SCAN_FAIL=<times>`,
+  [test-hooks.md](test-hooks.md)). A pick loads that level's data on a thread
   (`Game::load`, its archive, `Level::load_sky`), makes its layers as a level's own are made
   (`level_scene::sky_layers`, the same layers, order and blending) and keeps them for the
   session (a second pick is at once). While one loads, other sky picks are ignored ("Still

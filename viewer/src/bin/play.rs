@@ -1992,7 +1992,12 @@ fn main() {
         .add_systems(PostUpdate, bf_viewer::level_scene::follow_sky.before(bevy::transform::TransformSystem::TransformPropagate));
     // (one thread for every schedule, and the app's clock the capture's: after every plugin has added its own)
     determinism::finish(&mut app);
-    app.run();
+    // (an error exit, `AppExit::error`, is the process's exit code too: with `run`'s answer left unread the
+    // process ended with 0. A run with nobody at its menus ends with 1 on a map that doesn't load,
+    // play_menu.rs `finish_loading`, #1062)
+    if let AppExit::Error(code) = app.run() {
+        std::process::exit(code.get().into());
+    }
 }
 
 #[path = "play_match.rs"]

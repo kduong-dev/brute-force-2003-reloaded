@@ -904,6 +904,12 @@ pub fn private_run(env: &Env) -> Option<String> {
     })
 }
 
+/// Whether a BF_EDITOR_ hook is set, which drives the map editor by itself: a private run (`private_run`), and
+/// one with nobody at its menus (play_menu.rs `unattended`, #1062).
+pub fn editor_hook(env: &Env) -> bool {
+    env.vars.iter().any(|(k, _)| k.starts_with("BF_EDITOR_"))
+}
+
 /// Where this run's settings are, and why it takes the plain defaults, if it does: `BF_SETTINGS=none`
 /// no file, `BF_SETTINGS=<file>` that file (in any run), else the player's file, but not in a test run.
 /// The plain defaults are the same on every machine (English: not the system's language): a test

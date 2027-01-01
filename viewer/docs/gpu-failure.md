@@ -20,7 +20,8 @@ RTX 3080, `sdm_e34` peaked at about 439 MB of dedicated plus 190 MB of shared GP
 Why it was silent: wgpu 24 reports out of memory as an uncaptured device error, and wgpu's own
 default handler panics ("wgpu error: ... Not enough memory left.") in the render thread; Bevy's
 pipelined rendering sees that thread gone and asks for an error exit (`AppExit::error`), and
-`main` ignoring the `AppExit`'s code left the process exiting 0.
+`main` ignoring the `AppExit`'s code left the process exiting 0. (`main` passes it on since #1062:
+an error that still panics in that thread now ends the process with exit code 1.)
 
 ## What Reloaded does now
 

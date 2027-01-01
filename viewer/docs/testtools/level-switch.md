@@ -14,7 +14,9 @@
   `--test BF_MAP=<arena>`). A zone with no level file puts up the test map, saying so; one whose
   load fails (an error, or its thread stops without a result, e.g. a panic) is noted and the map
   the switch came from loads instead, then the test map; only if that fails too does the program
-  stop. `BF_TEST_LEVEL_FAIL=<level>` makes that level's load panic, to try it.
+  stop, with exit code 1. `BF_TEST_LEVEL_FAIL=<level>[:<times>]` makes that level's load panic, every time or its first
+  <times> only, to try it (the front end's loads too: [menu.md](../menu.md), "A map that doesn't
+  load").
 * Not done: moving and removing placed pieces of scenery (the map editor's selection, #187, refuses
   them: a piece's collision has no object number for #553's moves; #622), the breakable types of the other levels (the scenery menu leaves them out; the object
   menu has sdm_e34's three), the enemy species' own behaviour (#110's sub-issues).
