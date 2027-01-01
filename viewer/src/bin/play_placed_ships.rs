@@ -201,12 +201,12 @@ struct Ghost {
     down: f32,
 }
 
-/// How far (rad) a see-through copy's ramp turns before it's drawn anew: its foot goes 5 cm. Reloaded's own.
+/// How far (rad) a see-through copy's ramp turns before it's put there: its foot goes 5 cm. Reloaded's own.
 const RAMP_STEP: f32 = 0.007;
 
 /// Shows the see-through copy where the pointer has it, and tells the tool what is wrong with the place.
 fn ghost(mut commands: Commands, mut orders: ResMut<Orders>, kits: Query<&Kit>, mut ghosts: Query<(Entity, &mut Ghost, &mut Transform, &mut Visibility)>,
-         mut meshes: ResMut<Assets<Mesh>>, mut looks: ResMut<Assets<StandardMaterial>>, materials: Res<Assets<LevelMaterial>>) {
+         mut looks: ResMut<Assets<StandardMaterial>>, materials: Res<Assets<LevelMaterial>>) {
     if orders.pick.is_none() && ghosts.is_empty() {
         return;
     }
@@ -226,8 +226,8 @@ fn ghost(mut commands: Commands, mut orders: ResMut<Orders>, kits: Query<&Kit>, 
         *at = stand.at;
         if (stand.down - ghost.down).abs() > RAMP_STEP {
             ghost.down = stand.down;
-            for (&part, (mesh, at)) in ghost.ramp.iter().zip(stock.body.ramp.drawn(stand.down)) {
-                commands.entity(part).insert((Mesh3d(meshes.add(mesh)), at));
+            for (&part, at) in ghost.ramp.iter().zip(stock.body.ramp.poses(stand.down)) {
+                commands.entity(part).insert(at);
             }
         }
     }
@@ -245,19 +245,22 @@ fn ghost(mut commands: Commands, mut orders: ResMut<Orders>, kits: Query<&Kit>, 
 /// Makes the see-through copy, for the next frame to put in its place and show: what is seen of the ship from outside, each part in its own look as
 /// the tools' other copies have theirs (`testtools::ghost_material`; the levels' pictures have a full alpha already, `level_scene::material`).
 fn likeness(commands: &mut Commands, model: Model, stock: &Stock, looks: &mut Assets<StandardMaterial>, materials: &Assets<LevelMaterial>) {
-    let mut see_through = |look: &Handle<LevelMaterial>| {
-        let base = materials.get(look).map(|m| m.base.clone()).unwrap_or_default();
+    let mut see_through = |dress: &Dress| {
+        let base = match dress {
+            Dress::Shared(look) => materials.get(look).map(|m| m.base.clone()).unwrap_or_default(),
+            Dress::Room(_, base) => base.clone(),
+        };
         let base_color = base.base_color.with_alpha(GHOST_ALPHA);
         MeshMaterial3d(looks.add(StandardMaterial { base_color, alpha_mode: AlphaMode::Blend, emissive: GHOST_GLOW, emissive_texture: None, ..base }))
     };
     let root = commands.spawn((Transform::default(), Visibility::Hidden, Name::new(format!("ghost {}", model.name())))).id();
     let still = stock.parts.iter().map(|part| (part, Transform::IDENTITY));
     for ((mesh, dress), at) in still.chain(stock.pieces.iter().flat_map(|piece| piece.parts.iter().map(|part| (part, piece.at)))) {
-        if let Dress::Shared(look) = dress {
-            commands.spawn((Mesh3d(mesh.clone()), see_through(look), at, NotShadowCaster, ChildOf(root)));
+        if matches!(dress, Dress::Shared(_)) {
+            commands.spawn((Mesh3d(mesh.clone()), see_through(dress), at, NotShadowCaster, ChildOf(root)));
         }
     }
-    let ramp = stock.ramp.iter().map(|look| commands.spawn((see_through(look), NotShadowCaster, ChildOf(root))).id()).collect();
+    let ramp = stock.ramp.iter().map(|(mesh, dress)| commands.spawn((Mesh3d(mesh.clone()), see_through(dress), Transform::default(), NotShadowCaster, ChildOf(root))).id()).collect();
     commands.entity(root).insert(Ghost { model, ramp, down: f32::MIN });
 }
 

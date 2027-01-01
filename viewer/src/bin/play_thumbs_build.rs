@@ -266,7 +266,7 @@ pub(super) fn bake_ship(model: ship_kit::Model, base: Game) -> Result<(Baked, Re
         let built = model.build(base, &crate::data_dir(), false)?;
         let down = built.body.stand(Vec3::ZERO, 0.0, |_| Some(0.0)).down;
         let hull = built.parts.into_iter().filter(|p| matches!(p.look.light, Light::Map { .. })).map(|p| (p.mesh, p.look, Transform::IDENTITY));
-        let ramp = built.ramp.into_iter().zip(built.body.ramp.drawn(down)).map(|(look, (mesh, at))| (mesh, look, at));
+        let ramp = built.ramp.into_iter().zip(built.body.ramp.poses(down)).map(|(part, at)| (part.mesh, part.look, at));
         let (mut stores, mut points, mut pieces, mut used) = (Stores::default(), vec![], vec![], HashSet::new());
         let own = built.pieces.into_iter().flat_map(|piece| piece.parts.into_iter().map(move |p| (p.mesh, p.look, piece.at)));
         for (mesh, mut look, at) in hull.chain(ramp).chain(own) {

@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use bevy::math::{Mat4, Quat, Vec2, Vec3Swizzles};
 
-use super::front::{BELLY, JOINT, OPENING};
+use super::front::{BED, BELLY, JOINT, OPENING};
 use super::hull::{GROUND, SOLES};
 use super::props::{furnish, props};
 use super::rooms::{COCKPIT, DECK, HOLD, REAR, REAR_BAY, SCREENS, SHELF, STANDING, WAY_IN};
@@ -157,7 +157,10 @@ impl Parked {
         let mut out: Vec<_> = self.ship.hull.iter().flat_map(|s| &s.tris).map(|t| (t.map(|c| c.at), Seen::Hull, true)).collect();
         out.extend(self.ship.glass.iter().map(|t| (t.map(|c| c.at), Seen::Glass, true)));
         out.extend(ours(&self.ship.faces, Seen::Room));
-        out.extend(ours(&ramp::faces(self.down).faces, Seen::Ramp));
+        out.extend(ramp::parts().into_iter().flat_map(|((piece, _), tris)| {
+            let at = ramp::pose(piece, self.down);
+            tris.into_iter().map(move |t| (t.map(|c| at.transform_point(c.at)), Seen::Ramp, false))
+        }));
         out.extend(self.furniture.shapes.parts.iter().flat_map(|p| p.indices.chunks_exact(3).map(|t| ([t[0], t[1], t[2]].map(|i| Vec3::from(p.positions[i as usize])), Seen::Prop, false))));
         out
     }
@@ -290,6 +293,120 @@ fn nothing_is_seen_through_the_ship() {
         }).into_iter().flatten().collect();
         assert!(shown.is_empty(), "{name}: {} of {} looks from outside meet a room, the first of them:\n{}", shown.len(), round.len(), shown[..shown.len().min(12)].join("\n"));
     }
+}
+
+/// What is seen first of `tris` from `o` that way, and how far off: a face from its front, or from behind where its back is drawn too.
+fn sight(tris: &[([Vec3; 3], Seen, bool)], o: Vec3, d: Vec3) -> Option<(f32, Seen)> {
+    tris.iter().filter_map(|(t, what, both)| meet(t, o, d).filter(|m| m.1 || *both).map(|m| (m.0, *what))).min_by(|a, b| a.0.total_cmp(&b.0))
+}
+
+/// Shut, the ramp is a part of the cabin's floor and of the belly (#1043): its top is level with the one, the plate under it with the other and has
+/// the picture that goes on there; what of it goes in under the floor clears the bed it lies in by half a centimetre; and nowhere round it or at
+/// its hinge does anyone look past it: what is seen from under the ship is no higher than the floor, and what is seen from over it no lower than the belly.
+#[test]
+fn the_shut_ramp_closes_the_opening() {
+    let parts = ramp::parts();
+    let corners = |coat: ramp::Coat| parts.iter().filter(move |((_, c), _)| *c == coat).flat_map(|(_, tris)| tris.iter().flatten());
+    // (its floor is in two heights: the upper part level with the deck, up to where it goes down under the floor behind it)
+    for c in corners(ramp::Coat::Grate) {
+        let lower = c.at.z > OPENING.2;
+        assert!(if lower { c.at.y < BED.3 - 0.02 } else { (c.at.y - DECK).abs() < 1e-4 }, "its floor is at {:.3}", c.at);
+    }
+    for c in corners(ramp::Coat::Plates) {
+        assert!((c.at.y - BELLY).abs() < 1e-4, "its underside is at {:.3}", c.at);
+    }
+    let (half, end, ledge, high) = BED;
+    for c in parts.values().flatten().flatten().map(|c| c.at).filter(|p| p.z > OPENING.2 + 0.001) {
+        let under = if c.x.abs() > OPENING.0 { ledge } else { high };
+        assert!(c.x.abs() < half - 0.005 && c.z < end - 0.005 && c.y < under - 0.0045, "it touches its bed at {c:.3}");
+    }
+    for mut parked in ships() {
+        parked.down = 0.0;
+        let (tris, name) = (parked.seen(), parked.name);
+        // (the belly's picture goes on across its edge, on both sides of the ship and of the seam where the hold's begins)
+        let plates: Vec<_> = parked.ship.hull.iter().filter(|s| s.material == hull::PLATES).flat_map(|s| &s.tris).filter(|t| t.iter().all(|c| (c.at.y - BELLY).abs() < 1e-3)).copied().collect();
+        let on = |tris: &[[Vertex; 3]], x: f32, z: f32| tris.iter().find_map(|t| {
+            let o = Vec3::new(x, BELLY - 1.0, z);
+            meet(&t.map(|c| c.at), o, Vec3::Y)?;
+            // (the picture is laid flat: the same in every corner's terms)
+            let [a, b, c] = t;
+            let (ab, ac, p) = ((b.at - a.at).xz(), (c.at - a.at).xz(), Vec2::new(x, z) - a.at.xz());
+            let whole = ab.perp_dot(ac);
+            let (u, v) = (p.perp_dot(ac) / whole, ab.perp_dot(p) / whole);
+            Some(a.uv + (b.uv - a.uv) * u + (c.uv - a.uv) * v)
+        });
+        let under = &parts[&(ramp::Piece::Leaf, ramp::Coat::Plates)];
+        for (side, z) in [1.0, -1.0].into_iter().flat_map(|side| [-5.5, -3.0, -0.4, 0.3, 1.2].map(|z| (side, z))) {
+            let (ours, theirs) = (on(under, side * 0.85, z).expect("the ramp's"), on(&plates, side * 0.875, z).expect("the belly's"));
+            assert!(ours.distance(theirs) < 0.01, "{name}: the picture at {side:+.0}, {z:.1} is at {ours:.3} on the ramp and at {theirs:.3} on the belly");
+        }
+        let past: Vec<String> = (0..=20).flat_map(|i| (0..=82).map(move |k| Vec2::new(-0.9 + 0.09 * i as f32, -6.1 + 0.0925 * k as f32))).flat_map(|p| {
+            let through = Vec3::new(p.x, (DECK + BELLY) / 2.0, p.y);
+            [(0.0, 0.0), (0.5, 0.0), (-0.5, 0.0), (0.0, 0.7), (0.0, -0.7), (0.3, 0.4), (-0.3, -0.4)].map(|(x, z)| (through, Vec3::new(x, 1.0, z).normalize()))
+        }).filter_map(|(through, up)| {
+            let (from_under, from_over) = (sight(&tris, through - up * 1.5, up), sight(&tris, through + up * 0.8, -up));
+            let (high, low) = (from_under.map(|s| through.y + up.y * (s.0 - 1.5)), from_over.map(|s| through.y + up.y * (0.8 - s.0)));
+            let wrong = high.is_none_or(|y| y > DECK - 0.001) || low.is_none_or(|y| y < BELLY - 0.001);
+            wrong.then(|| format!("through {through:.2} toward {up:.2}: from under {from_under:?} at {high:.3?}, from over {from_over:?} at {low:.3?}"))
+        }).collect();
+        assert!(past.is_empty(), "{name}: {} looks go past the shut ramp, the first of them:\n{}", past.len(), past[..past.len().min(12)].join("\n"));
+    }
+}
+
+/// However far it is down the ramp hangs on its pistons: each cylinder's upper end stays on its post, each rod's end at its lugs, and the rod goes in
+/// at least 5 cm into the cylinder, along its middle, and not out at its other end. It is let down all the way, softly: over its last tenth of the time it goes the
+/// least.
+#[test]
+fn the_ramp_hangs_on_its_pistons() {
+    let (((x, y, z), long, rod), side) = (ramp::PISTON, 1.0);
+    let parts = ramp::parts();
+    // (the far end of the rod, from the lug on)
+    let lug = ramp::pose(ramp::Piece::Leaf, 0.0).transform_point(Vec3::new(side * x, -3.025, -3.05));
+    for k in 0..=100 {
+        let down = ramp::MOST * k as f32 / 100.0;
+        let [leaf, cylinders, rods] = [ramp::Piece::Leaf, ramp::Piece::Cylinders, ramp::Piece::Rods].map(|piece| ramp::pose(piece, down));
+        let post = Vec3::new(side * x, y, z);
+        let along = (lug - post).normalize();
+        let (top, way) = (cylinders.transform_point(post), cylinders.rotation * along);
+        let (end, inner) = (rods.transform_point(lug), rods.transform_point(lug - along * rod));
+        assert!(top.distance(post) < 1e-4 && end.distance(leaf.transform_point(lug)) < 1e-4, "down {down:.2}: at {top:.3} and {end:.3}");
+        for p in [end, inner] {
+            let off = (p - post) - way * (p - post).dot(way);
+            assert!(off.length() < 1e-3, "down {down:.2}: the rod is {:.4} m off the cylinder's middle at {p:.3}", off.length());
+        }
+        let deep = long - (inner - post).dot(way);
+        assert!(deep > 0.05 && (inner - post).dot(way) > 0.0 && (end - post).dot(way) > long, "down {down:.2}: the rod is {deep:.2} m in its cylinder");
+    }
+    // (nothing of the leaf is in the way of what goes with the pistons: they stay over its floor)
+    for (piece, tris) in parts.iter().filter(|((p, _), _)| *p != ramp::Piece::Leaf).map(|((p, _), t)| (*p, t)) {
+        for down in [0.0, 0.2, 0.47, ramp::MOST] {
+            let back = ramp::pose(ramp::Piece::Leaf, down).compute_affine().inverse();
+            for c in tris.iter().flatten().map(|c| back.transform_point3(ramp::pose(piece, down).transform_point(c.at))) {
+                assert!(c.z < OPENING.1 || c.y > DECK + 0.1, "down {down:.2}: {piece:?} is in the leaf at {c:.3}");
+            }
+        }
+    }
+    let way: Vec<f32> = (0..=100).map(|k| ramp::laid_down(k as f32 / 100.0)).collect();
+    assert!(way[0] == 0.0 && way[100] == 1.0 && way.windows(2).all(|w| w[1] > w[0]));
+    let steps: Vec<f32> = way.chunks_exact(10).map(|w| w[9] - w[0]).collect();
+    assert!(steps[..9].iter().all(|s| *s > steps[9]) && way[100] - way[90] < 0.02, "{steps:.3?}");
+}
+
+/// The lit square of the ramp's switch is where the game has it on the panel on the hold's left wall (#1043), no corner of it farther from its middle than
+/// bf_play takes for one (play_ship_gear.rs `switch`), and it faces into the room.
+#[test]
+fn the_switch_is_where_the_panel_has_it() {
+    let Some((stock, _)) = read() else { return };
+    let panel = props().into_iter().find(|p| p.kind.name == "wall panel" && p.at.x < 0.0).expect("the panel");
+    let shapes = stock.furnish(&[panel], std::iter::empty(), |_, _| (0.0, 1.0)).shapes;
+    let square = shapes.parts.iter().find(|p| p.look.1 == 0x0D0B_1E6D).expect("its square");
+    let corners: Vec<Vec3> = square.indices.iter().map(|&i| Vec3::from(square.positions[i as usize])).collect();
+    let (lo, hi) = corners.iter().fold((Vec3::MAX, Vec3::MIN), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+    let middle = (lo + hi) / 2.0;
+    println!("the square is from {lo:.4} to {hi:.4}, its middle at {middle:.4}");
+    assert!(middle.distance(props::SWITCH) < 0.005, "its middle is at {middle:.4}");
+    assert!(corners.iter().all(|c| c.distance(middle) < 0.115));
+    assert!(square.indices.iter().all(|&i| square.normals[i as usize][0] > 0.9));
 }
 
 /// What a shot, a grenade or the camera meets in the rooms is what is seen there: from places in every room, whatever way one looks, what a

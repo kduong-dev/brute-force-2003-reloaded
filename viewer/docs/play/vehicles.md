@@ -6401,7 +6401,8 @@ The Phoenix uses the single 2.5 s leaf, wheel doors and folding sequence from
 [the ramp-and-gear design](../maps/phoenix.md). Both undercarriages take 3 s per #1043. The [Atlas hold panel](../maps/troop-ship.md#ramp-panel-1043)
 can operate the ramp and inner door on foot without stowing the legs. Collision is refitted under the ship's existing arena
 number at the ends of travel. During motion the previous fit remains. Both ships check the player and squad at the ramp.
-Use E (pad X) beside the [Phoenix rear wall switch](../maps/phoenix.md) to operate its ramp.
+Use E (pad X) beside the [Phoenix rear wall switch](../maps/phoenix.md#the-ramp-and-its-switch-1043) to operate its ramp. Its switch and the Atlas's panel have one
+code (`switch`, `Glow`): green with the ramp open, red with it shut, blinking on the way, each ship's by its own ramp.
 The open angle follows ground clearance as the gear retracts. On a belly landing, the
 shallower ramp may leave too little room under the hull to walk through.
 

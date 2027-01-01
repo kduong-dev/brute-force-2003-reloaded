@@ -17,11 +17,8 @@ as many as a map wants, and the map files keep it (#1016: [editor.md](../editor.
 map. The wrecks stay as the game has them, and a map without the ship is as it was: no file is read for it, and nothing of it is drawn, lit
 or solid. Hold E (pad X) at the left pilot seat to fly. Its engines respond to thrust and height.
 See [large aircraft](../play/vehicles.md#large-aircraft) for controls and checks. At the pilot seat use G for the wheels and skids and R for the ramp.
-In the rear hold, tap E (pad X) at the existing left wall switch beside the open panel.
-It operates the same boarding ramp with the gear up or down. The rear engine-room door
-stays shut. The switch position follows the wall panel in phoenix/props.rs. Its 1.65 m
-reach and deck tolerance follow Atlas. Press again to reverse the ramp. The one-piece ramp in the #1043 ramp-and-gear design
-is 7.28 m by 1.60 m, with a lowered toe, two pistons and the hull's plate texture below.
+In the rear hold, tap E (pad X) at the left wall switch beside the open panel to work the ramp from there, with the gear up or down:
+["The ramp and its switch"](#the-ramp-and-its-switch-1043), below. The rear engine-room door stays shut.
 The wheels separate, turn flat, shorten toward the trunnion and swing aft. Two bay doors
 open to let them pass and shut behind them. The rigid shoes follow the ankle curves
 in rig.py and the flaps swing into place. The borrowed welded legs telescope as units,
@@ -152,6 +149,48 @@ What stands in them:
 Nothing that can be picked up in the game stands in it as decoration (the product owner's rule), so the design's guns, ammunition and
 medical kit aren't there.
 
+### The ramp and its switch (#1043)
+
+The ramp is the design's that the product owner accepted with the landing gear's: one leaf of 7.28 by 1.60 m on a hinge at the front end of
+its opening, let down toward the tail between two pistons, 27 degrees on level ground, in 2.5 s (the model, its script `rig.py`, the sheet and
+the films are in `todo/982-restored-ship/ramp-and-gear/`). `viewer/src/phoenix/ramp.rs` makes its pieces once and only turns them, so that the
+pictures stay on them while it moves.
+
+* **Shut it is a part of the floor and of the belly.** Its top is level with the cabin's floor and has the floor's picture as it goes on
+  there, with twelve steel bars across; the plate under it is level with the belly and has the belly's plates as they go on there, across the
+  seam too where the front hull's give way to the hold's. Its lower third goes in under the floor behind the opening and lies in a shallow bed
+  in the belly (`front::BED`): 8 cm deep, dark at its edges, with the wreck's picture of pipes on its ceiling. What is left to see from below
+  is a dark line round it, 1.5 cm wide at the sides and 6 at the toe; the bed's edge is shaded as the belly is, as the sun on it showed
+  through that gap as bright dashes.
+* **Its looks**: beams along its sides, striped on top and ribbed inside, that run out toward the foot; the lip where the floor goes down to
+  the lower third, the edges of that and the toe in yellow and black; lugs of steel on the beams, and in each a piston's rod. The pistons are
+  round, with yellow collars, and hang from two posts beside the opening. The cylinders swing and the rods come out of them as the leaf goes
+  down (`pose`).
+* **It is laid down** (`laid_down`, the design's ease): it gains its pace in the first fifth of the time and loses it over the last two, so
+  the foot is put on the ground. It comes up the same way backwards.
+* **Its light.** The leaf's top and the pistons are lit by the cabin's lamps, each ship's by its own, as the floor is that they are a part of:
+  by the map's lights, as it was before, the shut ramp was a darker patch in the floor. The plate under it is lit by the map, as the belly.
+* **Against the design**: three of its edges are closed. Its floor and the plate begin over the hinge's very middle, not 3 and 5 cm behind it;
+  the hinge's barrel is as long as the opening is wide; the plate's rim slopes down with the toe. One could see into the cabin through the
+  first two.
+* **What it stops** is unchanged, but that the plate in the belly is solid while the ramp is shut, as the bed is cut out of the belly there.
+
+**The switch** is the square on the panel on the hold's left wall (`props::SWITCH`: 15 cm wide, 1.42 m over the floor, 4.16 m behind the
+ship's middle). It is green with the ramp open and red with it shut, and while the ramp moves, or waits for somebody in its way, it blinks
+twice a second in the colour of what was asked for last. It is the Atlas's, in the same code (`play_ship_gear.rs` `switch` and `Glow`): the
+game's own picture of it stays and its light changes, for each ship by its own ramp. R at the pilot's seat changes it as well. It works from
+up to 1.65 m, and one tap more turns the ramp round.
+
+Checked on flat (`BF_PHOENIX=60,0`) and by day on sdm_e40 (`BF_START=6 BF_PHOENIX=-8,148,180`), open, half way and shut, with
+`BF_TEST_SHIP_WALK="-0.68,4.6,-3.1;-0.95,4.55,1.6;0.5,6.0" BF_TEST_USE=2,0.25`, from 17 places outside, under and in the ship, six of them on
+sdm_e40 (`BF_VIEW_AT`), beside the build before and the design's films; in the air (`BF_TEST_SHIP_STATE=0.1,0,8`, and piloted with R); the
+switch from where he stands to press it, in first person and with the follow camera (`BF_TEST_SHIP_WALK="0.6,5.0,-3.1;-0.7,5.0,0.1"
+BF_CAMERA_PITCH=-0.3 BF_TEST_USE=3,0.25`), and in two ships at once, of which one had its ramp shut (`BF_TEST_PLACE=0.5,phoenix,120,0 --
+--test`). The Atlas with its panel, ramp and door in use is the same to the pixel as in the build before, 495 pictures from three places. Unit
+tests: the shut ramp is level with the floor and the belly, clears its bed by half a centimetre, and carries the belly's picture on at ten
+places on its edge; 12,201 looks from under it and as many from over it find no way past it; the rods stay in the cylinders and at their lugs
+however far it is down; the switch's place on the panel, and what it shows of each ship's ramp.
+
 ### Its light
 
 As the troop ship's ([troop-ship.md](troop-ship.md), "Its light"), with one buffer for the whole inside of each, as it is one space: 11 lamps
@@ -272,7 +311,7 @@ What differs from version 11 of the model, and why:
 * **What was open is closed**: frames round the way in, the rails joined at their corners, levers and pedals that reach what they stand
   on. The hold's outside under the body is 4 cm wider and goes up to the deck, as its corners came out and one could look in there from
   below.
-* The ramp's two halves don't overlap. They aren't meant to fold yet.
+* **The ramp** is the later design's (#1043): one leaf, not the model's two halves that would have had to fold.
 
 The cockpit's shell and its windows are the model's to the millimetre, their pictures laid on as there, and its walls inside stand where the
 model has them. Its steps are the two above, not the design's three.
@@ -395,8 +434,8 @@ ship was compared by ([editor.md](../editor.md), "Verified", "Ships").
   sdm_e40 (160): no picture differs by a pixel. The schedules hold the same systems in the same order (`BF_SCHEDULE_DUMP=1`). Since the map
   editor places ships there is one schedule more, `ShipsUpdate`: [editor.md](../editor.md), "Verified", "Ships".
 * **Times.** Parking the furnished ship takes 0.2 to 0.6 s (the troop ship 0.5 to 0.9 s), about a second the first time its files are
-  read, once, as the map starts. It is 13,672 triangles (hull 4,348, guns 880, rooms and ramp 1,354, glass 12, furniture 7,078), its collision 12,000
-  and 1,244 for people alone. Frame times, from before the guns, the pods and the engines came on, when it was 11,470 (sdm_e40, `BF_START=6 BF_PHOENIX=-8,148,180 BF_TEST_SETTINGS=vsync=false
+  read, once, as the map starts. It is 14,552 triangles (hull 4,372, guns 880, rooms 1,090, ramp 1,120, glass 12, furniture 7,078), its collision 12,040
+  and 1,224 for people alone, without the ramp's. Frame times, from before the guns, the pods and the engines came on, when it was 11,470 (sdm_e40, `BF_START=6 BF_PHOENIX=-8,148,180 BF_TEST_SETTINGS=vsync=false
   BF_FRAME_TIME_LOG=1`, no capture, the middle frame of a run of 20 s, two rounds), in ms: 7.7 and 6.7 with the ship before him, 7.2 and
   6.1 with a troop ship there, 7.5 and 6.6 with neither; 7.7 and 6.9 in the cabin, 7.8 and 7.9 in the hold, 7.4 and 7.8 in the troop ship's
   crew room. Other programs ran on the machine meanwhile, so half a millisecond says nothing; a round that they slowed much more was left out.

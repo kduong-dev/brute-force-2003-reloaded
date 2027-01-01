@@ -23,7 +23,7 @@ use bf_viewer::troop_ship::props::{furnish, lamps, props};
 use bf_viewer::troop_ship::rooms::{Finish, Room};
 use bf_viewer::troop_ship::{ramp_walls, Files, GROUND as SOLE, RAMP_TURNS, SHIP_LEVEL, TRIM_MATERIAL, WALL_MATERIAL};
 
-use super::ship_kit::{corners, count, faces, mesh, Body, Built, Gangway, Looks, Model, Part, Picture, DARK, HAZARD};
+use super::ship_kit::{corners, count, faces, mesh, Body, Built, Gangway, Looks, Model, Part, Picture, DARK, HAZARD, STEEL};
 use super::ships::Indoor;
 use super::*;
 
@@ -58,6 +58,8 @@ fn picture(finish: Finish) -> Picture {
 /// The ramp: the game's own, on its hinge.
 struct RampHinge {
     files: Files,
+    /// how many parts it is drawn in: a mesh for each of its materials (`Files::ramp_sheets`), all in one piece
+    parts: usize,
     /// the box round the rooms (`ship_kit::corners`)
     rooms: [Vec3; 2],
 }
@@ -71,8 +73,8 @@ impl Gangway for RampHinge {
         self.files.ramp_foot(down)
     }
 
-    fn drawn(&self, down: f32) -> Vec<(Mesh, Transform)> {
-        self.files.ramp_sheets().iter().map(|s| (mesh(&s.tris), self.files.ramp_at(down))).collect()
+    fn poses(&self, down: f32) -> Vec<Transform> {
+        vec![self.files.ramp_at(down); self.parts]
     }
 
     fn solid(&self, down: f32) -> Vec<([Vec3; 3], u8)> {
@@ -102,7 +104,7 @@ fn lift_ports(looks: &mut Looks<Room>) {
     for ((finish, both), triangles) in faces(&ports.faces) {
         let picture = match finish {
             0 => Picture::Game(0xEA6C_B22F, None),
-            1 => Picture::Plain(LinearRgba::rgb(0.25, 0.27, 0.30)),
+            1 => Picture::Plain(STEEL),
             _ => Picture::Plain(DARK),
         };
         let look = looks.finish(picture, None, both);
@@ -125,7 +127,7 @@ pub(super) fn build(base: Game, dir: &Path) -> Result<Built, String> {
     ships::gear::hull(&mut looks, &ship.hull, Model::Atlas);
     lift_ports(&mut looks);
     let ramp = files.ramp_sheets();
-    looks.ramp = looks.of_sheets(&ramp, None, |_| ());
+    looks.ramp = looks.dressed(&ramp, None, |_| ());
     looks.sheets(&ship.hold, Some(Room::Hold), |_| ());
     for (i, leaf) in ship.leaves.iter().enumerate() {
         let parts = looks.dressed(leaf, Some(Room::Hold), |m| (m.cull_mode, m.double_sided) = (None, true));
@@ -149,24 +151,7 @@ pub(super) fn build(base: Game, dir: &Path) -> Result<Built, String> {
         furniture = furnish(&stock, &ship);
         said.push(format!("{name}: {} of {} props put down; read {}, {waited_ms:.0} ms of it waited for", furniture.count, props().len(), stock.props.summary()));
         looks.read_from(stock.props.materials);
-        // Furniture is batched by room and material. Give only the ramp panel's
-        // existing square its own material instance, preserving both texture maps.
-        for part in &mut furniture.shapes.parts {
-            if part.look != (Room::Main, 0x0D0B_1E6D) { continue; }
-            let mut square = part.clone();
-            square.indices.clear();
-            for tri in std::mem::take(&mut part.indices).chunks_exact(3) {
-                let on_panel = tri.iter().all(|&i| Vec3::from(part.positions[i as usize]).distance(ships::gear::PANEL) < 0.12);
-                if on_panel { square.indices.extend_from_slice(tri); }
-                else { part.indices.extend_from_slice(tri); }
-            }
-            if !square.indices.is_empty() {
-                let look = looks.room_look(part.look.1, Room::Main);
-                looks.pieces.push(ship_kit::Piece { name: ships::gear::SWITCH, at: Transform::IDENTITY,
-                    parts: vec![Part { mesh: square.mesh(), look }] });
-            }
-        }
-        furniture.shapes.parts.retain(|part| !part.indices.is_empty());
+        ships::gear::switch(&mut looks, &mut furniture, Room::Main, ships::gear::PANEL);
         looks.furniture(&furniture);
     }
     let of_furniture = furniture.shapes.parts.iter().map(|p| p.indices.len() / 3).sum::<usize>();
@@ -174,7 +159,7 @@ pub(super) fn build(base: Game, dir: &Path) -> Result<Built, String> {
     let body = Body {
         solid: [ship.solid, furniture.solid].concat(), blocker: [ship.blocker, furniture.blocker].concat(), feet: files.feet(), sole: SOLE,
         lamps: looks.lamps(&lamps()), rooms: 3, indoor: INDOOR, shade: None, jets: Some(&super::ship_jets::ATLAS), hangs: 0.0,
-        ramp: Box::new(RampHinge { rooms: corners(&ship.faces), files }),
+        ramp: Box::new(RampHinge { rooms: corners(&ship.faces), parts: ramp.len(), files }),
     };
     said.push(format!("{name}: {} parts ({outside_and_hold} the hull, the ramp and the hold, {more} the furniture), triangles: hull {}, ramp {}, hold {}, lining {}, rooms {}, \
                        glass {}, furniture {of_furniture}; collision {} and {} for people alone, without the ramp's; read in {read_ms:.0} ms, all built in {:.0} ms",

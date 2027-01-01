@@ -18,7 +18,8 @@
 use bevy::math::{Vec2, Vec3};
 
 use super::cockpit::{post, strips, Line, GLASS, OUTWARD, POST, RIM_SCALE};
-use super::front::{self, BELLY, HALF, JOINT, OPENING, OUTLINE, ROOF};
+use super::front::{self, BED, BELLY, HALF, JOINT, OPENING, OUTLINE, ROOF};
+use super::ramp::PISTON;
 use crate::ship_rooms::clip::{less_all, Cell};
 use crate::ship_rooms::walls::{Flight, Loft, Look, Station, Walls, CELL_SLACK, OVER_A_JUMP};
 
@@ -70,13 +71,11 @@ const PAINT: f32 = 0.004;
 /// Where the pilots sit: how far from the middle (x), and the middle of the seats' feet (z).
 pub const PILOTS: (f32, f32) = (0.95, -8.7);
 
-/// What lights a face.
+/// The ship's rooms by what lights them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Room {
     /// the ship's own lamps (`super::props::lamps`): the whole inside, which is open from end to end
     Inside,
-    /// the map's lights: the ramp
-    Outside,
 }
 
 /// What a face of ours is drawn with (bf_play's play_phoenix.rs has the materials): the pictures of the troop ship's hull that the
@@ -252,16 +251,17 @@ impl Rooms {
         self.pair(&[over, over.with_y(ceiling), roof], Vec3::NEG_Z, wall);
     }
 
-    /// The opening in the cabin's floor that the ramp goes up through: its sides through the floor, a painted edge, and rails on both
-    /// sides and behind it. In front one comes up into the cabin.
+    /// The opening in the cabin's floor that the ramp goes up through: its sides through the floor down to the bed in the belly
+    /// (`super::front::lined`), a painted edge, rails on both sides and behind it, and the posts that the ramp's pistons hang from. In front one
+    /// comes up into the cabin.
     fn ramps_opening(&mut self) {
-        let ((half, front, back), (off, heights, thick)) = (OPENING, RAILS);
+        let ((half, front, back), (off, heights, thick), (_, _, ledge, under)) = (OPENING, RAILS, BED);
         let (trim, hazard) = (look(Finish::Trim), look(Finish::Hazard).hollow());
         let at = |x: f32, y: f32, z: f32| Vec3::new(x, y, z);
-        self.pair(&[at(half, BELLY, front), at(half, BELLY, back), at(half, DECK, back), at(half, DECK, front)], Vec3::NEG_X, trim);
-        for (z, toward) in [(front, Vec3::Z), (back, Vec3::NEG_Z)] {
-            self.face(&[at(-half, BELLY, z), at(half, BELLY, z), at(half, DECK, z), at(-half, DECK, z)], toward, trim);
-        }
+        self.pair(&[at(half, ledge, front), at(half, ledge, back), at(half, DECK, back), at(half, DECK, front)], Vec3::NEG_X, trim);
+        // (behind the ramp's hinge down to the belly; at its other end down to the ceiling of the bed, which goes on under the floor there)
+        self.face(&[at(-half, BELLY, front), at(half, BELLY, front), at(half, DECK, front), at(-half, DECK, front)], Vec3::Z, look(Finish::Dark));
+        self.face(&[at(-half, under, back), at(half, under, back), at(half, DECK, back), at(-half, DECK, back)], Vec3::NEG_Z, look(Finish::Hazard));
         let (edge, paint) = (half + 1.5 * off, DECK + PAINT);
         self.pair(&[at(half, paint, front), at(edge, paint, front), at(edge, paint, back + 1.5 * off), at(half, paint, back + 1.5 * off)], Vec3::Y, hazard);
         self.face(&[at(-half, paint, back), at(half, paint, back), at(half, paint, back + 1.5 * off), at(-half, paint, back + 1.5 * off)], Vec3::Y, hazard);
@@ -273,6 +273,12 @@ impl Rooms {
         for k in 0..4 {
             let z = first + (last - first) * k as f32 / 3.0;
             self.bars(at(rail, DECK, z), at(rail, DECK + heights[1] + thick / 2.0, z), (thick, thick), hazard);
+        }
+        // (the posts are 9 by 12 cm, on a foot, and go up to 10 cm over the pin that a piston is on. The design's)
+        let (_, pin, z) = PISTON.0;
+        for side in [1.0, -1.0] {
+            self.slab(at(side * 0.835, DECK, z - 0.06), at(side * 0.925, pin + 0.1, z + 0.06), hazard);
+            self.slab(at(side * 0.815, DECK, z - 0.1), at(side * 0.945, DECK + 0.03, z + 0.1), look(Finish::Dark).hollow());
         }
         // (what holds people is a wall just outside the opening, so that whoever is on the ramp keeps clear of it; and a piece across
         // at its front end, as nobody is held by a wall whose very plane he is on, crate::arena's PLANE_MARGIN. Its rear corners are cut

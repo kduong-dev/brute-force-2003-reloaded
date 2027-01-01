@@ -8,9 +8,9 @@
 //!
 //!  - **How it stands**: on its legs, leaning with the ground under them, its ramp let down to the ground
 //!    (`ship_rooms::stand`, `ship_rooms::ramp::turn`).
-//!  - **How it is drawn**: its hull and its ramp by the map's own lights, the hull from both sides, as the wreck is open where it broke; its
-//!    rooms by the ship's lamps alone, all of them together, as they are open to each other. Walls, trim and floors have pictures of
-//!    the troop ship's hull, from the player's files.
+//!  - **How it is drawn**: its hull by the map's own lights, from both sides, as the wreck is open where it broke; its rooms by the
+//!    ship's lamps alone, all of them together, as they are open to each other. Walls, trim and floors have pictures of the troop ship's hull,
+//!    from the player's files. The ramp belongs to both (`coated`).
 //!
 //! Test hooks: every Phoenix's guns are turned by `BF_TEST_SHIP_TURRET=<turn>,<tilt>` (`Aim`), its engines work by `BF_TEST_SHIP_STATE`
 //! (play_ship_jets.rs), and `BF_TEST_SHIP_WRECK` brings it down (play_ship_wreck.rs).
@@ -18,16 +18,18 @@
 use std::path::Path;
 use std::time::Instant;
 
-use bf_viewer::phoenix::hull::GROUND as SOLE;
+use bf_viewer::phoenix::hull::{GROUND as SOLE, PLATES};
 use bf_viewer::phoenix::jets::JETS;
 use bf_viewer::phoenix::props::{furnish, lamps, props};
+use bf_viewer::phoenix::ramp::Coat;
 use bf_viewer::phoenix::rooms::{Finish, Room};
 use bf_viewer::phoenix::{ramp, turret, wants, wreck, Ship};
 use bf_viewer::ship_rooms::furniture::{kinds, Stock};
 use bf_viewer::ship_rooms::ramp::Ramp;
+use bf_viewer::ship_rooms::Sheet;
 use bf_viewer::troop_ship::{TRIM_MATERIAL, WALL_MATERIAL};
 
-use super::ship_kit::{corners, count, faces, mesh, Body, Built, Gangway, Looks, Model, Part, Picture, Piece, Wreck, DARK, HAZARD};
+use super::ship_kit::{corners, count, faces, mesh, Body, Built, Gangway, Looks, Model, Part, Picture, Piece, Wreck, DARK, HAZARD, STEEL};
 use super::ships::{numbers, Indoor, Shade};
 use super::*;
 
@@ -88,7 +90,7 @@ impl Aim {
     }
 }
 
-/// What a finish of the rooms' and the ramp's is drawn with.
+/// What a finish of the rooms' is drawn with.
 fn picture(finish: Finish) -> Picture {
     match finish {
         Finish::Wall => Picture::Game(WALL_MATERIAL, Some(WALL)),
@@ -101,19 +103,34 @@ fn picture(finish: Finish) -> Picture {
     }
 }
 
-/// The ramp: Reloaded's own, which hangs on its struts.
-struct RampLeaf {
-    /// the box round the rooms (`ship_kit::corners`)
-    rooms: [Vec3; 2],
+/// Puts the ramp's parts among what is drawn of the ship. Its underside is drawn as the belly round it is, which it is a part of while it is shut
+/// (`ship.hull` has that), by the map's lights. The rest of it is lit by the ship's lamps, as the floor is that it is a part of then: by the map's
+/// its top was a dark patch in that. And let down it lies under the ship, where those lamps are what shines on it.
+fn coated(looks: &mut Looks<Room>, hull: &[Sheet], parts: ramp::Parts) {
+    let indoor = hull.iter().any(|s| s.material == PLATES && s.indoor);
+    for ((_, coat), tris) in parts {
+        let plain = match coat {
+            Coat::Plates => {
+                let under = looks.dressed(&[Sheet { material: PLATES, indoor, tris }], None, |_| ());
+                looks.ramp.extend(under);
+                continue;
+            }
+            Coat::Grate => picture(Finish::Plate),
+            Coat::Steel => Picture::Plain(STEEL),
+            Coat::Yellow => Picture::Plain(HAZARD),
+            Coat::Stripes | Coat::Ribs | Coat::Dark => Picture::Plain(DARK),
+        };
+        let look = looks.finish(coat.material().map_or(plain, |id| Picture::Game(id, None)), Some(Room::Inside), false);
+        looks.ramp.push(Part { mesh: mesh(&tris), look });
+    }
 }
 
-impl RampLeaf {
-    /// What is drawn of it, by what it is drawn with: the same finishes however far it is down.
-    fn faces(down: f32) -> std::collections::BTreeMap<((Room, Finish), bool), Vec<[bf_viewer::ship_rooms::clip::Vertex; 3]>> {
-        let mut parts = faces(&ramp::faces(down).faces);
-        parts.insert(((Room::Outside, Finish::Post), true), ramp::underside(down));
-        parts
-    }
+/// The ramp: Reloaded's own, which hangs on its pistons.
+struct RampLeaf {
+    /// which of its pieces each part of it belongs to (`coated`), in their order
+    pieces: Vec<ramp::Piece>,
+    /// the box round the rooms (`ship_kit::corners`)
+    rooms: [Vec3; 2],
 }
 
 impl Gangway for RampLeaf {
@@ -125,8 +142,8 @@ impl Gangway for RampLeaf {
         ramp::foot(down)
     }
 
-    fn drawn(&self, down: f32) -> Vec<(Mesh, Transform)> {
-        RampLeaf::faces(down).values().map(|tris| (mesh(tris), Transform::IDENTITY)).collect()
+    fn poses(&self, down: f32) -> Vec<Transform> {
+        self.pieces.iter().map(|&piece| ramp::pose(piece, down)).collect()
     }
 
     fn solid(&self, down: f32) -> Vec<([Vec3; 3], u8)> {
@@ -151,12 +168,12 @@ pub(super) fn build(base: Game, dir: &Path, falls: bool) -> Result<Built, String
     let ship = Ship::read(&stock.props)?;
     let missing = stock.missing().chain(ship.lacks.iter().map(|(what, why)| (*what, why.as_str())));
     let mut said: Vec<String> = missing.map(|(what, why)| format!("{name}: goes without its {what}: {why}")).collect();
-    let (furniture, wrecked) = (furnish(&stock, &ship), falls.then(|| wreck::Wreck::read(&stock.props)).flatten());
+    let (mut furniture, wrecked) = (furnish(&stock, &ship), falls.then(|| wreck::Wreck::read(&stock.props)).flatten());
     said.push(format!("{name}: {} of {} props put down; read {}", furniture.count, props().len(), stock.props.summary()));
     // what is drawn: the outside, the guns, the rooms, the ramp, the glass, the furniture
     let mut looks = Looks::new(stock.props.materials, &[Room::Inside]);
     ships::gear::hull(&mut looks, &ship.hull, Model::Phoenix);
-    let (outside, rooms, ramp) = (looks.parts.len(), faces(&ship.faces), RampLeaf::faces(ramp::MOST));
+    let (outside, rooms, ramp) = (looks.parts.len(), faces(&ship.faces), ramp::parts());
     // (its guns, each of their pieces about the point it turns on)
     let (aim, guns) = (Aim::from_env(), ship.turret.iter().flat_map(|t| &t.pieces));
     for p in guns.clone() {
@@ -168,30 +185,27 @@ pub(super) fn build(base: Game, dir: &Path, falls: bool) -> Result<Built, String
         let parts = looks.dressed(&wreck.drawn, None, |_| ());
         looks.wreck = Some(Wreck { parts, solid: wreck.solid, lies: |at, yaw, ground| wreck::lies(at, yaw, ground) });
     }
-    let inside = |room: Room| Some(room).filter(|r| *r == Room::Inside);
     for (&((room, finish), both), tris) in &rooms {
-        let look = looks.finish(picture(finish), inside(room), both);
+        let look = looks.finish(picture(finish), Some(room), both);
         looks.parts.push(Part { mesh: mesh(tris), look });
     }
-    for &((room, finish), both) in ramp.keys() {
-        let surface = if finish == Finish::Post { Picture::Game(bf_viewer::phoenix::hull::PLATES, None) } else { picture(finish) };
-        let look = looks.finish(surface, inside(room), both);
-        looks.ramp.push(look);
-    }
+    let (pieces, of_ramp) = (ramp.keys().map(|(piece, _)| *piece).collect::<Vec<_>>(), ramp.values().map(Vec::len).sum::<usize>());
+    coated(&mut looks, &ship.hull, ramp);
     looks.glass(&ship.glass, GLASS);
     let rooms_too = looks.parts.len();
-    looks.furniture(&furniture);
     let of_furniture = furniture.shapes.parts.iter().map(|p| p.indices.len() / 3).sum::<usize>();
+    ships::gear::switch(&mut looks, &mut furniture, Room::Inside, ships::gear::PHOENIX_PANEL);
+    looks.furniture(&furniture);
     let more = looks.parts.len() + looks.screens.len() - rooms_too;
-    let (hull, glass, triangles) = (count(&ship.hull), ship.glass.len(), |of: &std::collections::BTreeMap<_, Vec<_>>| of.values().map(Vec::len).sum::<usize>());
+    let (hull, glass, of_rooms) = (count(&ship.hull), ship.glass.len(), rooms.values().map(Vec::len).sum::<usize>());
     let guns_solid = ship.turret.as_ref().map(|t| t.solid(aim.turn, aim.tilt)).unwrap_or_default();
     let body = Body {
-        ramp: Box::new(RampLeaf { rooms: corners(&ship.faces) }), solid: [ship.solid, guns_solid, furniture.solid].concat(), blocker: [ship.blocker, furniture.blocker].concat(),
+        ramp: Box::new(RampLeaf { rooms: corners(&ship.faces), pieces }), solid: [ship.solid, guns_solid, furniture.solid].concat(), blocker: [ship.blocker, furniture.blocker].concat(),
         feet: ship.feet, sole: SOLE, lamps: looks.lamps(&lamps()), rooms: 1, indoor: INDOOR, shade: Some(SHADE), jets: Some(&JETS), hangs: 0.0,
     };
-    said.push(format!("{name}: {} parts ({outside} the hull, {of_guns} the guns, {} the ramp, {more} the furniture), triangles: hull {hull}, guns {guns}, rooms {}, ramp {}, \
+    said.push(format!("{name}: {} parts ({outside} the hull, {of_guns} the guns, {} the ramp, {more} the furniture), triangles: hull {hull}, guns {guns}, rooms {of_rooms}, ramp {of_ramp}, \
                        glass {glass}, furniture {of_furniture}; collision {} and {} for people alone, without the ramp's; read in {read_ms:.0} ms, all built in {:.0} ms",
-                      rooms_too + of_guns + ramp.len() + more, ramp.len(), triangles(&rooms), triangles(&ramp), body.solid.len(), body.blocker.len(),
+                      rooms_too + of_guns + looks.ramp.len() + more, looks.ramp.len(), body.solid.len(), body.blocker.len(),
                       began.elapsed().as_secs_f32() * 1000.0));
     looks.built(body, said)
 }

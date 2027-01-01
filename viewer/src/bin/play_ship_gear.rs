@@ -1,5 +1,7 @@
 //! Pilot-operated gear and hold panels (#1043).
 use super::*;
+use bf_viewer::phoenix::ramp::laid_down;
+use bf_viewer::ship_rooms::furniture::Furniture;
 use bf_viewer::ship_rooms::{pieces, Sheet, Triangle};
 
 use bf_viewer::troop_ship::{rooms::{DOOR, HOLD_BACK, HOLD_END, MAIN_DECK}, LEAF_SLID};
@@ -11,8 +13,57 @@ pub(crate) const LEAVES: [&str; 2] = ["Atlas starboard door", "Atlas port door"]
 /// Atlas at the four corners of material h_0d0b1e6d. Also the use ring's target.
 pub(crate) const PANEL: Vec3 = Vec3::new(1.7055, 5.355, 2.976);
 
-/// A separate draw of the existing square so each Atlas can tint it independently.
-pub(crate) const SWITCH: &str = "Atlas ramp switch";
+/// The same of the Phoenix, on the panel on the left wall of its hold.
+pub(crate) const PHOENIX_PANEL: Vec3 = bf_viewer::phoenix::props::SWITCH;
+
+/// A separate draw of the existing square so each ship can tint it independently.
+pub(crate) const SWITCH: &str = "ramp switch";
+
+/// The material of the square (m08_a's wall panel).
+const SQUARE: u32 = 0x0D0B_1E6D;
+
+/// Takes the square of the ramp's switch, whose middle is at `at`, out of a ship's `furniture` and makes it a piece of its own, before that is drawn:
+/// the furniture is batched by room and material, and other panels have such a square. Both its pictures stay.
+pub(in crate) fn switch<R: Copy + PartialEq>(looks: &mut ship_kit::Looks<R>, furniture: &mut Furniture<R>, room: R, at: Vec3) {
+    /// Farther from its middle (m) than any corner of it.
+    const ROUND: f32 = 0.12;
+    for part in &mut furniture.shapes.parts {
+        if part.look != (room, SQUARE) { continue; }
+        let mut square = part.clone();
+        square.indices.clear();
+        for tri in std::mem::take(&mut part.indices).chunks_exact(3) {
+            let of_it = tri.iter().all(|&i| Vec3::from(part.positions[i as usize]).distance(at) < ROUND);
+            if of_it { square.indices.extend_from_slice(tri); } else { part.indices.extend_from_slice(tri); }
+        }
+        if !square.indices.is_empty() {
+            let look = looks.room_look(SQUARE, room);
+            looks.pieces.push(ship_kit::Piece { name: SWITCH, at: Transform::IDENTITY, parts: vec![ship_kit::Part { mesh: square.mesh(), look }] });
+        }
+    }
+    furniture.shapes.parts.retain(|part| !part.indices.is_empty());
+}
+
+/// What the square shows of the way in and out.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Glow {
+    /// it is open: green
+    Open,
+    /// it is shut: red, as the game has the square
+    Shut,
+    /// it is on its way, and this is the dark half of a blink
+    Off,
+}
+
+impl Glow {
+    /// The square's own light for that, `red` being the game's: the same with its red and its green changed over, or none.
+    fn colour(self, red: LinearRgba) -> LinearRgba {
+        match self {
+            Glow::Open => LinearRgba::rgb(red.green, red.red, red.blue),
+            Glow::Shut => red,
+            Glow::Off => LinearRgba::BLACK,
+        }
+    }
+}
 
 /// Slide the picture back to its seam, keeping the open offset of the original interior.
 pub(crate) fn leaf_pose(i: usize, shut: f32) -> Transform {
@@ -49,13 +100,13 @@ fn reach(feet: Vec3, closing: bool) -> Option<Vec3> {
     } else { None }
 }
 
-/// Centre of the existing left wall switch in the rear hold (phoenix::props).
-/// Use the same reach and deck tolerance as Atlas, restricted to the hold.
+/// The same of the Phoenix, with the Atlas's reach and deck tolerance, from the middle of the panel on the left wall of its
+/// rear hold (phoenix::props) and in the hold alone.
 fn phoenix_reach(feet: Vec3) -> Option<Vec3> {
     use bf_viewer::phoenix::rooms::{DECK, HOLD, WAY_IN};
-    let point = Vec3::new(0.05 - WAY_IN.0, DECK + 1.4, 4.5);
+    let panel = Vec2::new(0.05 - WAY_IN.0, 4.5);
     ((feet.y - DECK).abs() <= 0.85 && (WAY_IN.1..HOLD.0).contains(&feet.z)
-        && feet.xz().distance(point.xz()) < 1.65).then_some(point)
+        && feet.xz().distance(panel) < 1.65).then_some(PHOENIX_PANEL)
 }
 
 /// Conservative crew envelope from the deck extents in maps/troop-ship.md.
@@ -352,10 +403,27 @@ impl Gear {
         }
         old != (self.ramp, self.legs, self.door)
     }
+
+    /// What the switch in the hold of a `model` shows at the time `clock` (s). Until the way in is as it was asked for last, red or green for
+    /// what that was, it blinks at 2 Hz (Reloaded tuning), also while somebody is in its way. The Atlas's is shut once the door behind the ramp is.
+    fn glow(&self, model: Model, clock: f32) -> Glow {
+        let (shut, open) = (self.ramp == 1. && (model != Model::Atlas || self.door == 1.), self.ramp == 0. && self.door == 0.);
+        let there = if self.panel_closed { shut } else { open };
+        if !there && (clock * 4.) as u32 % 2 == 1 { Glow::Off } else if self.panel_closed { Glow::Shut } else { Glow::Open }
+    }
 }
 
 /// Soft stops at both limits, with the same poses on the return stroke.
 fn eased(t: f32) -> f32 { t * t * (3. - 2. * t) }
+
+/// How far down a ramp is (of its whole way) that is `shut` so far (of its time): the Atlas's stops softly at both limits, the Phoenix's is laid down
+/// as its design has it.
+fn lowered(model: Model, shut: f32) -> f32 {
+    match model {
+        Model::Atlas => 1. - eased(shut),
+        Model::Phoenix => laid_down(1. - shut),
+    }
+}
 
 /// Ease one interval in the design's three-second retraction sequence. Deployment runs it backwards.
 fn phase(g: f32, start: f32, end: f32) -> f32 {
@@ -493,8 +561,8 @@ fn motion_cue(last: &mut i8, delta: f32, ramp: bool, distance: f32, game: &Game,
 #[allow(clippy::too_many_arguments)]
 pub(super) fn animate(mut commands: Commands, pilot: Res<ship_flight::Pilot>, keys: Res<ButtonInput<KeyCode>>,
     time: Res<Time>, blocks: driving::Blocks, mut ships: Query<(Entity, &mut Ship, Has<ship_flight::Airborne>)>,
-    frames: Query<&Transform>, kits: Query<&Kit>, mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<LevelMaterial>>, mut player: ResMut<Player>, squad: Res<Squad>, game: Res<GameData>) {
+    frames: Query<&Transform>, kits: Query<&Kit>, mut materials: ResMut<Assets<LevelMaterial>>, mut player: ResMut<Player>,
+    squad: Res<Squad>, game: Res<GameData>) {
     let dt = frame_dt(&time);
     if dt <= 0. { return; }
     let controls = blocks.held() == driving::Held::None && !score_board::is_open();
@@ -550,14 +618,8 @@ pub(super) fn animate(mut commands: Commands, pilot: Res<ship_flight::Pilot>, ke
             } else if (raising && gear.ramp < 1.) || (!raising && gear.door == 0. && gear.ramp > 0.) {
                 gear.blocked = crew.clone().any(|p| in_ramp(ship.model, p, body, gear.down));
             }
-            // Blink the panel's own glow mask at 2 Hz (Reloaded tuning), including
-            // while blocked. Keep its original red when shut and swap channels for green.
-            let moving = if raising { gear.ramp < 1. || (gear.panel_closed && gear.door < 1.) }
-                         else { gear.ramp > 0. || gear.door > 0. };
-            let bright = !moving || (player.sim_time * 4.) as u32 % 2 == 0;
             if let Some((handle, red)) = &gear.square {
-                let colour = if !bright { LinearRgba::BLACK } else if raising { *red }
-                    else { LinearRgba::rgb(red.green, red.red, red.blue) };
+                let colour = gear.glow(ship.model, player.sim_time).colour(*red);
                 if materials.get(handle).is_some_and(|m| m.base.emissive != colour) {
                     if let Some(m) = materials.get_mut(handle) { m.base.emissive = colour; }
                 }
@@ -585,7 +647,7 @@ pub(super) fn animate(mut commands: Commands, pilot: Res<ship_flight::Pilot>, ke
             motion_cue(&mut gear.motion[0], gear.ramp - old.0, true, distance, &game.0, &mut player);
             motion_cue(&mut gear.motion[1], gear.door - old.2, false, ears.distance(place.transform_point(PANEL)), &game.0, &mut player);
         }
-        let mut down = gear.down * (1. - eased(gear.ramp));
+        let mut down = gear.down * lowered(ship.model, gear.ramp);
         // With the wheels tucked up the normal open ramp would pass through the ground.
         // Use the editor's foot test against the landing plane, excluding our own deck.
         if gear.legs > 0. && down > 0. {
@@ -607,8 +669,8 @@ pub(super) fn animate(mut commands: Commands, pilot: Res<ship_flight::Pilot>, ke
         gear.drawn_down = down;
         if !changed && !turning && !gear.refit { continue; }
         if old.0 != gear.ramp || turning || gear.refit {
-            for (&e, (mesh, at)) in ship.ramp.iter().zip(body.ramp.drawn(down)) {
-                commands.entity(e).insert((Mesh3d(meshes.add(mesh)), at));
+            for (&e, at) in ship.ramp.iter().zip(body.ramp.poses(down)) {
+                commands.entity(e).insert(at);
             }
         }
         if old.2 != gear.door {
@@ -751,6 +813,47 @@ mod tests {
             g.panel_closed = closed;
             for _ in 0..150 { g.step(Model::Phoenix, 0.02); }
             assert_eq!((g.ramp, g.legs, g.door), (if closed { 1. } else { 0. }, 1., 0.));
+        }
+    }
+
+    /// The switch of either ship is green with the way open and red with it shut, and blinks for as long as it isn't as it was asked for last, in the
+    /// colour of that, blocked or not. Each ship's goes by its own ramp.
+    #[test]
+    fn the_switch_shows_what_the_ramp_does() {
+        let red = LinearRgba::rgb(0.9, 0.1, 0.05);
+        assert_eq!([Glow::Open, Glow::Shut, Glow::Off].map(|g| g.colour(red)), [LinearRgba::rgb(0.1, 0.9, 0.05), red, LinearRgba::BLACK]);
+        for model in Model::ALL {
+            // (what it shows over a second from now)
+            let shown = |g: &Gear| (0..8).map(|k| g.glow(model, 7. + k as f32 / 8.)).collect::<Vec<_>>();
+            let blinks = |lit: Glow| [lit, lit, Glow::Off, Glow::Off].repeat(2);
+            let (mut g, other) = (Gear::default(), Gear::default());
+            assert_eq!(shown(&g), [Glow::Open; 8]);
+            g.panel_closed = true;
+            assert_eq!(shown(&g), blinks(Glow::Shut));
+            let mut moved = 0;
+            while g.step(model, 0.05) {
+                moved += 1;
+                let there = g.ramp == 1. && (model == Model::Phoenix || g.door == 1.);
+                assert_eq!(shown(&g), if there { vec![Glow::Shut; 8] } else { blinks(Glow::Shut) }, "{model:?} after {moved} steps");
+            }
+            assert!(moved > 20 && shown(&g) == [Glow::Shut; 8] && shown(&other) == [Glow::Open; 8]);
+            g.panel_closed = false;
+            g.blocked = true;
+            g.step(model, 1.);
+            assert_eq!(shown(&g), blinks(Glow::Open), "{model:?} with someone in its way");
+            g.blocked = false;
+            while g.step(model, 0.05) {}
+            assert_eq!(shown(&g), [Glow::Open; 8]);
+        }
+    }
+
+    /// Both ramps are all the way down or shut at the ends of their time, and go no way back in between.
+    #[test]
+    fn a_ramp_goes_down_all_the_way() {
+        for model in Model::ALL {
+            assert_eq!((lowered(model, 1.), lowered(model, 0.)), (0., 1.));
+            let way: Vec<f32> = (0..=100).map(|k| lowered(model, 1. - k as f32 / 100.)).collect();
+            assert!(way.windows(2).all(|w| w[0] < w[1]), "{model:?}: {way:?}");
         }
     }
 

@@ -13,6 +13,7 @@
 //!    each drawn as the levels draw it (the screens scroll by the liquids' clock). One that can't be read is said in the log and left out.
 //!  - **What of it is more than a picture on its hull** (#982): what is to move by itself (`Piece`: the Phoenix's guns), its engines (`Body::jets`,
 //!    drawn by play_ship_jets.rs), and what is left of it when it is brought down (`Wreck`, play_ship_wreck.rs).
+//!  - **Its ramp** (`Gangway`): parts that are made once too, and only put elsewhere as it turns (#1043).
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -39,14 +40,16 @@ use super::*;
 pub(super) const DARK: LinearRgba = LinearRgba::rgb(0.035, 0.04, 0.045);
 /// The plain yellow of painted edges and rails (linear). The designs'.
 pub(super) const HAZARD: LinearRgba = LinearRgba::rgb(0.5, 0.33, 0.03);
+/// The plain grey of bare steel (linear): the lips of the Atlas's lift jets, the bars and the rods of the Phoenix's ramp. The designs'.
+pub(super) const STEEL: LinearRgba = LinearRgba::rgb(0.25, 0.27, 0.30);
 /// The materials of the lit faces of the lamps' fixtures, those of theirs without a picture: the ceilings' and the wall lamp's.
 const LAMP_FACES: [u32; 2] = [0xF30B_D4A8, 0xED25_FE6A];
 /// What that face is drawn with: a warm white that takes no light (linear). The designs', and as the hummer's cab has it (#984).
 const LAMP_LIGHT: LinearRgba = LinearRgba::rgb(1.0, 0.93, 0.8);
 
 /// The number of the ships' designs, to be raised with a change to how one looks from outside: the editor keeps its pictures of them on the disk by it
-/// (play_thumbs.rs `disk_file`). 4 for the Phoenix ramp and gear (#1043).
-pub(super) const DESIGN: u32 = 4;
+/// (play_thumbs.rs `disk_file`). 4 for the Phoenix ramp and gear (#1043), 5 for its ramp as it was designed and the bed for that in the belly.
+pub(super) const DESIGN: u32 = 5;
 /// What a map file has a ship from (`Model::word` is its name there): Reloaded, whose own the ships are. The capital ship has the same (#1022).
 pub(super) const SOURCE: &str = "reloaded";
 
@@ -167,8 +170,8 @@ pub(super) trait Gangway: Send + Sync {
     fn turns(&self) -> (f32, f32);
     /// Its foot, which is to meet the ground.
     fn foot(&self, down: f32) -> Vec3;
-    /// What is drawn of it: a mesh for each of its looks (`Built::ramp`), in their order, and where it goes.
-    fn drawn(&self, down: f32) -> Vec<(Mesh, Transform)>;
+    /// Where each of its parts is (`Built::ramp`), in their order.
+    fn poses(&self, down: f32) -> Vec<Transform>;
     /// What it stops, with its world material.
     fn solid(&self, down: f32) -> Vec<([Vec3; 3], u8)>;
     /// What it has for people alone: what keeps them out of its sides and leads them up it.
@@ -204,8 +207,8 @@ pub(super) struct Body {
 pub(super) struct Built {
     /// what is drawn, but for the ramp
     pub(super) parts: Vec<Part>,
-    /// what the ramp's parts are drawn with (`Gangway::drawn`), as many as there are of those (`Looks::built`)
-    pub(super) ramp: Vec<Look>,
+    /// the ramp's parts, as many as it has places for (`Gangway::poses`, `Looks::built`)
+    pub(super) ramp: Vec<Part>,
     pub(super) pieces: Vec<Piece<Part>>,
     /// None for a ship that has none, and where nothing is to bring it down (`Model::build`)
     pub(super) wreck: Option<Wreck<Part>>,
@@ -237,7 +240,7 @@ pub(super) struct Looks<R> {
     liquids: Assets<LiquidMaterial>,
     made: HashMap<u32, Handle<LevelMaterial>>,
     pub(super) parts: Vec<Part>,
-    pub(super) ramp: Vec<Look>,
+    pub(super) ramp: Vec<Part>,
     pub(super) pieces: Vec<Piece<Part>>,
     pub(super) wreck: Option<Wreck<Part>>,
     pub(super) screens: Vec<(Mesh, Vec<Handle<LiquidMaterial>>)>,
@@ -268,7 +271,7 @@ impl<R: Copy + PartialEq> Looks<R> {
 
     /// What the game's mesh `sheets` are drawn with: lit by the lamps of `room`, or outside (None) by the map's lights, each geoset by the
     /// pair its own flag says (LU_GEOSET, as the levels' ships are); as the levels draw them, but for what `change` does to that.
-    pub(super) fn of_sheets(&mut self, sheets: &[Sheet], room: Option<R>, change: impl Fn(&mut StandardMaterial)) -> Vec<Look> {
+    fn of_sheets(&mut self, sheets: &[Sheet], room: Option<R>, change: impl Fn(&mut StandardMaterial)) -> Vec<Look> {
         sheets.iter().map(|s| {
             let light = room.map_or(Light::Map { indoor: indoor_lit(LU_GEOSET, s.indoor) }, |r| Light::Room(self.place(r)));
             let mut base = self.of(s.material);
@@ -338,14 +341,13 @@ impl<R: Copy + PartialEq> Looks<R> {
         lamps.iter().map(|l| Lamp { at: l.at, colour: l.colour, range: l.range, room: self.place(l.room) }).collect()
     }
 
-    /// The ship, all of it made: with the rest of it, and what the log says about it. An error if its ramp hasn't a look for each part of it
-    /// (`Gangway::drawn`), let down as little and as far as it goes. The two go together by their order alone, so with one short a part would be left out or
-    /// have another's look. One that a room's lamps light is none: all ships of a kind have the ramp's looks (`Stock::unpack`).
+    /// The ship, all of it made: with the rest of it, and what the log says about it. An error if its ramp hasn't a place for each part of it
+    /// (`Gangway::poses`), let down as little and as far as it goes. The two go together by their order alone, so with one short a part would be left
+    /// out or be where another is.
     pub(super) fn built(mut self, body: Body, said: Vec<String>) -> Result<Built, String> {
-        let looks = self.ramp.iter().filter(|look| matches!(look.light, Light::Map { .. })).count();
-        let (least, most) = body.ramp.turns();
-        if let Some(parts) = [least, most].map(|down| body.ramp.drawn(down).len()).into_iter().find(|parts| *parts != looks) {
-            return Err(format!("its ramp has {parts} parts and {looks} looks for them"));
+        let (parts, (least, most)) = (self.ramp.len(), body.ramp.turns());
+        if let Some(places) = [least, most].map(|down| body.ramp.poses(down).len()).into_iter().find(|places| *places != parts) {
+            return Err(format!("its ramp has {parts} parts and {places} places for them"));
         }
         let ids: Vec<_> = self.images.ids().collect();
         let images = ids.into_iter().filter_map(|id| self.images.remove_untracked(id).map(|i| (id, i))).collect();
@@ -404,8 +406,8 @@ pub(super) enum Dress {
 pub(super) struct Stock {
     pub(super) body: Body,
     pub(super) parts: Vec<(Handle<Mesh>, Dress)>,
-    /// what the ramp's parts are drawn with (`Gangway::drawn`)
-    pub(super) ramp: Vec<Handle<LevelMaterial>>,
+    /// the ramp's parts, each where that has it (`Gangway::poses`)
+    pub(super) ramp: Vec<(Handle<Mesh>, Dress)>,
     pub(super) pieces: Vec<Piece<(Handle<Mesh>, Dress)>>,
     pub(super) wreck: Option<Wreck<(Handle<Mesh>, Dress)>>,
     pub(super) screens: Vec<(Handle<Mesh>, Vec<Handle<LiquidMaterial>>)>,
@@ -445,11 +447,7 @@ impl Stock {
         let parts = worn(built.parts, true);
         let pieces = built.pieces.into_iter().map(|p| Piece { name: p.name, at: p.at, parts: worn(p.parts, true) }).collect();
         let wreck = built.wreck.map(|w| Wreck { parts: worn(w.parts, false), solid: w.solid, lies: w.lies });
-        // (none of them is a room's: `Looks::built`)
-        let ramp = built.ramp.into_iter().filter_map(|look| match dress(look, true) {
-            Dress::Shared(made) => Some(made),
-            Dress::Room(..) => None,
-        }).collect();
+        let ramp = worn(built.ramp, true);
         let liquids: HashMap<_, _> = built.liquids.into_iter().map(|(id, mut liquid)| {
             let LiquidMaterial { base, extension } = &mut liquid;
             pictures(base).chain([&mut extension.layer0, &mut extension.layer1, &mut extension.ramp].into_iter().flatten()).for_each(ours);
@@ -561,14 +559,14 @@ mod tests {
         let looks = Looks::<u8> {
             game: Game::empty(default()), rooms: vec![3, 7], materials: default(), images, liquids, made: default(),
             parts: vec![part(look(&hull, Light::Map { indoor: true })), part(look(&wall, Light::Room(1))), part(glass)],
-            ramp: vec![look(&hull, Light::Map { indoor: false })], screens: vec![(mesh(&[]), vec![screen.clone()]); 2],
+            ramp: vec![part(look(&hull, Light::Map { indoor: false })), part(look(&wall, Light::Room(0)))], screens: vec![(mesh(&[]), vec![screen.clone()]); 2],
             pieces: vec![Piece { name: "guns", at: Transform::from_xyz(0.0, -2.0, -11.0), parts: vec![part(look(&hull, Light::Map { indoor: false }))] }],
             wreck: Some(Wreck { parts: vec![part(look(&hull, Light::Map { indoor: false }))], solid: vec![], lies: |at, yaw, _| Transform::from_xyz(at.x, yaw, at.y) }),
         };
         assert_eq!((looks.light(Some(7)), looks.light(None)), (Light::Room(1), Light::Map { indoor: false }));
         let lamps = looks.lamps(&[Lamp { at: Vec3::X, colour: [1.0; 3], range: 4.0, room: 7 }]);
         assert_eq!((lamps[0].room, lamps[0].at), (1, Vec3::X));
-        let body = Body { lamps, shade: Some(Shade { glow: 0.1, taken: 0.9 }), ..with_a_ramp(1, 1) };
+        let body = Body { lamps, shade: Some(Shade { glow: 0.1, taken: 0.9 }), ..with_a_ramp(2, 2) };
         let built = looks.built(body, vec![]).expect("a ship");
         let (mut meshes, mut materials, mut liquids, mut images) = (Assets::default(), Assets::default(), Assets::default(), Assets::default());
         // (the game's own come first, so that a number of the kit's is another picture there)
@@ -576,46 +574,47 @@ mod tests {
         let mut buffers = Assets::<bevy::render::storage::ShaderStorageBuffer>::default();
         let map = Lamps { lamps: buffers.add(bevy::render::storage::ShaderStorageBuffer::default()), ..default() };
         let stock = Stock::unpack(built, &map, Stores { meshes: &mut meshes, materials: &mut materials, liquids: &mut liquids, images: &mut images });
-        assert_eq!((images.len(), materials.len(), liquids.len(), meshes.len()), (5, 5, 1, 7));
+        assert_eq!((images.len(), materials.len(), liquids.len(), meshes.len()), (5, 5, 1, 9));
         let picture = |base: &StandardMaterial| base.base_color_texture.clone().expect("a picture");
         let of = |made: &Handle<LevelMaterial>| materials.get(made).expect("a material");
         let [(_, Dress::Shared(outside)), (_, Dress::Room(1, inside)), (_, Dress::Shared(_))] = &stock.parts[..] else { panic!("other parts") };
-        assert_eq!(picture(&of(outside).base), picture(&of(&stock.ramp[0]).base));
-        assert!(of(outside).extension.indoor && !of(&stock.ramp[0]).extension.indoor && of(outside).extension.lamps == map.lamps);
+        // (the ramp's underside is of the ship's outside, its top is lit by a room's lamps)
+        let [(_, Dress::Shared(under)), (_, Dress::Room(0, top))] = &stock.ramp[..] else { panic!("another ramp") };
+        assert_eq!((picture(&of(outside).base), picture(inside)), (picture(&of(under).base), picture(top)));
+        assert!(of(outside).extension.indoor && !of(under).extension.indoor && of(outside).extension.lamps == map.lamps);
         let layer = liquids.get(&stock.screens[0].1[0]).expect("a screen").extension.layer0.clone().expect("its picture");
         assert_eq!((picture(inside), stock.screens[0].1.clone()), (layer.clone(), stock.screens[1].1.clone()));
         assert!([picture(&of(outside).base), layer].iter().all(|p| images.contains(p) && !others.contains(p)));
         // (the guns are of the ship's outside; its wreck is drawn as the levels draw theirs)
         let [(_, Dress::Shared(guns))] = &stock.pieces[0].parts[..] else { panic!("other guns") };
-        assert_eq!(stock.lifted.iter().map(|l| &l.0).collect::<Vec<_>>(), [outside, guns, &stock.ramp[0]]);
+        assert_eq!(stock.lifted.iter().map(|l| &l.0).collect::<Vec<_>>(), [outside, guns, under]);
         assert_eq!((stock.pieces[0].name, stock.pieces[0].at.translation.z), ("guns", -11.0));
         let wreck = stock.wreck.as_ref().expect("a wreck");
         assert_eq!((wreck.parts.len(), (wreck.lies)(Vec2::new(3.0, 4.0), 1.0, &|_| 0.0).translation), (1, Vec3::new(3.0, 1.0, 4.0)));
     }
 
-    /// A ship whose ramp hasn't as many looks as parts, whether it is let down a little or far, isn't built, and it's said why; a look that a room's
-    /// lamps light doesn't count, as no ship of the kind would have it.
+    /// A ship whose ramp hasn't as many places as parts, whether it is let down a little or far, isn't built, and it's said why; whatever lights its parts.
     #[test]
-    fn a_ramp_has_a_look_for_every_part() {
-        let built = |looks: &[Light], little: usize, far: usize| {
+    fn a_ramp_has_a_place_for_every_part() {
+        let built = |lights: &[Light], little: usize, far: usize| {
             let mut ship = Looks::<u8>::new(Game::empty(default()), &[3]);
-            ship.ramp = looks.iter().map(|&light| Look { base: default(), light }).collect();
+            ship.ramp = lights.iter().map(|&light| Part { mesh: mesh(&[]), look: Look { base: default(), light } }).collect();
             ship.built(with_a_ramp(little, far), vec![]).map(|b| b.ramp.len())
         };
         let (map, room) = (Light::Map { indoor: false }, Light::Room(0));
-        assert_eq!((built(&[], 0, 0), built(&[map; 2], 2, 2)), (Ok(0), Ok(2)));
-        let why = |parts: usize, looks: usize| Err(format!("its ramp has {parts} parts and {looks} looks for them"));
-        assert_eq!([built(&[map; 2], 3, 3), built(&[map; 2], 1, 1), built(&[map; 2], 2, 1), built(&[map, room], 2, 2)], [why(3, 2), why(1, 2), why(1, 2), why(2, 1)]);
-        assert_eq!(in_short(&why(3, 2).expect_err("a fault")), "its ramp has 3 parts and 2 looks for them");
+        assert_eq!((built(&[], 0, 0), built(&[map, room], 2, 2)), (Ok(0), Ok(2)));
+        let why = |parts: usize, places: usize| Err(format!("its ramp has {parts} parts and {places} places for them"));
+        assert_eq!([built(&[map; 2], 3, 3), built(&[map; 2], 1, 1), built(&[map; 2], 2, 1)], [why(2, 3), why(2, 1), why(2, 1)]);
+        assert_eq!(in_short(&why(2, 3).expect_err("a fault")), "its ramp has 2 parts and 3 places for them");
     }
 
-    /// A ship for the tests that is nothing but its ramp: that in so many parts let down a little, and in so many let down far.
+    /// A ship for the tests that is nothing but its ramp: that with so many places for parts let down a little, and so many let down far.
     fn with_a_ramp(little: usize, far: usize) -> Body {
         Body { solid: vec![], blocker: vec![], ramp: Box::new(Boards { little, far }), feet: vec![], sole: 0.0, lamps: vec![], rooms: 2,
                indoor: Indoor { ambient: [0.0; 3], key: [0.0; 3], characters: 0.0 }, shade: None, jets: None, hangs: 0.0 }
     }
 
-    /// A ramp for the tests: so many parts of it let down a little, and so many let down far.
+    /// A ramp for the tests: so many places for its parts let down a little, and so many let down far.
     struct Boards {
         little: usize,
         far: usize,
@@ -628,8 +627,8 @@ mod tests {
         fn foot(&self, _: f32) -> Vec3 {
             Vec3::ZERO
         }
-        fn drawn(&self, down: f32) -> Vec<(Mesh, Transform)> {
-            vec![(mesh(&[]), Transform::IDENTITY); if down > 0.4 { self.far } else { self.little }]
+        fn poses(&self, down: f32) -> Vec<Transform> {
+            vec![Transform::IDENTITY; if down > 0.4 { self.far } else { self.little }]
         }
         fn solid(&self, _: f32) -> Vec<([Vec3; 3], u8)> {
             vec![]

@@ -672,19 +672,20 @@ impl Yard<'_, '_> {
 
     /// Spawns what is drawn of `parts` under entity `on`: what is in one of the ship's rooms by that one's light buffer (`rooms`).
     pub(super) fn draw(&mut self, parts: &[(Handle<Mesh>, Dress)], rooms: &[Handle<ShaderStorageBuffer>], on: Entity) {
-        for (mesh, dress) in parts { self.draw_part(mesh, dress, rooms, on); }
+        for part in parts { self.draw_part(part, Transform::IDENTITY, rooms, on); }
     }
 
-    /// Return the placement's material for moving parts with individual controls (#1043).
-    fn draw_part(&mut self, mesh: &Handle<Mesh>, dress: &Dress, rooms: &[Handle<ShaderStorageBuffer>], on: Entity) -> Handle<LevelMaterial> {
+    /// One of those, at `at` under entity `on`: its entity, for one that is to move, and its material, which is this ship's alone where a room's
+    /// lamps light it (#1043: the square on the ramp's switch shows what this ship's ramp does).
+    fn draw_part(&mut self, (mesh, dress): &(Handle<Mesh>, Dress), at: Transform, rooms: &[Handle<ShaderStorageBuffer>], on: Entity) -> (Entity, Handle<LevelMaterial>) {
         let look = match dress {
             Dress::Shared(look) => look.clone(),
             Dress::Room(r, base) => {
                 self.materials.add(LevelMaterial { base: base.clone(), extension: Lamps { lamps: rooms[*r].clone(), indoor: true, ..default() } })
             }
         };
-        self.commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(look.clone()), Transform::IDENTITY, NotShadowCaster, ChildOf(on)));
-        look
+        let drawn = self.commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(look.clone()), at, NotShadowCaster, ChildOf(on))).id();
+        (drawn, look)
     }
 
     /// Puts a new ship on the map as `stand` says: spawns what is drawn of it, its rooms lit by its own lamps, and moors it. Its entity.
@@ -707,9 +708,9 @@ impl Yard<'_, '_> {
         for piece in &stock.pieces {
             let own = self.commands.spawn((piece.at, Visibility::default(), Name::new(piece.name), ChildOf(frame))).id();
             gear.attach(piece.name, own);
-            for (mesh, dress) in &piece.parts {
-                let look = self.draw_part(mesh, dress, &rooms, own);
-                if let (gear::SWITCH, Dress::Room(_, base)) = (piece.name, dress) {
+            for part in &piece.parts {
+                let (_, look) = self.draw_part(part, Transform::IDENTITY, &rooms, own);
+                if let (gear::SWITCH, Dress::Room(_, base)) = (piece.name, &part.1) {
                     gear.square = Some((look, base.emissive));
                 }
             }
@@ -717,9 +718,7 @@ impl Yard<'_, '_> {
         for (mesh, pass) in stock.screens.iter().flat_map(|(mesh, passes)| passes.iter().map(move |p| (mesh, p))) {
             self.commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(pass.clone()), Transform::IDENTITY, NotShadowCaster, ChildOf(frame)));
         }
-        let ramp = stock.ramp.iter().zip(body.ramp.drawn(stand.down)).map(|(look, (mesh, at))| {
-            self.commands.spawn((Mesh3d(self.meshes.add(mesh)), MeshMaterial3d(look.clone()), at, NotShadowCaster, ChildOf(frame))).id()
-        }).collect();
+        let ramp = stock.ramp.iter().zip(body.ramp.poses(stand.down)).map(|(part, at)| self.draw_part(part, at, &rooms, frame).0).collect();
         let (object, arena) = self.moor(model, body, stand, None);
         if let Some(jets) = body.jets {
             // (where its parts hang, so that they lean with it)
@@ -748,8 +747,8 @@ impl Yard<'_, '_> {
             Lying::Root(at) => under(&at, &stand.at),
         };
         self.commands.entity(ship.frame).insert(frame);
-        for (&part, (mesh, at)) in ship.ramp.iter().zip(body.ramp.drawn(stand.down)) {
-            self.commands.entity(part).insert((Mesh3d(self.meshes.add(mesh)), at));
+        for (&part, at) in ship.ramp.iter().zip(body.ramp.poses(stand.down)) {
+            self.commands.entity(part).insert(at);
         }
         for (r, room) in lit.rooms.iter().enumerate() {
             if let Some(buffer) = self.buffers.get_mut(room) {
@@ -1108,7 +1107,7 @@ mod tests {
         fn foot(&self, down: f32) -> Vec3 {
             Vec3::new(0.0, -6.0 * down.sin(), 10.0 + 6.0 * down.cos())
         }
-        fn drawn(&self, _: f32) -> Vec<(Mesh, Transform)> {
+        fn poses(&self, _: f32) -> Vec<Transform> {
             vec![]
         }
         fn solid(&self, _: f32) -> Vec<([Vec3; 3], u8)> {

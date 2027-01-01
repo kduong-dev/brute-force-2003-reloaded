@@ -36,6 +36,9 @@ pub const LEAVES: [(Kind, Vec3); 2] = [
 ];
 /// The lamp over the door.
 const WALL_LAMP: Kind = Kind::new("wall lamp", 0x1F6E_C4C0, 0xE40F_6198, &["m08_a", "e05", "mp8"]).held();
+/// The ramp's switch (#1043): the middle of the lit square on the panel on the hold's left wall, which shows what the ramp does. Measured on the
+/// game's mesh as it is put down (`super::tests`).
+pub const SWITCH: Vec3 = Vec3::new(-1.454, -1.784, 4.155);
 /// How deep the consoles of the game's console wall are put down against the game's: their desks 18 cm in front of our wall, their recess
 /// 30 cm behind it.
 const SHALLOW: f32 = 0.6;

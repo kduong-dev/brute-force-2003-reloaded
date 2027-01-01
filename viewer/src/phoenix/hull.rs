@@ -246,11 +246,15 @@ impl Hull {
         for shape in skirt() {
             out.plate(plates, &shape, rooms);
         }
+        // (the bed of the ramp goes on from the front hull's belly into the hold's. What lines it lies nearer under the floors than the rooms'
+        // space reaches, `walls::CELL_SLACK`, and isn't cut by that)
+        let holes: Vec<Cell> = std::iter::once(front::bed()).chain(rooms.iter().cloned()).collect();
         for shape in tube() {
-            out.plate(plates, &shape, rooms);
+            out.plate(plates, &shape, &holes);
         }
         out.plate(plates, &BACK, rooms);
-        out.front(plates, rooms);
+        out.front(plates, &holes);
+        out.add(&materials, front::lined(), &[]);
         out.cockpit(&materials, rooms);
         out.add(&materials, turret::housing(), rooms);
         out.add(&materials, pods::pod(), rooms);
@@ -313,12 +317,11 @@ impl Hull {
         placed
     }
 
-    /// The front hull (`super::front`), with the opening for the ramp in it.
-    fn front(&mut self, sheet: usize, rooms: &[Cell]) {
-        let holes: Vec<Cell> = std::iter::once(front::opening()).chain(rooms.iter().cloned()).collect();
+    /// The front hull (`super::front`), less what of it lies in `holes`: the rooms, and the bed of the ramp.
+    fn front(&mut self, sheet: usize, holes: &[Cell]) {
         for (shape, toward) in front::faces() {
             let (corners, n) = wound(shape, |c| *c, toward);
-            self.put(sheet, &corners.into_iter().map(|at| plated(at, n)).collect::<Vec<_>>(), &holes, true);
+            self.put(sheet, &corners.into_iter().map(|at| plated(at, n)).collect::<Vec<_>>(), holes, true);
         }
     }
 
@@ -365,6 +368,16 @@ fn laid(at: Vec3, n: Vec3) -> Vertex {
     let a = n.abs();
     let (u, v) = if a.x >= a.y && a.x >= a.z { (at.z, at.y) } else if a.y >= a.z { (at.x, at.z) } else { (at.x, at.y) };
     Vertex { at, normal: n, uv: Vec2::new(u, -v) * PLATE_SCALE }
+}
+
+/// A flat convex shape on the right side in the plane of the belly, and its mirror image, with the picture that the belly has there: the front hull's as
+/// far as that goes, and behind it the hold's. For the plate under the ramp, which is a part of the belly while the ramp is shut.
+pub(super) fn belly(shape: &[Vec3]) -> Vec<[Vertex; 3]> {
+    let down = Vec3::NEG_Y;
+    let (front, hold) = split(&wound(shape.to_vec(), |c| *c, down).0, &Half { n: Vec3::Z, d: front::REAR });
+    let front: Vec<Vertex> = front.into_iter().map(|at| plated(at, down)).collect();
+    let hold: Vec<Vertex> = hold.into_iter().map(|at| laid(at, down)).collect();
+    fan(&front).chain(fan(&hold)).flat_map(|t| [t, mirrored(t)]).collect()
 }
 
 /// What closes the wreck's neck where it stood on the hull it lost, down to the front hull's roof, and a slope in front of it: flat
