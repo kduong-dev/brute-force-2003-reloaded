@@ -310,8 +310,8 @@ everywhere; whether his picture fits is another matter ("Who fits").
 * **The camera's pivot is held 0.15 m under a ceiling of the ship** (`under_ceiling`, play_camera.rs): it hangs at
   the height of a character's head, and the Seer Priest's was over the upper deck's first ceiling, which put the camera
   on the ship's roof. It still is over the cockpit's.
-* **First person**: the eyes are held 0.10 m under the ship's ceilings the same way (`eyes_under_ceiling`, play_first_person.rs
-  `place_eyes`), as far as the levels' faces keep them (`OVERHEAD_CLEAR`). The Seer Priest's and Shadoon's stand 2.3 m over the floor:
+* **First person**: the eyes are held 0.10 m (`OVERHEAD_CLEAR`) under the ship's ceilings the same way (`eyes_under_ceiling`, play_first_person.rs
+  `place_eyes`). The Seer Priest's and Shadoon's stand 2.3 m over the floor:
   under the first rooms' ceiling, 2.3 m high, they looked out over it, at the sky and the hull's inside. The ceilings are higher now.
   Only at the cockpit's front and in a jump would their eyes still come through one; there they are held down, and nothing outside
   shows. The body stays as tall as it is, so more of a tall character's own model comes into his view there: the Seer Priest's hands

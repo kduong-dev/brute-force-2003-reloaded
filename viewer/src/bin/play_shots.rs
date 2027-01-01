@@ -351,9 +351,9 @@ impl FireState {
     }
 
     /// The ready timer out at once (char+0x7dc to 0): what FUN_0011e000 does every frame of a
-    /// motion that can't aim (aim="false", the motion's +0x250 bit 6: the crouch's transitions,
-    /// the dash, a jump, a dodge, a dive, a slide, a throw) and with an overlay that can't (the
-    /// reload's, inferred from #35 take29), FUN_00121670 at a weapon's draw and FUN_00115d50 at
+    /// motion that can't aim (the motion's +0x250 bit 6, its `h_174cc57f`, #952: the crouch's
+    /// transitions, the dash, a dodge, a dive, a throw) and with an overlay that can't (the
+    /// reload's, its `h_174cc57f`), FUN_00121670 at a weapon's draw and FUN_00115d50 at
     /// death (todo/126 answers.md Q7, Q11; play.rs `can_aim`). The gun counts as down, so the
     /// follow camera's aim shift runs out (play_camera.rs) and the next pull raises it again.
     pub fn lower(&mut self) {

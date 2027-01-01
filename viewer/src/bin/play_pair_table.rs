@@ -711,7 +711,7 @@ mod tests {
         let units: Vec<&Player> = players.iter().collect();
         let sight: Vec<Seen> = players.iter().map(|u| {
             let feet = u.position + Vec3::Y * GROUND;
-            Seen { who: u.who(), team: 7, hips: feet + Vec3::Y, head: feet + Vec3::Y * 1.9, feet, solid: true, quick: false, raising: false, target: true, alive: true, visibility: 1.0,
+            Seen { who: u.who(), team: 7, hips: feet + Vec3::Y, head: feet + Vec3::Y * 1.9, feet, parts: default(), solid: true, quick: false, raising: false, target: true, alive: true, visibility: 1.0,
                    stealth: 0.5 }
         }).collect();
         let all = |by: Option<Who>| -> Vec<Facts> {
