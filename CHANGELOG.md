@@ -6,6 +6,11 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ## [Unreleased]
 
+## [0.2.2] - 2027-01-01
+
+Menus, profiles and fixes: a Profile tab in Options, names typed on your keyboard, and bots that keep off
+edges, out of pits and off teleporter pads they don't mean to take.
+
 ### Added
 
 - Options has a new Profile tab. Its Profile Options lists your saved profiles, as in the original, so you can change any of them, or make a new one, without switching to it. Before, a profile's Trigger, Thumbstick and Vibration settings could only be set as you made it.
@@ -23,7 +28,7 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 - A Browse window in the setup that fails says so, instead of looking cancelled.
 - The setup's last page no longer asks you to install ffmpeg when you installed it while the files were copying.
 - In the map editor, the line after loading a map with problems now fits the bar, so you can see which log file has them.
-- In the map editor, people and pickups saved on a scenery piece (a rock, a tower, a roof) are still on it when the map loads. Before, they came down to the ground, or past the edge of the ground a guard was moved onto it and a pickup was lost, and saving the map again kept the guards where they had ended up. A piece put out past the edge or over a hole now holds your squad too: F5 there starts you on it. People, turrets and pickups now appear once all of the map's scenery is in, which takes up to a minute on a very large map, and the map can't be saved until then.
+- In the map editor, people and pickups saved on a scenery piece (a rock, a tower, a roof) are still on it when the map loads. Before, they came down to the ground, or past the edge of the ground a guard was moved onto it and a pickup was lost, and saving the map again kept the guards where they had ended up. A piece put out past the edge or over a hole now holds your squad too: F5 there starts you on it. People, turrets, vehicles, crates and pickups now appear once all of the map's scenery is in, which takes up to a minute on a very large map, and the map can't be saved until then.
 - Esc and B now press Back to OPTIONS on the last page after you change the game folder in Options.
 - With the game folder on a network share that can't be reached, Reloaded's window now opens at once and says it is looking for the files, instead of showing nothing until Windows gives up, some 20 seconds later.
 - Look again, on the setup's missing-files page, no longer stops the window while such a folder answers, and after a second without an answer you can press Next to set the files up again without waiting.
@@ -38,7 +43,7 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 - In first person, Tex, Brutus, the ferals and their shamans, and the Shrike Heavy now hold a cannon by its side handle, the left fist round it, while they stand, run, kneel and fire. Before, the hand pushed against the side of the gun or hung short of the handle. Their arm and gun also cover less of the view as they fire, the Shrike Heavy's less than half of what they did, and the ferals' guns no longer jump across the view as they start to run diagonally or backwards. The Shrike Heavy's cannon stays low and steady in the view as he runs and sprints; before, it and his arm swung up across it with every stride.
 - The Terrorist Cell, Kingman Posse, Mutant Horde, Red Hand, McTavish Clan and Ghent's Crew now shoot enemy turrets, as do the Feral Meancast, the Seer Zealots' Lesser Priest and Seer Slave, and campaign enemies you put into a squad; before, turrets fired at them and they did nothing. Those six squads also open fire under Cover Me once they are shot at, use the squad's medkits when badly hurt, and at rest under Cover Me now and then stand easy, as the other squads do.
 - With your gun out of ammo beside something you can pick up or use, the "switch to" hint no longer draws over that prompt: only the prompt shows, as in the original, and the hint comes back once you walk away. The hint also moves down under a tutorial message instead of drawing over it, and it now stands under a skill's name, where before the name stood under the hint.
-- A grenade thrown hard or steeply no longer goes through a thin wall, a ledge or a roof and drops out of the level, or through a wall you're standing against: on mp1, one thrown down beside the first start point fell into the chasm.
+- A grenade thrown hard or steeply no longer goes through a thin wall, a closed door, a ledge or a roof and drops out of the level, or through a wall you're standing against: on mp1, one thrown down beside the first start point fell into the chasm.
 - An AI character with someone else's head or arms in its line of fire now holds its fire until the line is clear, as in the original, whether that is you or anyone else. Before, it only saw the body up to the shoulders of a tall character: Hawk, say, fired past Tex's neck at an enemy up a slope and hit him in the back. While it waits its gun stays on its target; before, the gun lifted a little, found the line clear from up there and fired into whoever stood in it, again and again. As in the original, it still shoots when it can see the enemy's head past you, and such a shot can hit you.
 - How far past a ledge a character stays up now goes by its size, as in the original. Before, it was the same for everyone: now Hawk and Flint step off a little sooner and Brutus a little later. It holds for everyone: you, your squad, the bots and the enemies.
 - A match's time limit no longer comes late when frames are slow: the match clock follows the real clock, so a 10 minute match lasts 10 minutes. If the game freezes, at most 5 seconds of the freeze count. A pause that stops the match still doesn't count.
@@ -55,6 +60,17 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 - Deathmatch bots now walk round a teleporter pad they aren't using, in a fight too. Before, one could step on it by accident and end up across the map, and on mp2 bots went down by the pad on the plateau and came straight back up. A bot with no other way out, as behind mp6's pads, still goes by the pad.
 - A deathmatch bot that a teleporter pad doesn't carry steps off and back on sooner, and after 8 seconds goes another way.
 - On mp7, a deathmatch bot no longer gets stuck in the gap between two rock spikes on the west floor.
+
+### Known issues
+
+- **Only the European (PAL) disc is supported.** A Japanese/Asian disc imports with a warning, but its
+  menu text comes out garbled. US discs haven't been tested.
+- English only, for both text and voices.
+- On foot, you play with a keyboard and mouse. A gamepad works in the menus, the hummer and turrets,
+  but not on foot yet.
+- No online play, and no split-screen yet. Matches are you against bots.
+- The exe isn't signed, so Windows SmartScreen warns you the first time: click "More info", then
+  "Run anyway".
 
 ## [0.2.1] - 2026-12-25
 
@@ -333,7 +349,8 @@ drivable hummer, a flyable chopper, a first-person view, new squads and characte
   are missing scripted events, enemies or effects. The
   [open issues](https://github.com/kduong-dev/brute-force-2003-reloaded/issues) list what's known.
 
-[Unreleased]: https://github.com/kduong-dev/brute-force-2003-reloaded/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/kduong-dev/brute-force-2003-reloaded/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/kduong-dev/brute-force-2003-reloaded/releases/tag/v0.2.2
 [0.2.1]: https://github.com/kduong-dev/brute-force-2003-reloaded/releases/tag/v0.2.1
 [0.2.0]: https://github.com/kduong-dev/brute-force-2003-reloaded/releases/tag/v0.2.0
 [0.1.0]: https://github.com/kduong-dev/brute-force-2003-reloaded/releases/tag/v0.1.0
