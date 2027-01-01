@@ -6501,7 +6501,8 @@ In both layouts the gear stayed up through pilot exit. The legs stay as the pilo
 left them, by the product owner's choice: a ship left on its belly can't be boarded again, as its
 ramp is too shallow to walk up and G is the pilot's alone. Let the legs down before leaving.
 An empty ship opens only its ramp. On the ground the legs wait before folding while anyone is under
-the hull, as the ramp does, and go on once they step clear. With `BF_VEHICLE_LOG=1` both
+the hull, as the ramp does, and go on once they step clear. The message line tells the pilot why
+("Cannot raise the gear while someone is under the ship.", `UNDER_SHIP`). With `BF_VEHICLE_LOG=1` both
 contacts showed zero clearance at +2.74 degrees for Atlas and -5.34 for Phoenix.
 With `BF_TEST_KEYS="3,w,3;5,v,10;7,g,0.4;10,s,5;15,g,0.35"` the second G raised
 each ship back to its original height and level attitude.

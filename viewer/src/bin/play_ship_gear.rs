@@ -456,6 +456,11 @@ pub(super) struct Gear {
     refit: bool,
 }
 
+/// What the message line tells the pilot when the legs are to fold and wait, as somebody is under the hull (#983): in the form of
+/// Reloaded's other refusals ("Cannot get out while the hummer flips.", play_vehicles.rs `FLIPPING`) and for the 2 s of the ships'
+/// other message (play_ship_flight.rs). Reloaded's own.
+const UNDER_SHIP: &str = "Cannot raise the gear while someone is under the ship.";
+
 /// Whether the hull would come down on someone at `p` (feet, in the ship's frame) as it sinks by `drop`: a face of it over them,
 /// within their height and the drop. The legs fold up out of the way and don't count.
 fn beneath(solid: &[([Vec3; 3], u8)], model: Model, p: Vec3, drop: f32) -> bool {
@@ -792,7 +797,7 @@ fn motion_cue(last: &mut i8, delta: f32, ramp: bool, distance: f32, game: &Game,
 pub(super) fn animate(mut commands: Commands, pilot: Res<ship_flight::Pilot>, keys: Res<ButtonInput<KeyCode>>,
     time: Res<Time>, blocks: driving::Blocks, mut ships: Query<(Entity, &mut Ship, Has<ship_flight::Airborne>)>,
     frames: Query<&Transform>, kits: Query<&Kit>, mut materials: ResMut<Assets<LevelMaterial>>, mut player: ResMut<Player>,
-    squad: Res<Squad>, game: Res<GameData>, meshes: Query<&Children>) {
+    squad: Res<Squad>, game: Res<GameData>, meshes: Query<&Children>, mut panel: ResMut<UsePanel>) {
     let dt = frame_dt(&time);
     if dt <= 0. { return; }
     let controls = blocks.held() == driving::Held::None && !score_board::is_open();
@@ -840,8 +845,13 @@ pub(super) fn animate(mut commands: Commands, pilot: Res<ship_flight::Pilot>, ke
             }
             // On the ground folding the legs lets the whole hull down: not onto anyone, as with the ramp.
             let left = gear.rest.unwrap_or_default().drop - gear.landing(ship.model).0;
+            let was_held = gear.held_up;
             gear.held_up = gear.closed && !airborne && gear.legs < 1.
                 && crew.clone().any(|p| !aboard(ship.model, p) && beneath(&body.solid, ship.model, p, left));
+            // The pilot is told why nothing happens, on G or when somebody comes under her part way.
+            if piloted && gear.held_up && !was_held {
+                panel.message = Some((UNDER_SHIP.into(), 2.0));
+            }
             let raising = gear.panel_closed;
             if ship.model == Model::Atlas && raising && gear.ramp == 1. && gear.door < 1. {
                 gear.blocked = crew.clone().any(in_door);
