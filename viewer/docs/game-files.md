@@ -80,12 +80,19 @@ looked for in the same order, each file on its own (the first place that has tha
 main checkout's `Brute Force\data`, whose `decompiled\` is two up), then `converted` in the setup's
 folder, then `game\converted` beside the exe, then `..\decompiled` beside the crate, then `decompiled` and `..\decompiled` under the working
 folder. Before #762 the front end looked beside the crate and under the working folder first and beside
-BF_DATA_DIR last; in the developers' layout those are one folder, so the files found are the same.
+BF_DATA_DIR last; in the developers' layout those are one folder, so the files found are the same. Once a
+run has found its copy, they are looked for from that copy's place on, not in the places before it, which
+have no copy (#1026): the copy's own `converted` folder, there or not yet, then those of the later places
+that are there.
 
-Nothing is kept between two lookups but the setup's folder (`choose`): each is a few `exists` calls, and
-the import fills `game\` while
-Reloaded runs. It copies `common.tgz` last (and takes it away first when it has anything to write), so a
-folder is found once its copy is whole, never half way through (import.md, "The copy").
+**What a look found is kept for the run** (#1026, `game_dir::Kept`). A look at a network folder that can't
+be reached holds its thread some 21 s (#872), and Windows keeps that failure only so long: 70 s later a
+look takes as long again. So a run looks before its window is up or on a thread of its own (play_menu.rs
+`boot_thread`), and what the window's thread asks afterwards (`found`, `data_dir`, `converted`) is the
+answer kept. It is kept for the lookup that gave it, so once the setup chooses another folder (`choose`)
+the next call looks again. A look that finds no files is not kept. The import fills `game\` while Reloaded
+runs. It copies `common.tgz` last (and takes it away first when it has anything to write), so a folder is
+found once its copy is whole, never half way through (import.md, "The copy").
 
 ## When they aren't there
 

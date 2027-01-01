@@ -9,6 +9,7 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 ### Fixed
 
 - If Reloaded met an error it didn't expect while reading the game's files as it started, the loading screen stayed up for good. It now says what went wrong and offers Quit, and the error is in the log.
+- With a folder on a network drive that can't be reached, the window could stop answering for some 20 seconds: choosing that folder in the setup, or opening the credits or the Game Files tab in Options with another copy of the files on the PC. The window keeps answering now.
 
 ## [0.2.2] - 2027-01-01
 

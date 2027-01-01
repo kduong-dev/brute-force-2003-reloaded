@@ -36,11 +36,16 @@
 //! A converted file (`converted`: the menu's and the briefings' movies) is looked for in the same
 //! order, each file on its own (the first place that has that file): beside BF_DATA_DIR's folder
 //! (`..\converted`, then a developer's `..\..\decompiled`), in the setup's folder, in `game\` beside
-//! the exe, then in `decompiled\` beside the crate and under the working folder.
+//! the exe, then in `decompiled\` beside the crate and under the working folder, but not in a place
+//! before the one the copy was found in (`Lookup::look`, #1026).
 //!
-//! Nothing is kept from one call to the next but the setup's folder (`choose`): a lookup is a few
-//! `exists` calls, and #763's import (import.rs) fills `game\` while Reloaded runs: it copies
-//! `common.tgz` last, so the folder is found once the copy is whole.
+//! **Kept for the run** (#1026): a look at a folder on a network share that can't be reached holds its
+//! thread some 21 s (#872), so a run looks (`find`) before its window is up or on a thread of its own, and
+//! the window's thread takes the answer kept (`found`, `data_dir`, `converted`). It is kept for the lookup
+//! that gave it: once the setup chooses another folder (`choose`), the next call looks again. A look that
+//! finds no files is not kept and undoes nothing (a slow one may end after one that found them), and #763's
+//! import (import.rs), which fills `game\` while Reloaded runs, copies `common.tgz` last, so a folder is
+//! found once its copy is whole.
 
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
@@ -123,6 +128,28 @@ pub struct Place {
     pub data: PathBuf,
     /// the folders its converted files may be in, in the order they're looked in
     pub converted: Vec<PathBuf>,
+}
+
+/// A look's answer, kept for the run (#1026, the module notes): the data folder, the place it was found in
+/// and the folders the converted files are read from.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Kept {
+    /// the lookup it answers: the run's variables and the setup's folder (another's is looked for again)
+    lookup: Lookup,
+    /// the data folder
+    pub data: PathBuf,
+    /// why the place it was found in is looked in
+    pub source: Source,
+    /// the folders converted files are looked for in, in order (`Lookup::look`)
+    converted: Vec<PathBuf>,
+}
+
+impl Kept {
+    /// A file or folder made from the disc (`movies/<name>`), if one of its folders has it: the first that
+    /// does.
+    pub fn converted(&self, sub: &str) -> Option<PathBuf> {
+        self.converted.iter().map(|d| d.join(sub)).find(|f| f.exists())
+    }
 }
 
 /// What the lookup reads of the process: BF_DATA_DIR, BF_GAME_DIR, the setup's folder, the exe's
@@ -222,6 +249,19 @@ impl Lookup {
         Err(Missing { named: self.hook.is_some(), looked, expected, home })
     }
 
+    /// `find`, with the place the data folder is in and the folders the converted files are then read from
+    /// (`Kept`): that place's, there or not yet, then those of the places after it that are there. The places
+    /// before it are left out: they have no copy of the game, and one of them may be a network folder that
+    /// can't be reached, which each look for a movie would wait some 21 s on (#1026).
+    pub fn look(&self) -> Result<Kept, Missing> {
+        let data = self.find()?;
+        let mut places = self.places().into_iter().skip_while(|p| p.data != data);
+        let place = places.next().expect("the place `find` took the folder from");
+        let mut converted = place.converted;
+        converted.extend(places.flat_map(|p| p.converted).filter(|d| d.is_dir()));
+        Ok(Kept { lookup: self.clone(), data, source: place.source, converted })
+    }
+
     /// The data folder the loaders read: `find`'s, or when no place has the files, the folder that
     /// should (BF_DATA_DIR's, else `game\data` beside the exe), so a loader's error names the folder
     /// the message says to fill.
@@ -236,20 +276,50 @@ impl Lookup {
     }
 }
 
-/// The game's data folder in this run, or what is missing (`Lookup::find`).
+/// The answer of the run's last look that found the files (`find`), None before the first (#1026).
+static KEPT: RwLock<Option<Kept>> = RwLock::new(None);
+
+/// The game's data folder in this run, looked for now, or what is missing (`Lookup::look`), the answer kept
+/// for the run (`found`). A network folder that can't be reached holds the calling thread some 21 s: a run
+/// calls it before its window is up, or on a thread of its own.
 pub fn find() -> Result<PathBuf, Missing> {
-    Lookup::current().find()
+    look().map(|kept| kept.data)
 }
 
-/// The data folder the loaders read in this run (`Lookup::data_dir`): the three binaries' one
-/// lookup.
+/// A look now (`find`), its answer kept when it found the files.
+fn look() -> Result<Kept, Missing> {
+    let answer = Lookup::current().look();
+    if let Ok(kept) = &answer {
+        *KEPT.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(kept.clone());
+    }
+    answer
+}
+
+/// The answer kept for this run's lookup, with nothing looked at on the disk, else a look now (`find`): what
+/// the window's thread asks once the run has looked (#1026).
+pub fn found() -> Result<Kept, Missing> {
+    kept_for(&Lookup::current()).map_or_else(look, Ok)
+}
+
+/// `KEPT`'s answer, when it is `lookup`'s.
+fn kept_for(lookup: &Lookup) -> Option<Kept> {
+    KEPT.read().unwrap_or_else(|poisoned| poisoned.into_inner()).as_ref().filter(|k| k.lookup == *lookup).cloned()
+}
+
+/// The data folder the loaders read in this run, the three binaries' one lookup: the one the run found
+/// (`found`), or when no place has the files, the folder that should (`Lookup::data_dir`).
 pub fn data_dir() -> PathBuf {
-    Lookup::current().data_dir()
+    found().map_or_else(|missing| missing.expected, |kept| kept.data)
 }
 
-/// A file or folder made from the disc in this run (`Lookup::converted`).
+/// A file or folder made from the disc in this run: from the kept folders (`Kept::converted`), or from every
+/// place when the run has found no copy (`Lookup::converted`).
 pub fn converted(sub: &str) -> Option<PathBuf> {
-    Lookup::current().converted(sub)
+    let lookup = Lookup::current();
+    match kept_for(&lookup) {
+        Some(kept) => kept.converted(sub),
+        None => lookup.converted(sub),
+    }
 }
 
 /// Where a player's copy is in this run: BF_GAME_DIR's folder, the setup's, else `game` beside the exe
@@ -644,6 +714,34 @@ mod tests {
         // (each file on its own: a movie only the crate's folder has is found there)
         touch(&manifest.join("../decompiled/movies/menuBack/0001.jpg"));
         assert_eq!(l.converted("movies/menuBack"), Some(manifest.join("../decompiled").join("movies/menuBack")));
+    }
+
+    /// What a look keeps (#1026): the converted folders of the copy's place, there or not yet, and of the
+    /// places after it that are there; none of a place before it, which has no copy (one of them may be a
+    /// network folder that can't be reached).
+    #[test]
+    fn what_a_look_keeps() {
+        let s = scratch("kept");
+        let (chosen, exe, manifest) = (s.0.join("share"), s.0.join("rel"), s.0.join("repo/viewer"));
+        let l = Lookup { hook: None, game: None, chosen: Some(chosen.clone()), exe_dir: Some(exe.clone()), manifest: Some(manifest.clone()),
+                         work: Some(s.0.join("cwd")) };
+        assert!(l.look().is_err(), "no copy yet");
+        touch(&exe.join("game/data").join(KEY));
+        // (the setup's folder, before the copy's place, has converted files and no copy)
+        touch(&chosen.join("converted/movies/credits/0001.jpg"));
+        // (a later place's folder, which is there)
+        touch(&manifest.join("../decompiled/movies/menuBack/0001.jpg"));
+        let kept = l.look().unwrap();
+        assert_eq!((&kept.data, kept.source), (&exe.join("game").join("data"), Source::Exe));
+        assert_eq!(kept.converted("movies/credits"), None, "not a place before the copy's");
+        assert_eq!(kept.converted("movies/menuBack"), Some(manifest.join("../decompiled").join("movies/menuBack")));
+        // (the copy's own folder, made after the look)
+        touch(&exe.join("game/converted/movies/credits/0001.jpg"));
+        assert_eq!(kept.converted("movies/credits"), Some(exe.join("game").join("converted").join("movies/credits")));
+        // (the setup's folder with a copy of its own is then the copy's place, ahead of the exe's)
+        touch(&chosen.join("data").join(KEY));
+        let kept = l.look().unwrap();
+        assert_eq!((kept.source, kept.converted("movies/credits")), (Source::Chosen, Some(chosen.join("converted").join("movies/credits"))));
     }
 
     /// The parts of a found copy: none missing for a whole one, each said when it isn't there, the
