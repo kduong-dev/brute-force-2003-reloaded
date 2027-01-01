@@ -614,6 +614,9 @@ fn pilots_seat(commands: &mut Commands, seat: PilotsSeat, drawn: Ring) {
     if let Some(model) = s.model() {
         let from = frame.compute_affine().inverse().transform_point3(feet + Vec3::Y * player.height);
         ship_seats::sit(&mut player, (root, model), 0, frame, Some(from), true, first.is_on());
+        // (the picture is the ship's from outside from this frame on: the seat's prompt and its ring have no place in it)
+        panel.prompt = None;
+        panel.ring = Ring::default();
     }
     player.use_held = false;
     player.leave_scope();
