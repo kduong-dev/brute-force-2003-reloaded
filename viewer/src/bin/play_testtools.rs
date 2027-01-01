@@ -903,7 +903,8 @@ impl std::fmt::Debug for FreeCam {
 ///    BF_TEST_SCENERY_PLACE=<s>[,<level>:<piece>[,<x>,<z>[,<yaw>[,<height>]]]]: the scenery
 ///    menu's click (the picked piece at the crosshair), that piece at the crosshair, or that piece
 ///    put at x, z, `height` m up (it hangs there); each placed once its archive is loaded and
-///    it's built.
+///    it's built. BF_TEST_SCENERY_FAIL=<level>[,<level>...] (#1045, play_testscenery.rs): those levels'
+///    archives fail to load, as a broken one does; BF_TEST_SCENERY_HANG, the same, never finish.
 ///  - BF_TEST_SKY_MENU / BF_TEST_MUSIC_MENU / BF_TEST_LEVEL_MENU=<s>: Y / U / L (the menu opens).
 ///  - BF_TEST_SKY=<s>,<level|none|map>: that level's sky (by its archive's name, e.g. sdm_e10),
 ///    none, or the map's own.
@@ -1957,10 +1958,10 @@ struct Spawn {
     at: Option<(Vec2, Option<f32>, Option<f32>)>,
     /// the level placement it is spawned from (its weapons and personality)
     placed: Option<bf_viewer::bf::character_type::Placement>,
-    /// made by the map editor's selection (#187, play_editor_select.rs): the NPC number it keeps (an
-    /// undo or a redo makes it again as it was; None: a paste, a new one) and the number it's listed
-    /// under in `Placements`
-    again: Option<(Option<u32>, u32)>,
+    /// made by the map editor's selection (#187, play_editor_select.rs) or by a map file's load (#188): the
+    /// NPC number it keeps and its place in its listing (an undo or a redo makes it again as it was, a load
+    /// as it was saved; None: a paste, a new one), and the number it's listed under in `Placements`
+    again: Option<(Option<(u32, Vec3)>, u32)>,
     /// the gun it holds in place of its own (#629, play_gun_choice.rs: the NPC tool's, the hook's, or
     /// the one an NPC made again had); a `Game::weapons` key
     gun: Option<u32>,
@@ -2198,17 +2199,23 @@ pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
         let super::editor::Thing::Npc { id, kind, team, fight, follow, frozen, placement, weapon } = r.thing else { continue };
         let placed = placement.and_then(|p| game.0.placements.iter().find(|q| q.name == p).cloned());
         spawns.push(Spawn { kind, place: None, team, fight, follow, frozen, at: Some((r.at.xz(), Some(r.at.y + STEP_UP), Some(r.yaw))), placed,
-                            again: Some((r.same.then_some(id), r.id)), gun: weapon, loadout: None });
+                            again: Some((r.same.then_some((id, r.at)), r.id)), gun: weapon, loadout: None });
     }
     let log = std::env::var("BF_TOOLS_LOG").is_ok();
     let (origin, dir) = crosshair(&player, &tools);
     for Spawn { kind, place, team, fight, follow, frozen, at, placed, again, gun, loadout } in spawns {
         let ground = match at {
             // (#674) a place past the edge of a map that ends at its ground (an NPC put down before the ground was made
-            // smaller, made again from its map file) on the ground inside it, not in the void (play_editor_edge.rs)
-            Some((p, from, _)) => Some(super::editor_edge::onto_ground(p, world::Body::Character).unwrap_or_else(|| {
-                Vec3::new(p.x, floor_y(p.x, p.y, from.unwrap_or(player.position.y + GROUND + 50.0), world::Body::Character), p.y)
-            })),
+            // smaller, made again from its map file) on the ground inside it, not in the void (play_editor_edge.rs); one
+            // on something that stands there, a rock or a platform, stays on it (#1022, #1045: any place out there was
+            // brought onto the ground, however good its floor)
+            Some((p, from, _)) => {
+                let floor = floor_y(p.x, p.y, from.unwrap_or(player.position.y + GROUND + 50.0), world::Body::Character);
+                // (its place's own height, a step under `from`, for one the selection makes again; the hook's height is only
+                // where the floor is looked for from)
+                let feet = from.filter(|_| again.is_some()).map_or(floor, |y| y - STEP_UP);
+                Some(super::editor_edge::off_void(Vec3::new(p.x, feet, p.y), None, world::Body::Character).unwrap_or(Vec3::new(p.x, floor, p.y)))
+            }
             None => ground_point(origin, dir),
         };
         let Some(ground) = ground else {
@@ -2221,7 +2228,7 @@ pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
         // it isn't spawned, saying so; one the selection asked for is told back, `Asks::unmade`: #188's
         // review)
         let id = match again.and_then(|a| a.0) {
-            Some(n) => {
+            Some((n, _)) => {
                 tools.reserve_npcs_up_to(n);
                 Some(n)
             }
@@ -2297,7 +2304,10 @@ pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
             status.message = Some((format!("Spawned {label}"), MESSAGE_TIME));
         }
         let thing = super::editor::Thing::Npc { id, kind, team, fight, follow, frozen, placement: placed.as_ref().map(|pl| pl.name), weapon: gun };
-        placements.add_as(number, thing, feet, m.yaw, false, None);
+        // (one made again keeps its place in its listing, as an object made again does (`place`), wherever it stands for
+        // now: with the piece under it left out of this map, a save still has it where it was, #1045)
+        let listed = again.and_then(|a| a.0).map_or(feet, |(_, at)| at);
+        placements.add_as(number, thing, listed, m.yaw, false, None);
         if squad_spawn.is_some() {
             squad_count += 1;
         }

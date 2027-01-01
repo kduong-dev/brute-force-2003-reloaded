@@ -43,9 +43,31 @@ between rounds).
   (FUN_00129470, FUN_00129530), no update runs and the pause waits (#569's review: the four had counted it through
   both, a brain or an NPC through neither).
 * **No opening delay** (the product owner's decision of 2026-12-20, from the takes: a clean window's first round comes
-  0.0-0.45 gt after the gate opens, median 0.18 s, n = 49, which is the type's npc in-time). `ai_fire` raises the gun, turns
-  it and fires on any target it is given; a lowered gun's first round waits the in-time (0.2 s for the squad, 0.3 s for
+  0.0-0.45 gt after the gate opens, median 0.18 s, n = 49, which is the type's npc in-time). `ai_fire` raises the gun (but
+  see the next point), turns it and fires on any target it is given; a lowered gun's first round waits the in-time (0.2 s for the squad, 0.3 s for
   Brutus, 0.4 s for the Shrike Heavy).
+* **No raise in a motion that lowers the gun** (#924). `ai_fire` and `hold_up` raise only while `can_aim` holds: a
+  reload, a crouch's or stand-up's transition, a switch, a dash, a dodge and the rest write char+0x7dc = 0 every frame,
+  and the game's raise writes 0 there too instead of starting the timer (FUN_00123ea0 at 0x123ec7-0x123ee0). The
+  brains' loop runs before the characters' ticks (FUN_000d9770 at 0xd9b4f, FUN_000d9840 at 0xd9d0b), so a raise starts
+  on the first step after the motion ends and counts up once. Before, it was started on every frame and lowered again by
+  the step (the log's "raises the gun" on each frame of a reload, 8 to 31 frames in a row). No round left in those
+  frames before, and none can in the game. The one motion the game raises out of is the dash: its MOTIONs' h_03e7a725
+  is MT_DASH, and FUN_00123ea0 asks that motion of them (the dash's way back to the run), so the dash ends. Not
+  modelled: an AI's raise waits for its dash to end.
+* **Move To runs while it sees** (#924, play_orders.rs `move_out`). It asks for the run (FUN_0004d970 mode 3) while a
+  contact's sight ray is clear, and for the dash (4) otherwise, as the game does for one enemy: ATTACK_MOVE_OUT
+  (FUN_00045990) for the one its goal was drawn for (the goal record's +0x58, 0x459e1-0x459fb), MOVE_OUT (FUN_00045fa0)
+  for the brain's target (brain+0xa0, 0x45fbe-0x45fe2). Before, it dashed all the way, a dash lowers the gun, and a
+  member barely fired until it arrived (take08's Hawk ran with the gun up and fired 7 rounds). Not as the game has it:
+  MOVE_OUT also asks that its target has been seen for over 0.5 s in a row since the goal started (the entry's +0x14:
+  FUN_00054950 adds dt to it while seen and zeroes it while not, 0x23f20 zeroes it at each goal start), which isn't
+  modelled (with an enemy taken as its target the goal that runs is ATTACK_MOVE_OUT, as take08's Hawk's was); and the
+  squad keeps no brain target, so any contact's ray counts (`Sensor::any_ray_clear`). The game's pick takes an identified
+  enemy with clear ray and muzzle bits over the one it kept (FUN_0004ab70, at 0x4a844), and that change draws
+  ATTACK_MOVE_OUT again for the new one (0x4aadd-0x4ab2d), so the two differ where the game's enemy has no clear ray
+  and every other clear ray is to one the pick can't take (muzzle line blocked, or not identified yet): Reloaded runs
+  there, the game dashes.
 * **An AI's trigger is the frame's answer** (#569's review). A brain posts the fire command only on the frames its check
   passes, and a command fires nothing while the gun rises (0x1225d7); the press kept through the raise is the player
   controller's alone (its +0xa1 bit 3, `FireState::pull` with `Player::controlled`). So `ai_fire` pulls no trigger while
@@ -174,12 +196,25 @@ in the frames the gate was asked (fight time), as the spec's are:
   and the riders', 0 of the squad's 404 rounds and the Shrikes' 380 came without a gate pass that frame or the one
   before (before the fix 3 of Hawk's, at 19.27, 21.60 and 25.40 s, each into Brutus in his line); the members' bolts
   hit no member but Tex, who stands in their line at the recipe's start (Fire At Will: 8, main's exe 1d5d8795 8 and
-  1 on Brutus). e34's four guards (213 rounds) and the tutorial's Red Hand in cover (the cover branch's run, 175
+  1 on Brutus). **Since #923** the corridor meets his head and his arms and a refused gun stays on its target: over 600 frames of the
+  four recipes the members hit him 0 times in Fire At Will (the build before it, 6671b585: 0), 17 in Stand Ground (4), 1 in Cover Me (7)
+  and 0 in Move To (0), each of them a round let go with the line to the Shrike's head clear, as the game lets it go. One run's count
+  turns on where the Shrike stands, so they were taken over eighteen: 85 before, 51 now ([verified.md](verified.md), its last entry). e34's four guards (213 rounds) and the tutorial's Red Hand in cover (the cover branch's run, 175
   rounds) fired none from a frame whose muzzle corridor read blocked: the Red Hand's two raises cut by a corridor
   refusal (28.67-28.87 s and 34.40-34.60 s) left no round, nor did h_1730a68c's refusals with its gun up (28.20,
   32.87 and 44.47 s). One round did go into cover: the Red Hand's at 17.87 s, which passed the gate with the corridor
   clear since 15.87 s and hit 0.8 m out as he moved behind the cover, the next frame reading blocked. Main does the same
   at that moment; the reviewer reads it as the corridor tested from a pose a frame older than the round's (not traced).
+* **The raise in motions, and Move To** (#924): the e34 staging above, the build before and after, `BF_SHOT_LOG=1`.
+  "raises the gun" lines: 130 -> 33 in Fire At Will, 210 -> 36 in Move To (`hawk,move,-67.78,-76.53@11.7`,
+  `BF_TEST_TRIGGER=4.0-5.5`), no run of them left; Fire At Will's rounds are the same (Shrike Heavy 41, Brutus 24, Flint
+  17, Hawk 27). On Move To, Hawk runs at 6.33 m/s where the dash was 6.81, and fires on the way: rounds at 13.80, 15.80
+  and 16.27 s, a reload 14.20-15.53 s between (before, one at 13.73 s and no more until she was at the point, 17.40 s in
+  both). Ordered at 3.5 s, with a clip still full: 5 rounds on the way against 3. A free camera
+  (`BF_TEST_FREECAM=12.5,-73.4,31,-92.2,149,-16`) shows her running and shooting where she sprinted without a shot. The
+  e34 guards' rounds are the same (63, 39, 57, 54) with 14 -> 10 raise lines; mp1 (`BF_MATCH=2,-,7`) has 139 -> 48, and
+  runs as before up to a bot's first shot after a crouch, a frame later (5.80 -> 5.87 s), then differs, as a
+  deathmatch does.
 * **The player's reload is main's**: Tex with the Bower 20, its clip at 3 and the trigger held 2.0-4.0 and 6.0-6.08 s
   (`BF_NO_SQUAD=1 "BF_TEST_WEAPON=Bower 20" BF_TEST_CLIP=3 BF_AMMO_LOG=1`): the last round at 6.13 s, the reload at the
   release, 6.20 s; the HUD's and the ammo log's lines the same as main's exe.
@@ -199,5 +234,6 @@ fires from the frame after (one frame); the CROUCH window's first 0.9 s with the
 modelled for the brains either. **The gun's pose in a pause:** the gate's refusal lowers the gun (char+0x7dc = 0,
 `FireState::lower`), and the game's is down through its pauses (todo/569 spec §3.6, beyond 60 m: take04_sheet t 11.0,
 11.8, 15.6 and 16.4), but Reloaded shows it up wherever the character turns to its refused target: the follow's
-`turned` (play.rs), the hold's and the walk's (play_orders.rs) and a brain's `m.aim` (play_brain.rs). Only the pose:
-no round leaves in a pause.
+`turned` (play.rs), the hold's and the walk's (play_orders.rs) and a brain's `m.aim` (play_brain.rs). It points at a follow
+camera's ray there, 5 degrees over the target, where the game's aim stays on the target (FUN_0004dd70), so it nods as each window
+opens and shuts (a gun refused by its muzzle corridor stays on the target since #923). Only the pose: no round leaves in a pause.

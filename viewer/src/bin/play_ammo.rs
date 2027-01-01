@@ -47,7 +47,8 @@
 //! BF_TEST_CROUCH_KEY=<s>[,<s>...] presses the
 //! crouch key (Z) once at each time (play.rs's crouch; its toggle, where BF_TEST_CROUCH holds
 //! it; both are lost while the skill says the character isn't free to act); BF_AMMO_LOG prints
-//! the reserve, each reload, dry shot, recharged round, top-up and the switch hint.
+//! the reserve, each reload, dry shot, recharged round, top-up and the switch hint ("up" says the
+//! gun is dry; the HUD draws the line only with nothing in reach, #969).
 //! (BF_TEST_KNOCK, which threw the player down, is retired with Reloaded's own knock-down: the
 //! game never knocks a squad member down, #471; `test_trigger` says so once if it is set.)
 //!
@@ -147,12 +148,14 @@ pub const NAME_FADE: f32 = 0.3;
 #[derive(Resource, Default)]
 pub struct HeldName(pub f32);
 
-/// The HUD's "[Y] switch to %s." is up. FUN_00120d40 posts it (message 0x52) where it would
-/// start a reload but the clip and the reserve are both empty: on the empty trigger cycle (the
-/// dry click) or at the release. In the takes it came 0.1-0.2 s after the last round (the
-/// Bower's tap released, the MK's and Minigun's held trigger at their next cycle), stayed, went
-/// with a switch away and was back on the switch back. A recharging gun posts 0x53 instead,
-/// which shows nothing (todo/50 take03 5.2 s).
+/// The gun in hand is dry, its clip and the ammo-type's reserve empty: the HUD's "[Y] switch to
+/// %s." is due (drawn only while nothing is in reach: play_hud.rs, #969). In the game the use
+/// prompt's widget asks each frame (FUN_000aad50: the gun in hand's clip, its reserve or
+/// ammo-regen, and a gun stowed; no click, release or timer), and nothing posts the line.
+/// Reloaded's timing is its own: up from the dry click or the release, where the takes showed it
+/// 0.1-0.2 s after the last round (the Bower's tap released, the MK's and Minigun's held trigger
+/// at their next cycle); it stayed, went with a switch away and was back on the switch back.
+/// A recharging gun has none (todo/50 take03 5.2 s).
 #[derive(Resource, Default)]
 pub struct SwitchHint(pub bool);
 
@@ -321,7 +324,8 @@ fn reload_and_dry_fire(mut player: ResMut<Player>, mut squad: ResMut<Squad>, mut
         let Some(l) = u.loaded.take() else { continue };
         let clicked = reload_or_click(u, &l, &mut reserve, log);
         // the player's switch hint: up at the dry click or the release, while the gun stays dry
-        // (not with a gun in the second hand: FUN_00120d40, which posts it, returns before that)
+        // (not with a gun in the second hand: both guns are in the hands then and none is stowed to
+        // switch to; an inference from FUN_000aad50, which asks for a gun in slot 1 or 2)
         if k == 0 {
             let dry = l.weapons.get(u.weapon).is_some_and(|w| w.def.ammo_regen <= 0.0 && reserve.get(w.def.ammo_type) == 0)
                 && u.ammo.get(u.weapon).is_some_and(|a| a[0] == 0 && a[1] == 0)
