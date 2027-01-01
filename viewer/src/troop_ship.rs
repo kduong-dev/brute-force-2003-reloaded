@@ -40,6 +40,7 @@ use crate::bf::collision::MATERIAL_SLIDE;
 use crate::bf::weapon::WeaponModel;
 use crate::ship_rooms::clip::{area, fan, less, less_all, within, Cell, Half, Vertex};
 use crate::ship_rooms::ramp::{lead_in, sides, turn, Ramp};
+use crate::ship_rooms::seats::Window;
 use crate::ship_rooms::skin::{Places, Skin, Stretches};
 use crate::ship_rooms::walls::{Face, Stops};
 use crate::ship_rooms::{no_slide, pieces, sheets, triangles, Sheet, Triangle, HOLLOW_METAL, WINDOW_GLASS};
@@ -91,6 +92,9 @@ pub const TRIM_MATERIAL: u32 = 0xF3A6_5FC0;
 const HOLD: (Vec3, Vec3) = (Vec3::new(-1.8, 2.2, -13.6), Vec3::new(1.8, 9.5, 2.8));
 /// Where the windscreen's middle plate is: the painted triangles that lie within these.
 const PANE: (Vec3, Vec3) = (Vec3::new(-2.1, 9.6, -15.0), Vec3::new(2.1, 11.0, -12.0));
+/// What the pilot looks out through: that plate, from the front corners of its foot to the front edge of the cockpit's ceiling, which is before its top, and
+/// as far to the sides as its upper corners are. Measured on the ship as it is drawn, which `tests` does again.
+pub const WINDOW: Window = Window { foot: (9.7, -14.6), top: (10.55, -12.05), side: (0.85, -12.05) };
 /// The skin that is also drawn from inside, seen from the cockpit over its dash: what reaches over this
 /// height and in front of this length.
 const LINING: (f32, f32) = (8.4, -11.5);

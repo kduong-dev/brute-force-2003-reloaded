@@ -1,6 +1,7 @@
 //! The pilot's HUD (#1036, under the vehicles epic #552): how fast he flies, how high over the ground, where to, how his craft stands to the
 //! horizon and what is left of its hull, while the player is at a chopper's sticks. There are two of them, one for each view, and P changes them
-//! with it.
+//! with it. At the controls of a large ship, the Atlas (#983) or the Phoenix (#982), he has the one from the cockpit on her windscreen, and from
+//! behind her none.
 //!
 //! **Reloaded's own**: the game has no flight and no HUD for one. What each shows and where is the product owner's choice of two drafts
 //! (2026-12-26, "1A" and "2A"), and that they look like the game's own HUD is his wish too:
@@ -19,6 +20,12 @@
 //! leans, and whatever share of that the view takes (play_vehicle_eyes.rs `Calm`). And it is no wider than the glass: it ends at the bars round the
 //! canopy's front pane (`front_pane`), which come between as he looks round.
 //!
+//! **On a large ship's windscreen** (`on_a_windscreen`) it is the same light with the same readings, closer together: whatever her pilot's height, it
+//! shows him 20 degrees from its sill to its top, and on the canopy the HUD takes up 39 (`Glass`). The heading is along the foot there, and the horizon
+//! lines go to the top: the Phoenix's shows 7 degrees over straight ahead, and with the heading up there the horizon would be gone as soon as her nose
+//! dips. The hover assist's words are over the height's scale, and the hull is left out, as the ships have no hit points yet. **Reloaded's own**, and the
+//! product owner's to change.
+//!
 //! **Every number is the flight's** (play_chopper.rs `Fleet::reading`): its speed across the ground, its lowest foot's height over the ground
 //! under it, its heading (north is the world's -z, **our own choice**: the game has no compass), its turn. The hull goes by the rules of the
 //! hummer's bar (play_vehicle_hud.rs `RideHud::hull`), a hundred when whole, with the flash at a hit and the red blink when low that the game's
@@ -30,7 +37,8 @@
 //!
 //! **It comes and goes with the ride's HUD** (play_vehicle_hud.rs), whose root its nodes hang under: it fades in with it over a second, is hidden
 //! where that is (the Squad Command menu, the map editor, the OPTIONS over the paused game), isn't made with the HUD off, and goes as the ride
-//! ends. The letterbox's fade doesn't reach a node like these, so they take it themselves. While it is up the body's bars and its weapon panel
+//! ends. (A large ship has no ride's HUD: there it has a root of its own, by the same rules.)
+//! The letterbox's fade doesn't reach a node like these, so they take it themselves. While it is up the body's bars and its weapon panel
 //! are out of the picture (play_hud_fade.rs `HudFade::aside`): the body takes no harm aboard and its gun is put away, and their corners are the
 //! craft's. In the cockpit the radar is too, as in the draft. The Squad Command menu has them back.
 //!
@@ -39,6 +47,7 @@
 use super::fonts::{Across, FontImages, BODY16};
 use super::hud_fade::{self, HudFade};
 use super::hud_shapes::{settled, Drawing, Letters, Making, Paint, Pen, Piece, Plane, Tint, NO_SIDE, SIDES};
+use super::ship_kit::Model;
 use super::vehicle_hud::{Hull, VehicleHudRoot};
 use super::vehicles::{Craft, VehicleControl};
 use super::*;
@@ -53,6 +62,35 @@ fn ahead() -> f32 {
 const GLOW: Pen = Pen::light(Tint::Green);
 const NUMBER: Pen = Pen::text(Tint::Orange);
 const WORDS: Pen = Pen::text(Tint::Pale);
+
+/// Where the pieces on the glass are, as a craft's windscreen has room for them (units of the 480-line screen from straight ahead, y down). All the rest of
+/// their measures is the same on each.
+#[derive(Clone, Copy, Debug)]
+struct Glass {
+    /// the heading's line
+    course: f32,
+    /// the middle of the two scales
+    scales: f32,
+    /// where the hover assist's words end, and how high their line is, which has the hull at its left for a craft that has one
+    foot: (f32, f32),
+    /// the part that the horizon lines are on, between the scales and clear of the heading
+    ladder: Rect,
+}
+
+/// The chopper's canopy: **our own**, the draft's places. A craft at its top speed has its nose 15 degrees down, and the horizon 122 units up.
+const CANOPY: Glass = Glass { course: -186.8, scales: 0.0, foot: (FOOT_HALF, 118.0), ladder: Rect { min: Vec2::new(-147.0, -170.0), max: Vec2::new(147.0, 104.0) } };
+/// The Phoenix's windscreen: what its pilots see out through, whatever their height, goes from 57 units over straight ahead to 101 under it.
+const PHOENIX: Glass = windscreen(17.0);
+/// The Atlas's: from 92 over to 68 under.
+const ATLAS: Glass = windscreen(-17.0);
+
+/// A large ship's windscreen with the middle of the scales `down` units under straight ahead: **our own**, a fit to the two there are, which are as high as
+/// this to within a few units (`the_windscreens_have_room`). The heading is at its foot, the horizon lines go to its top, and the hover assist's words are
+/// over the height's scale: see the module notes.
+const fn windscreen(down: f32) -> Glass {
+    let ladder = Rect { min: Vec2::new(-147.0, down - 73.0), max: Vec2::new(147.0, down + 51.0) };
+    Glass { course: down + 75.0, scales: down, foot: (SCALE_AT + 50.0, down - 66.5), ladder }
+}
 
 /// The scales on the glass: how far from the middle their lines are, how far up and down they go, how far out their long and their short marks
 /// go, and their figures' height. **Our own**, the draft's places: inside the front pane at every shape of the picture.
@@ -83,10 +121,9 @@ const SPEED: Scale = Scale { side: -1.0, per: 1.333, mark: 10, number: 20, unit:
 /// The height's: 21 m up and down.
 const HEIGHT: Scale = Scale { side: 1.0, per: 2.667, mark: 5, number: 10, unit: "m up" };
 
-/// The heading along the top of the glass: its middle, how far to either side it goes and units to a degree (60 degrees to either side, twice the
+/// The heading along the glass (`Glass::course`): how far to either side of its middle it goes and units to a degree (60 degrees to either side, twice the
 /// view's own breadth, so that a turn brings the next name in before the craft is there); from its line, how far up its numbers' foot is; and its box's
 /// half width and height.
-const COURSE_AT: f32 = -186.8;
 const COURSE_HALF: f32 = 113.0;
 const COURSE_PER: f32 = 1.889;
 const COURSE_LETTERS: f32 = 8.0;
@@ -102,18 +139,17 @@ const RUNG_EVERY: i32 = 5;
 const RUNG_LAST: i32 = 40;
 /// How far from the middle of the glass a line but the horizon's own is whole, and over how much more it goes: so there are three or four of them.
 const RUNGS_NEAR: (f32, f32) = (62.0, 26.0);
-/// The part of the glass the lines are on, and over how much of that they end: between the scales, the heading and the foot. A craft at its top speed has its
-/// nose 15 degrees down, and the horizon 122 units up.
-const LADDER: Rect = Rect { min: Vec2::new(-147.0, -170.0), max: Vec2::new(147.0, 104.0) };
+/// Over how much of the part of the glass the lines are on (`Glass::ladder`) they end.
 const LADDER_ENDS: f32 = 13.0;
 /// The dashes of a line under the horizon, and the gap between them, as a real one's are, to tell the ground from the sky by.
 const DASHES: (f32, f32) = (5.4, 3.2);
 
-/// The hull's line on the glass: its height, how far to either side it goes; its bar's half length and half height, and how high its letters are.
-const FOOT_AT: f32 = 118.0;
+/// The hull's line on the glass (`Glass::foot`): how far to either side it goes; its bar's half length and half height, and how high its letters are; and
+/// what it says while the craft keeps itself where it is.
 const FOOT_HALF: f32 = 113.0;
 const HULL_HALF: Vec2 = Vec2::new(29.0, 3.9);
 const FOOT_CAP: f32 = 7.6;
+const HOVERS: &str = "HOVER ASSIST";
 
 /// The arcs round the craft: their middle, how far out they are, how far round they go, how wide their frame is to either side and its channel. The
 /// draft has them 137 out round (0, 27) and 70 degrees long; so they were over the tips of a parked chopper's wings, which are 113 to 127 out from 82
@@ -168,18 +204,25 @@ const RESTS: f32 = 0.5;
 const ASSIST_FADE: f32 = 0.2;
 /// How often the log says what is shown (s).
 const LOG_EVERY: f32 = 0.5;
+/// How soon it is there on a large ship's windscreen once the pilot has sat down (s): as soon as with the ride's HUD, a chopper's (play_vehicle_hud.rs
+/// `faded`).
+const FADE_IN: f32 = 1.0;
 
 /// The pieces, each a node with a material of its own: the speed, the height, the heading, the horizon lines and the foot. The view from behind has the
 /// first three, and the hull in the corner.
 const PIECES: usize = 5;
 
-/// The pilot's HUD as it is up (none without a ride at a chopper's sticks).
+/// The pilot's HUD as it is up (none without a ride at a chopper's sticks or somebody at a large ship's controls).
 #[derive(Resource, Default)]
-struct PilotHud {
-    /// the ride's HUD's root its nodes hang under, and the nodes with their materials and what each has on it: its shapes, their plane, how strong
-    /// it is (None before its first picture)
+pub(super) struct PilotHud {
+    /// the root its nodes hang under, the ride's HUD's or a large ship's own (`WindscreenRoot`), and the nodes with their materials and what each has on it: its
+    /// shapes, their plane, how strong it is (None before its first picture)
     root: Option<Entity>,
     nodes: Vec<(Entity, Handle<Piece>, Option<(Drawing, Plane, f32)>)>,
+    /// it is a large ship's, how far it has faded in there (0 to 1; a chopper's goes by the ride's HUD's), and whether this picture has it
+    ship: bool,
+    level: f32,
+    shown: bool,
     /// the letters, made once and kept, and those being made
     letters: Option<Letters>,
     making: Option<Making>,
@@ -194,6 +237,106 @@ struct PilotHud {
 /// A node of the pilot's HUD.
 #[derive(Component)]
 struct FlightPiece;
+
+/// The root of the HUD on a large ship's windscreen, which has no ride's HUD to hang under.
+#[derive(Component)]
+struct WindscreenRoot;
+
+/// The nodes of the pilot's HUD as a system has them.
+type Nodes<'w, 's> = Query<'w, 's, (&'static mut Node, &'static mut Visibility), With<FlightPiece>>;
+
+impl PilotHud {
+    /// Whether the picture has it on a large ship's windscreen, with its heading where the HUD's message line is else (play_hud.rs `update_message`).
+    pub(super) fn takes_the_message_line(&self) -> bool {
+        self.ship && self.shown
+    }
+
+    /// Has the letters made, on a thread of their own, if nothing of them is there: begun with a map that has a craft to fly, so that the first to get into one
+    /// doesn't wait for them.
+    fn begin(&mut self, fonts: Option<&FontImages>, images: &Assets<Image>) {
+        if self.letters.is_none() && self.making.is_none() {
+            let atlas = fonts.and_then(|f| f.of(&BODY16)).and_then(|h| images.get(&h).cloned());
+            self.making = atlas.map(|a| Letters::begin(&BODY16, a));
+        }
+    }
+
+    /// Made new under `root`, a large ship's or the ride's HUD's: its nodes are there from the next frame on. Not without the letters.
+    fn make(&mut self, (root, ship): (Entity, bool), commands: &mut Commands, images: &mut Assets<Image>, pieces: &mut Assets<Piece>) {
+        if let Some(making) = self.making.take() {
+            self.letters = making.done(images);
+        }
+        let Some(letters) = &self.letters else {
+            warn_once!("the pilot's HUD has no letters: the body font's atlas isn't there, so it isn't drawn");
+            return;
+        };
+        let new: Vec<_> = (0..PIECES).map(|_| {
+            let piece = pieces.add(Piece::new(letters));
+            let node = commands.spawn((FlightPiece, MaterialNode(piece.clone()), Visibility::Hidden, Node { position_type: PositionType::Absolute, ..default() }, ChildOf(root))).id();
+            (node, piece, None)
+        }).collect();
+        *self = PilotHud { root: Some(root), ship, nodes: new, letters: self.letters.take(), ..default() };
+    }
+
+    /// It is gone, all but its letters; and what had given way to it is back.
+    fn end(&mut self, fade: &mut HudFade) {
+        *self = PilotHud { letters: self.letters.take(), making: self.making.take(), ..default() };
+        fade.aside = (0.0, 0.0);
+    }
+
+    /// What it shows `dt` s after the last frame of a craft that is turned `turn`, whose instruments read `flight` and whose hull is `hull`.
+    fn read(&mut self, turn: Quat, flight: &chopper::Reading, hull: Option<Hull>, dt: f32) -> Shown {
+        let (heading, speed) = (compass(vehicles::heading_yaw(turn * Vec3::NEG_Z)), flight.speed * KMH);
+        let to = if flight.hovers { 1.0 } else { 0.0 };
+        self.assist += (to - self.assist).clamp(-dt / ASSIST_FADE, dt / ASSIST_FADE);
+        Shown {
+            speed: (speed, self.speed.step(speed, None, dt)),
+            height: flight.height.map(|h| (h, self.height.step(h, None, dt))),
+            heading: (heading, self.heading.step(heading, Some(360.0), dt)),
+            up: turn.inverse() * Vec3::Y,
+            hull,
+            assist: self.assist,
+        }
+    }
+
+    /// Draws the frame's pieces `laid`, `strength` strong, in a picture that goes `half` units to either side of its middle: each on its node, where that
+    /// is now; one that isn't there is hidden.
+    fn draw(&mut self, laid: [Laid; PIECES], strength: f32, half: Vec2, nodes: &mut Nodes, pieces: &mut Assets<Piece>) {
+        for ((node, piece, has), laid) in self.nodes.iter_mut().zip(laid) {
+            let Ok((mut node, mut visible)) = nodes.get_mut(*node) else { continue };
+            let there = laid.filter(|_| strength > 0.0).and_then(|(drawing, plane, on)| Some((drawing, plane, seen(on, plane.from_picture, half)?)));
+            let want = if there.is_some() { Visibility::Inherited } else { Visibility::Hidden };
+            if *visible != want {
+                *visible = want;
+            }
+            let Some((drawing, plane, at)) = there else { continue };
+            let share = |v: f32, half: f32| Val::Percent(v / (2.0 * half) * 100.0);
+            let place = [share(at.min.x + half.x, half.x), share(at.min.y + half.y, half.y), share(at.width(), half.x), share(at.height(), half.y)];
+            if [node.left, node.top, node.width, node.height] != place {
+                [node.left, node.top, node.width, node.height] = place;
+            }
+            // (written, and so sent to the renderer, only where it isn't as it was: nothing of it moves in a paused game)
+            let drawn = (drawing, plane, strength);
+            if has.as_ref() != Some(&drawn) {
+                if let Some(piece) = pieces.get_mut(&*piece) {
+                    piece.draw(&drawn.0, &drawn.1, drawn.2);
+                }
+                *has = Some(drawn);
+            }
+        }
+    }
+
+    /// BF_VEHICLE_LOG: what it shows, every LOG_EVERY s: `shown`, read from `flight`, `on` the glass or not.
+    fn say(&mut self, now: f32, on: &str, shown: &Shown, flight: &chopper::Reading) {
+        if now < self.log_at || std::env::var("BF_VEHICLE_LOG").is_err() {
+            return;
+        }
+        self.log_at = now + LOG_EVERY;
+        println!("t {now:.2}: flight HUD {on}: {:.1} km/h, {} over the ground, heading {:.1}, nose {:+.1}, bank {:+.1}, {}{}", shown.speed.0,
+                 flight.height.map_or("nothing".into(), |h| format!("{h:.1} m")), shown.heading.0,
+                 (-shown.up.z).atan2(shown.up.x.hypot(shown.up.y)).to_degrees(), (-shown.up.x).atan2(shown.up.y).to_degrees(),
+                 shown.hull.map_or("no hull".into(), |h| format!("hull {}{}", percent(h.share), if h.red { ", red" } else { "" })), if flight.hovers { ", hover assist" } else { "" });
+    }
+}
 
 /// A number as its figures show it (`Figures::step`): how fast it changes (whole numbers a second), what it was, what is shown and for how long.
 #[derive(Default, Debug)]
@@ -272,49 +415,48 @@ fn marks(heading: f32, half: f32, per: f32) -> impl Iterator<Item = (f32, Option
     (from..=to).map(move |n| ((n as f32 * 10.0 - heading) * per, (n % 3 == 0).then_some((n * 10).rem_euclid(360))))
 }
 
-/// A scale on the glass at `value` (None: its line and an empty box), its box's figures those of `figures`: its line with its ends turned out, its
-/// marks and their numbers, the box over its middle with an arrow at the line, and its unit under it.
-fn scale(l: &Letters, s: &Scale, value: Option<(f32, f32)>) -> Drawing {
+/// A scale on the glass at `value` (None: its line and an empty box), its box's figures those of `figures`, its middle at the height `middle`: its line with
+/// its ends turned out, its marks and their numbers, the box over its middle with an arrow at the line, and its unit under it.
+fn scale(l: &Letters, s: &Scale, value: Option<(f32, f32)>, middle: f32) -> Drawing {
     let mut d = Drawing::default();
     let (x, out) = (s.side * SCALE_AT, s.side);
     let across = if out > 0.0 { Across::Left } else { Across::Right };
-    d.line(Vec2::new(x, -SCALE_HALF), Vec2::new(x, SCALE_HALF), 0.55, GLOW.times(0.95));
-    for y in [-SCALE_HALF, SCALE_HALF] {
+    d.line(Vec2::new(x, middle - SCALE_HALF), Vec2::new(x, middle + SCALE_HALF), 0.55, GLOW.times(0.95));
+    for y in [middle - SCALE_HALF, middle + SCALE_HALF] {
         d.line(Vec2::new(x, y), Vec2::new(x + out * 4.6, y), 0.55, GLOW.times(0.95));
     }
     if let Some((value, _)) = value {
         let reach = SCALE_HALF / s.per;
         for n in (((value - reach) / s.mark as f32).ceil() as i32).max(0)..=((value + reach) / s.mark as f32).floor() as i32 {
-            let (number, y) = (n * s.mark, (value - (n * s.mark) as f32) * s.per);
-            let near = ((SCALE_HALF - y.abs()) / 7.0).clamp(0.0, 1.0);
+            let (number, off) = (n * s.mark, (value - (n * s.mark) as f32) * s.per);
+            let (y, near) = (middle + off, ((SCALE_HALF - off.abs()) / 7.0).clamp(0.0, 1.0));
             let named = number % s.number == 0;
             let (long, half, strong) = if named { (MARKS.0, 0.5, 0.95) } else { (MARKS.1, 0.4, 0.7) };
             d.line(Vec2::new(x, y), Vec2::new(x + out * long, y), half, GLOW.times(strong * near));
             if named {
                 // (gone before it touches the box)
-                let clear = ((y.abs() - BOX_HALF.y - SCALE_CAP * 0.5 - 1.0) / 4.0).clamp(0.0, 1.0);
+                let clear = ((off.abs() - BOX_HALF.y - SCALE_CAP * 0.5 - 1.0) / 4.0).clamp(0.0, 1.0);
                 d.write(l, &number.to_string(), Vec2::new(x + out * 9.0, y + SCALE_CAP * 0.39), SCALE_CAP, across, GLOW.times(0.85 * near * clear), None);
             }
         }
     }
-    let at = Vec2::new(x + out * (BOX_OFF + BOX_HALF.x), 0.0);
+    let at = Vec2::new(x + out * (BOX_OFF + BOX_HALF.x), middle);
     let cut = if out > 0.0 { [0.0, BOX_CUT, 0.0, BOX_CUT] } else { [BOX_CUT, 0.0, BOX_CUT, 0.0] };
     d.boxed(at, BOX_HALF, cut, GLOW.with(Paint::LightFrame));
     match value {
-        Some((_, figures)) => d.roll(l, figures, 1, None, at + Vec2::Y * BOX_CAP * 0.42, BOX_CAP, Across::Centre, GLOW, (-BOX_HALF.y + 1.6, BOX_HALF.y - 1.6)),
+        Some((_, figures)) => d.roll(l, figures, 1, None, at + Vec2::Y * BOX_CAP * 0.42, BOX_CAP, Across::Centre, GLOW, (at.y - BOX_HALF.y + 1.6, at.y + BOX_HALF.y - 1.6)),
         None => d.line(at - Vec2::X * 5.0, at + Vec2::X * 5.0, 0.8, GLOW),
     }
-    d.arrow(Vec2::new(x - out * 4.8, 0.0), Vec2::X * -out, 4.8, 3.6, GLOW);
+    d.arrow(Vec2::new(x - out * 4.8, middle), Vec2::X * -out, 4.8, 3.6, GLOW);
     // (under the line's own foot: further out it would be over the canopy's frame, as those whose eyes are furthest back have that)
-    d.write(l, s.unit, Vec2::new(x, SCALE_HALF + 9.6), 6.8, Across::Centre, GLOW.times(0.9), None);
+    d.write(l, s.unit, Vec2::new(x, middle + SCALE_HALF + 9.6), 6.8, Across::Centre, GLOW.times(0.9), None);
     d
 }
 
-/// The heading along the top of the glass: its line, its marks and names over it, thinning out to its ends, the heading in a box in its middle and an arrow
-/// at the line.
-fn course(l: &Letters, (heading, figures): (f32, f32)) -> Drawing {
+/// The heading along the glass, its line at the height `y`: its marks and names over that, thinning out to its ends, the heading in a box in its middle and
+/// an arrow at the line.
+fn course(l: &Letters, (heading, figures): (f32, f32), y: f32) -> Drawing {
     let mut d = Drawing::default();
-    let y = COURSE_AT;
     // (its line in three, thinner at the ends, as nothing else of it is there)
     for (a, b, strong) in [(-COURSE_HALF, -COURSE_HALF + 14.0, 0.45), (-COURSE_HALF + 14.0, COURSE_HALF - 14.0, 0.95), (COURSE_HALF - 14.0, COURSE_HALF, 0.45)] {
         d.line(Vec2::new(a, y), Vec2::new(b, y), 0.5, GLOW.times(strong));
@@ -339,9 +481,10 @@ fn course(l: &Letters, (heading, figures): (f32, f32)) -> Drawing {
 
 /// The horizon lines for a craft whose frame has the world's up at `up`, and how far they are turned (radians, clockwise): the horizon's, on the
 /// world's own, and one every `RUNG_EVERY` degrees over it and, in dashes, under it, each with its number and its ends turned toward the horizon. A line at
-/// `e` degrees is where the glass has what is `e` degrees over the horizon straight over the middle of it.
-fn ladder(l: &Letters, up: Vec3) -> (Drawing, f32) {
+/// `e` degrees is where the glass has what is `e` degrees over the horizon straight over the middle of it. None that can't be on the part `on` of the glass.
+fn ladder(l: &Letters, up: Vec3, on: Rect) -> (Drawing, f32) {
     let mut d = Drawing::default();
+    let far = on.min.length().max(on.max.length());
     let level = up.x.hypot(up.y);
     let nose = (-up.z).atan2(level);
     for e in (-RUNG_LAST / RUNG_EVERY..=RUNG_LAST / RUNG_EVERY).map(|n| n * RUNG_EVERY) {
@@ -350,7 +493,7 @@ fn ladder(l: &Letters, up: Vec3) -> (Drawing, f32) {
             continue;
         }
         let y = -over.tan() * ahead();
-        if y.abs() > LADDER.min.length() {
+        if y.abs() > far {
             continue;
         }
         let (inner, outer) = if e == 0 { HORIZON } else { RUNGS };
@@ -375,16 +518,16 @@ fn ladder(l: &Letters, up: Vec3) -> (Drawing, f32) {
     (d, up.x.atan2(up.y))
 }
 
-/// The foot of the glass: the hull (if it has one), its word, its bar in the game's bar frame and its number, all red while the ride's HUD's bar
-/// would be, and the fill white for a moment at a hit; and the hover assist's words, `assist` strong.
-fn foot(l: &Letters, hull: Option<&Hull>, assist: f32) -> Drawing {
+/// The hull's line on the glass, `at` (`Glass::foot`): the hull (if it has one), its word, its bar in the game's bar frame and its number, all red while the
+/// ride's HUD's bar would be, and the fill white for a moment at a hit; and the hover assist's words, `assist` strong.
+fn foot(l: &Letters, hull: Option<&Hull>, assist: f32, (right, y): (f32, f32)) -> Drawing {
     let mut d = Drawing::default();
-    d.write(l, "HOVER ASSIST", Vec2::new(FOOT_HALF, FOOT_AT + 2.9), FOOT_CAP, Across::Right, GLOW.times(assist), None);
+    d.write(l, HOVERS, Vec2::new(right, y + 2.9), FOOT_CAP, Across::Right, GLOW.times(assist), None);
     let Some(hull) = hull else { return d };
     d.flash = hull.flash;
     let pen = if hull.red { Pen::light(Tint::Red) } else { GLOW };
     let fill = if hull.red { pen } else { Pen::light(Tint::Flash) };
-    let (word, y) = ("HULL", FOOT_AT);
+    let word = "HULL";
     d.write(l, word, Vec2::new(-FOOT_HALF, y + 2.9), FOOT_CAP, Across::Left, pen, None);
     let at = Vec2::new(-FOOT_HALF + l.wide(word, FOOT_CAP) + 5.0 + HULL_HALF.x, y);
     d.framed(at, HULL_HALF, (6.4, 1.1, 3.4), pen.with(Paint::LightFrame).times(0.95));
@@ -461,15 +604,18 @@ fn corner(l: &Letters, hull: &Hull) -> Drawing {
 /// (`Plane::turn`, `within`, `softly`), and the part of the plane it is on. None for one the view hasn't.
 type Laid = Option<(Drawing, Plane, Rect)>;
 
-/// The HUD on the glass, which is `plane` (`on_glass`, `front_pane`).
-fn on_the_glass(l: &Letters, s: &Shown, plane: Plane) -> [Laid; PIECES] {
-    let beside = |side: f32| Rect::from_corners(Vec2::new(side * (SCALE_AT - 14.0), -SCALE_HALF - 8.0), Vec2::new(side * (SCALE_AT + 50.0), SCALE_HALF + 20.0));
-    let (lines, turn) = ladder(l, s.up);
-    [Some((scale(l, &SPEED, Some(s.speed)), plane, beside(-1.0))),
-     Some((scale(l, &HEIGHT, s.height), plane, beside(1.0))),
-     Some((course(l, s.heading), plane, Rect::new(-COURSE_HALF - 8.0, COURSE_AT - 30.0, COURSE_HALF + 8.0, COURSE_AT + 15.0))),
-     Some((lines, Plane { turn, within: LADDER, softly: LADDER_ENDS, ..plane }, LADDER)),
-     Some((foot(l, s.hull.as_ref(), s.assist), plane, Rect::new(-FOOT_HALF - 8.0, FOOT_AT - 14.0, FOOT_HALF + 8.0, FOOT_AT + 14.0)))]
+/// The HUD on the glass `g`, which is `plane` (`on_glass`, `front_pane`).
+fn on_the_glass(l: &Letters, s: &Shown, plane: Plane, g: &Glass) -> [Laid; PIECES] {
+    let beside = |side: f32| Rect::from_corners(Vec2::new(side * (SCALE_AT - 14.0), g.scales - SCALE_HALF - 8.0),
+                                                Vec2::new(side * (SCALE_AT + 50.0), g.scales + SCALE_HALF + 20.0));
+    let (lines, turn) = ladder(l, s.up, g.ladder);
+    let (right, foot_at) = g.foot;
+    let left = if s.hull.is_some() { -FOOT_HALF } else { right - l.wide(HOVERS, FOOT_CAP) };
+    [Some((scale(l, &SPEED, Some(s.speed), g.scales), plane, beside(-1.0))),
+     Some((scale(l, &HEIGHT, s.height, g.scales), plane, beside(1.0))),
+     Some((course(l, s.heading, g.course), plane, Rect::new(-COURSE_HALF - 8.0, g.course - 30.0, COURSE_HALF + 8.0, g.course + 15.0))),
+     Some((lines, Plane { turn, within: g.ladder, softly: LADDER_ENDS, ..plane }, g.ladder)),
+     Some((foot(l, s.hull.as_ref(), s.assist, g.foot), plane, Rect::new(left - 8.0, foot_at - 14.0, right + 8.0, foot_at + 14.0)))]
 }
 
 /// The HUD round the craft, on the picture's own plane.
@@ -535,6 +681,21 @@ fn front_pane(bars: impl Iterator<Item = (Vec3, [Vec3; 3], Vec3)>, eye: Vec3) ->
     sides
 }
 
+/// The bars beside the windscreen of a large ship that the light comes before as her pilot looks round, as `cockpit::bars` has a canopy's: in the Phoenix the
+/// two posts beside the front pane, each by its edge that is nearest to that and furthest in the room. The Atlas's windscreen goes on for twice as far as
+/// the HUD does (`the_windscreens_have_room`).
+fn posts(model: Model) -> Vec<(Vec3, [Vec3; 3], Vec3)> {
+    use bf_viewer::phoenix::cockpit::{post, GLASS, POST};
+    let (low, high) = GLASS.high;
+    match model {
+        Model::Atlas => vec![],
+        Model::Phoenix => {
+            let [edge, ..] = post(1, POST.1[2], (low + high) * 0.5);
+            [edge, edge.with_x(-edge.x)].map(|at| (at, [Vec3::X, Vec3::Z, Vec3::Y], Vec3::Z * (high - low) * 0.5)).to_vec()
+        }
+    }
+}
+
 /// The part of the picture, `half` units to either side of its middle, that shows the part `on` of a plane (`from_picture`): None where none of it does.
 fn seen(on: Rect, from_picture: Mat3, half: Vec2) -> Option<Rect> {
     let back = from_picture.inverse();
@@ -558,10 +719,12 @@ fn seen(on: Rect, from_picture: Mat3, half: Vec2) -> Option<Rect> {
     got.map(|r| r.intersect(Rect::from_center_half_size(Vec2::ZERO, half))).filter(|r| !r.is_empty())
 }
 
-/// The HUD's systems in the ride's schedule, after the ride's own HUD (play_vehicle_hud.rs), whose root and whose bar it takes.
+/// The HUD's systems: a chopper's in the ride's schedule, after the ride's own HUD (play_vehicle_hud.rs), whose root and whose bar it takes, and a large ship's
+/// in the ships', once the picture is from her pilot's eyes where they are now.
 pub fn plugin(app: &mut App) {
     app.init_resource::<PilotHud>()
-        .add_systems(vehicles::VehicleUpdate, update.after(super::vehicle_hud::update).run_if(in_state(AppState::Playing)));
+        .add_systems(vehicles::VehicleUpdate, update.after(super::vehicle_hud::update).run_if(in_state(AppState::Playing)))
+        .add_systems(ships::ShipsUpdate, on_a_windscreen.after(ship_seats::view).run_if(in_state(AppState::Playing)));
 }
 
 /// The pilot's HUD each frame (see the module notes): its nodes made under the ride's HUD's root in the first frame there is one, and its pieces drawn for
@@ -570,103 +733,109 @@ pub fn plugin(app: &mut App) {
 fn update(mut commands: Commands, mut own: ResMut<PilotHud>, (ctl, fleet, player, time): (Res<VehicleControl>, Res<chopper::Fleet>, Res<Player>, Res<Time>),
           (off, menu, cutscenes): (Res<hud::HudOff>, Res<squad_menu::SquadMenu>, Res<script::Cutscenes>), (fonts, cockpits): (Option<Res<FontImages>>, Res<cockpit::Cockpits>),
           mut images: ResMut<Assets<Image>>, mut pieces: ResMut<Assets<Piece>>, mut fade: ResMut<HudFade>, roots: Query<Entity, With<VehicleHudRoot>>,
-          windows: Query<&Window, With<PrimaryWindow>>, cam: Query<(&Transform, &Projection), With<MainCamera>>,
-          mut nodes: Query<(&mut Node, &mut Visibility), With<FlightPiece>>) {
+          windows: Query<&Window, With<PrimaryWindow>>, cam: Query<(&Transform, &Projection), With<MainCamera>>, mut nodes: Nodes) {
     let own = &mut *own;
     let flown = ctl.session.as_ref().filter(|s| !s.ending && s.craft == Craft::Chopper && !off.0);
     let up = flown.and_then(|s| Some((s, fleet.reading(s.vehicle.object as u32)?, roots.single().ok()?)));
-    // (the letters are begun with a map that has a chopper, so that the first to get into it doesn't wait for them)
-    if own.letters.is_none() && own.making.is_none() && (up.is_some() || fleet.on_map()) {
-        let atlas = fonts.and_then(|f| f.of(&BODY16)).and_then(|h| images.get(&h).cloned());
-        own.making = atlas.map(|a| Letters::begin(&BODY16, a));
+    if up.is_some() || fleet.on_map() {
+        own.begin(fonts.as_deref(), &images);
     }
     let Some((s, flight, root)) = up else {
-        if own.root.is_some() {
-            *own = PilotHud { letters: own.letters.take(), making: own.making.take(), ..default() };
-        }
-        if fade.aside != (0.0, 0.0) {
-            fade.aside = (0.0, 0.0);
+        if own.root.is_some() && !own.ship {
+            own.end(&mut fade);
         }
         return;
     };
     if own.root != Some(root) {
-        if let Some(making) = own.making.take() {
-            own.letters = making.done(&mut images);
-        }
-        let Some(letters) = &own.letters else {
-            warn_once!("the pilot's HUD has no letters: the body font's atlas isn't there, so it isn't drawn");
-            return;
-        };
-        let new: Vec<_> = (0..PIECES).map(|_| {
-            let piece = pieces.add(Piece::new(letters));
-            let node = commands.spawn((FlightPiece, MaterialNode(piece.clone()), Visibility::Hidden, Node { position_type: PositionType::Absolute, ..default() }, ChildOf(root))).id();
-            (node, piece, None)
-        }).collect();
-        *own = PilotHud { root: Some(root), nodes: new, letters: own.letters.take(), ..default() };
         // (the nodes are there from the next frame on, the ride's HUD's first with any strength)
+        own.make((root, false), &mut commands, &mut images, &mut pieces);
         return;
     }
-    let (dt, now) = (frame_dt(&time), player.sim_time);
     let turn = s.vehicle.place().to_scale_rotation_translation().1;
-    let heading = compass(vehicles::heading_yaw(turn * Vec3::NEG_Z));
-    let speed = flight.speed * KMH;
-    let to = if flight.hovers { 1.0 } else { 0.0 };
-    own.assist += (to - own.assist).clamp(-dt / ASSIST_FADE, dt / ASSIST_FADE);
-    let shown = Shown {
-        speed: (speed, own.speed.step(speed, None, dt)),
-        height: flight.height.map(|h| (h, own.height.step(h, None, dt))),
-        heading: (heading, own.heading.step(heading, Some(360.0), dt)),
-        up: turn.inverse() * Vec3::Y,
-        hull: s.hud.hull(),
-        assist: own.assist,
-    };
+    let shown = own.read(turn, &flight, s.hud.hull(), frame_dt(&time));
     // the view: from the pilot's eyes, or the chase's
     let glass = s.chase.eyes.seeing();
     let (Some(letters), Ok((view, Projection::Perspective(lens))), Ok(window)) = (&own.letters, cam.single(), windows.single()) else { return };
     let laid = if glass {
         let eye = s.vehicle.place().inverse().transform_point3(view.translation);
         let plane = Plane { from_picture: on_glass(view.rotation, turn, lens.fov), sides: front_pane(cockpit::bars(cockpits.spaces()), eye), ..default() };
-        on_the_glass(letters, &shown, plane)
+        on_the_glass(letters, &shown, plane, &CANOPY)
     } else {
         round_the_craft(letters, &shown)
     };
-    let half = Vec2::new(240.0 * window.width() / window.height().max(1.0), 240.0);
     let level = s.hud.level();
     let strength = hud_fade::drawn_level(level) * hud_fade::drawn_level(hud_fade::alpha_for(cutscenes.bars()));
-    for ((node, piece, has), laid) in own.nodes.iter_mut().zip(laid) {
-        let Ok((mut node, mut visible)) = nodes.get_mut(*node) else { continue };
-        let there = laid.filter(|_| strength > 0.0).and_then(|(drawing, plane, on)| Some((drawing, plane, seen(on, plane.from_picture, half)?)));
-        let want = if there.is_some() { Visibility::Inherited } else { Visibility::Hidden };
-        if *visible != want {
-            *visible = want;
-        }
-        let Some((drawing, plane, at)) = there else { continue };
-        let share = |v: f32, half: f32| Val::Percent(v / (2.0 * half) * 100.0);
-        let place = [share(at.min.x + half.x, half.x), share(at.min.y + half.y, half.y), share(at.width(), half.x), share(at.height(), half.y)];
-        if [node.left, node.top, node.width, node.height] != place {
-            [node.left, node.top, node.width, node.height] = place;
-        }
-        // (written, and so sent to the renderer, only where it isn't as it was: nothing of it moves in a paused game)
-        let drawn = (drawing, plane, strength);
-        if has.as_ref() != Some(&drawn) {
-            if let Some(piece) = pieces.get_mut(&*piece) {
-                piece.draw(&drawn.0, &drawn.1, drawn.2);
-            }
-            *has = Some(drawn);
-        }
-    }
+    own.draw(laid, strength, half_of(window), &mut nodes, &mut pieces);
     // (the Squad Command menu hides the ride's HUD and wants the body's own)
     let gone = if menu.up() { 0.0 } else { level };
     let aside = (gone, if glass { gone } else { 0.0 });
     if fade.aside != aside {
         fade.aside = aside;
     }
-    if now >= own.log_at && std::env::var("BF_VEHICLE_LOG").is_ok() {
-        own.log_at = now + LOG_EVERY;
-        println!("t {now:.2}: flight HUD {}: {speed:.1} km/h, {} over the ground, heading {heading:.1}, nose {:+.1}, bank {:+.1}, {}{}",
-                 if glass { "on the glass" } else { "round the craft" }, flight.height.map_or("nothing".into(), |h| format!("{h:.1} m")),
-                 (-shown.up.z).atan2(shown.up.x.hypot(shown.up.y)).to_degrees(), (-shown.up.x).atan2(shown.up.y).to_degrees(),
-                 shown.hull.map_or("no hull".into(), |h| format!("hull {}{}", percent(h.share), if h.red { ", red" } else { "" })), if flight.hovers { ", hover assist" } else { "" });
+    own.say(player.sim_time, if glass { "on the glass" } else { "round the craft" }, &shown, &flight);
+}
+
+/// How far the picture goes to either side of its middle (units of its 480 lines).
+fn half_of(window: &Window) -> Vec2 {
+    Vec2::new(240.0 * window.width() / window.height().max(1.0), 240.0)
+}
+
+/// The HUD on the windscreen of the large ship that the player flies, each frame: there while the picture is from his own eyes, so that P brings it with the
+/// view; from behind her he has none yet. It has faded in a second after he sat down, and the body's bars, its weapon panel and the radar give way to it
+/// as they do in a chopper's cockpit. Hidden where the chopper's is: under the Squad Command menu, in the map editor and under the OPTIONS of a paused game.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn on_a_windscreen(mut commands: Commands, mut own: ResMut<PilotHud>, (pilot, first, player, time): (Res<ship_flight::Pilot>, Res<first_person::FirstPerson>, Res<Player>, Res<Time>),
+                   (off, menu, hidden, cutscenes): (Res<hud::HudOff>, Res<squad_menu::SquadMenu>, Res<hud::HudHidden>, Res<script::Cutscenes>), fonts: Option<Res<FontImages>>,
+                   ships: Query<(), With<ship_flight::Station>>, mut images: ResMut<Assets<Image>>, mut pieces: ResMut<Assets<Piece>>, mut fade: ResMut<HudFade>,
+                   mut roots: Query<(Entity, &mut Visibility), (With<WindscreenRoot>, Without<FlightPiece>)>, windows: Query<&Window, With<PrimaryWindow>>,
+                   cam: Query<(&Transform, &Projection), With<MainCamera>>, mut nodes: Nodes) {
+    let own = &mut *own;
+    if !ships.is_empty() {
+        own.begin(fonts.as_deref(), &images);
+    }
+    let Some(((model, frame), flight)) = ship_seats::flown(&player).filter(|_| !off.0).zip(pilot.reading()) else {
+        if own.ship {
+            own.end(&mut fade);
+        }
+        for (root, _) in &roots {
+            commands.entity(root).despawn();
+        }
+        return;
+    };
+    let Ok((root, mut visible)) = roots.single_mut() else {
+        commands.spawn((hud::HudRoot, WindscreenRoot, Name::new("pilot's HUD"), GlobalZIndex(super::turret_hud::HUD_Z),
+                        Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() }));
+        return;
+    };
+    if own.root != Some(root) {
+        own.make((root, true), &mut commands, &mut images, &mut pieces);
+        return;
+    }
+    let want = if menu.up() || hidden.off_screen() { Visibility::Hidden } else { Visibility::Inherited };
+    if *visible != want {
+        *visible = want;
+    }
+    let dt = frame_dt(&time);
+    own.level = (own.level + dt / FADE_IN).min(1.0);
+    let shown = own.read(frame.rotation, &flight, None, dt);
+    let seen = first.in_seat().is_some();
+    let (Some(letters), Ok((view, Projection::Perspective(lens))), Ok(window)) = (&own.letters, cam.single(), windows.single()) else { return };
+    let laid = if seen {
+        let eye = frame.compute_affine().inverse().transform_point3(view.translation);
+        let plane = Plane { from_picture: on_glass(view.rotation, frame.rotation, lens.fov), sides: front_pane(posts(model).into_iter(), eye), ..default() };
+        on_the_glass(letters, &shown, plane, match model { Model::Atlas => &ATLAS, Model::Phoenix => &PHOENIX })
+    } else {
+        [const { None }; PIECES]
+    };
+    let strength = hud_fade::drawn_level(own.level) * hud_fade::drawn_level(hud_fade::alpha_for(cutscenes.bars()));
+    own.draw(laid, strength, half_of(window), &mut nodes, &mut pieces);
+    own.shown = seen && !menu.up();
+    let gone = if own.shown { own.level } else { 0.0 };
+    if fade.aside != (gone, gone) {
+        fade.aside = (gone, gone);
+    }
+    if seen {
+        own.say(player.sim_time, "on the glass", &shown, &flight);
     }
 }
 
@@ -712,7 +881,7 @@ mod tests {
             for (round, over) in [(0.0, 0.0), (35.0, -20.0), (-50.0, 10.0), (12.0, 30.0)] {
                 let view = craft * turned(round, over, 0.0);
                 let glass = on_glass(view, craft, fov);
-                let (lines, turn) = ladder(&l, craft.inverse() * Vec3::Y);
+                let (lines, turn) = ladder(&l, craft.inverse() * Vec3::Y, CANOPY.ladder);
                 let find = |p: Vec3| {
                     // (where the picture has it: units from its middle, y down)
                     let seen = view.inverse() * p;
@@ -731,7 +900,7 @@ mod tests {
                 }
             }
             // (and straight over the middle of the glass each line is a whole number of `RUNG_EVERY` degrees over it, or under it)
-            let (lines, turn) = ladder(&l, craft.inverse() * Vec3::Y);
+            let (lines, turn) = ladder(&l, craft.inverse() * Vec3::Y, CANOPY.ladder);
             for (a, _, _) in lines.lines().iter().filter(|(a, b, _)| a.y == b.y) {
                 let q = Vec2::from_angle(turn).rotate(Vec2::new(0.0, a.y));
                 let over = (craft * Vec3::new(q.x, -q.y, -ahead())).normalize().y.asin().to_degrees() / RUNG_EVERY as f32;
@@ -740,7 +909,7 @@ mod tests {
         }
         assert!(met > 60, "{met}");
         // (the nose 5 degrees down has the horizon where the nose 5 up has the line under it: 40 units over the middle)
-        let y = |nose: f32| ladder(&l, turned(0.0, nose, 0.0).inverse() * Vec3::Y).0.lines().iter().find(|(a, _, _)| a.x.abs() == HORIZON.0).unwrap().0.y;
+        let y = |nose: f32| ladder(&l, turned(0.0, nose, 0.0).inverse() * Vec3::Y, CANOPY.ladder).0.lines().iter().find(|(a, _, _)| a.x.abs() == HORIZON.0).unwrap().0.y;
         assert!((y(-5.0) + 5f32.to_radians().tan() * ahead()).abs() < 1e-2 && (y(-5.0) + y(5.0)).abs() < 1e-2, "{} {}", y(-5.0), y(5.0));
     }
 
@@ -768,7 +937,7 @@ mod tests {
             let left = |p: Vec2| there.iter().map(|s| s.z - s.xy().dot(p)).fold(f32::MAX, f32::min);
             let mut rooms = [f32::MAX; PIECES];
             for (speed, height) in (0..=110).map(|n| (n as f32, n as f32 * 0.9)) {
-                for (room, (d, plane, _)) in rooms.iter_mut().zip(on_the_glass(&l, &shown(speed, height, Quat::IDENTITY), Plane::default()).iter().flatten()) {
+                for (room, (d, plane, _)) in rooms.iter_mut().zip(on_the_glass(&l, &shown(speed, height, Quat::IDENTITY), Plane::default(), &CANOPY).iter().flatten()) {
                     *room = d.corners().into_iter().filter(|p| plane.within.contains(*p)).map(left).fold(*room, f32::min);
                 }
             }
@@ -781,6 +950,47 @@ mod tests {
         }
     }
 
+    /// **The ships' windscreens have room for theirs**: seen from wherever a pilot's eyes are there as he looks ahead (`seats::EYES`), every piece is where he
+    /// looks out (what that is the library's tests check on the ships as they are drawn), whatever it shows, and between the Phoenix's posts. What is drawn
+    /// of one is clear of all the others'; their glow is not, as they are closer than in the canopy.
+    #[test]
+    fn the_windscreens_have_room() {
+        let l = Letters::blank();
+        for (model, glass) in [(Model::Phoenix, PHOENIX), (Model::Atlas, ATLAS)] {
+            let out = match model {
+                Model::Phoenix => bf_viewer::phoenix::cockpit::window(),
+                Model::Atlas => bf_viewer::troop_ship::WINDOW,
+            };
+            let mut room = [f32::MAX; 5];
+            for eye in model.seats()[0].eyes() {
+                // (what he sees out through, as the glass has it)
+                let [low, high] = out.seen(eye).map(|p| Vec2::new(p.x, -p.y) * ahead());
+                let clear = Rect::from_corners(low, high);
+                let sides = front_pane(posts(model).into_iter(), eye);
+                assert_eq!(sides.iter().filter(|s| **s != NO_SIDE).count(), posts(model).len());
+                for (speed, height) in (0..=110).map(|n| (n as f32, n as f32 * 0.9)) {
+                    let said = Shown { hull: None, ..shown(speed, height, Quat::IDENTITY) };
+                    let laid = on_the_glass(&l, &said, Plane::default(), &glass);
+                    let mut boxes: Vec<Rect> = vec![];
+                    for (d, plane, rect) in laid.iter().flatten() {
+                        let mut drawn = if *rect == glass.ladder { *rect } else { Rect::EMPTY };
+                        for p in d.corners().into_iter().filter(|p| plane.within.contains(*p)) {
+                            assert!(rect.inflate(0.01).contains(p), "{model:?}: {p} outside its node's {rect:?}");
+                            let beside = sides.iter().map(|s| s.z - s.xy().dot(p)).fold(f32::MAX, f32::min);
+                            room = [room[0].min(p.x - clear.min.x), room[1].min(clear.max.x - p.x), room[2].min(p.y - clear.min.y), room[3].min(clear.max.y - p.y), room[4].min(beside)];
+                            drawn = drawn.union_point(p);
+                        }
+                        assert!(boxes.iter().all(|b| b.inflate(1.0).intersect(drawn).is_empty()), "{model:?} at {speed}: {drawn:?} is over one of {boxes:?}");
+                        boxes.push(drawn);
+                    }
+                }
+                println!("{model:?}: eyes at {eye:.3} see out through {clear:.1?}");
+            }
+            println!("{model:?}: the pieces are {room:.1?} inside that: left, right, over, under, and from the posts");
+            assert!(room.iter().all(|r| *r > 0.0), "{model:?}: {room:?}");
+        }
+    }
+
     /// The same flight seen the same way is the same picture, in both views, which is what a paused game's pieces are left alone by (`update`); another speed is
     /// another picture of the speed's piece, the first, and of no other.
     #[test]
@@ -788,7 +998,7 @@ mod tests {
         let l = Letters::blank();
         let craft = turned(40.0, -8.0, 6.0);
         let plane = Plane { from_picture: on_glass(craft * turned(5.0, 5.0, 0.0), craft, FOV_Y), ..default() };
-        let both = |speed: f32| [on_the_glass(&l, &shown(speed, 19.0, craft), plane), round_the_craft(&l, &shown(speed, 19.0, craft))];
+        let both = |speed: f32| [on_the_glass(&l, &shown(speed, 19.0, craft), plane, &CANOPY), round_the_craft(&l, &shown(speed, 19.0, craft))];
         for ((one, same), faster) in both(43.6).iter().zip(&both(43.6)).zip(&both(61.2)) {
             assert_eq!(one, same);
             let others: Vec<usize> = (0..PIECES).filter(|&i| one[i] != faster[i]).collect();
@@ -800,7 +1010,7 @@ mod tests {
     #[test]
     fn the_horizon_leans_the_other_way() {
         let l = Letters::blank();
-        let (_, turn) = ladder(&l, turned(0.0, 0.0, -20.0).inverse() * Vec3::Y);
+        let (_, turn) = ladder(&l, turned(0.0, 0.0, -20.0).inverse() * Vec3::Y, CANOPY.ladder);
         assert!((turn.to_degrees() + 20.0).abs() < 1e-3, "{}", turn.to_degrees());
     }
 
@@ -856,7 +1066,8 @@ mod tests {
         for aspect in [4.0 / 3.0, 16.0 / 10.0, 16.0 / 9.0, 21.0 / 9.0] {
             let half = Vec2::new(240.0 * aspect, 240.0);
             let turn = turned(-217.0, -4.0, 3.0);
-            let (glass, round) = (on_the_glass(&l, &shown(64.0, 21.0, turn), Plane { from_picture: on_glass(turn, turn, FOV_Y), ..default() }), round_the_craft(&l, &shown(64.0, 21.0, turn)));
+            let plane = Plane { from_picture: on_glass(turn, turn, FOV_Y), ..default() };
+            let (glass, round) = (on_the_glass(&l, &shown(64.0, 21.0, turn), plane, &CANOPY), round_the_craft(&l, &shown(64.0, 21.0, turn)));
             for (laid, view) in [(glass, "the glass"), (round, "the craft")] {
                 let on: Vec<Rect> = laid.iter().flatten().map(|(_, plane, on)| {
                     let got = seen(*on, plane.from_picture, half).unwrap();
@@ -877,7 +1088,7 @@ mod tests {
         for (speed, height, yaw) in (0..60).flat_map(|n| [0.0, 7.0, 99.95].map(|h| (n as f32 * 1.99 + 0.95, h, n as f32 * 6.1 + 0.3))) {
             let turn = turned(yaw, yaw * 0.1 - 18.0, 20.0 - yaw * 0.1);
             let s = shown(speed, height, turn);
-            for (drawing, _, _) in on_the_glass(&l, &s, Plane::default()).into_iter().chain(round_the_craft(&l, &s)).flatten() {
+            for (drawing, _, _) in on_the_glass(&l, &s, Plane::default(), &CANOPY).into_iter().chain(round_the_craft(&l, &s)).flatten() {
                 assert!(drawing.count() < 72, "{} shapes at {speed} {height} {yaw}", drawing.count());
             }
         }

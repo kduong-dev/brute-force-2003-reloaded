@@ -6125,8 +6125,9 @@ At 15 frames a second in captures (`BF_CAPTURE`), on sdm_e10 but where another m
 ### Vehicles: the pilot's HUD (#1036)
 
 While the player flies a chopper he has the flight's HUD: how fast, how high, where to, how the craft stands to the horizon and what is left of
-its hull. There are two, one from the cockpit and one from behind the craft, and P changes them with the view. The hummer's HUD, the HUD on
-foot and the turret's are as they were.
+its hull. There are two, one from the cockpit and one from behind the craft, and P changes them with the view. At the controls of the Atlas
+(#983) and the Phoenix (#982) he has the cockpit's on their windscreen, and none from behind them. The hummer's HUD, the HUD on foot and the
+turret's are as they were.
 
 #### What the real game does
 
@@ -6169,6 +6170,16 @@ owner's choice of two drafts (2026-12-26: 1A for the cockpit, 2A for the third p
   OPTIONS over the paused game, goes in the frame the ride ends in, and isn't made with the HUD off. A cutscene's letterbox takes it out as it does the
   rest of the HUD.
 * **North** is the world's -z: the game has no compass, so that is our own choice.
+* **On a large ship's windscreen**, while her pilot sees with his own eyes ([ship-seats.md](ship-seats.md#the-view-with-his-own-eyes-1002)): the same light
+  with the same readings, scales and horizon lines, set closer together (`windscreen`): whatever his height, he sees 20 degrees out from the sill to the
+  top, and on the canopy the HUD takes up 39. What is different there, all of it Reloaded's own:
+  * **The heading is along the foot**, so that the top is the horizon's: the Phoenix's pilots see 7 degrees over straight ahead, and with the heading up
+    there the horizon would be gone as soon as her nose dips. HOVER ASSIST is over the height's scale.
+  * **No hull**: the ships have no hit points yet.
+  * **From behind her** there is nothing of it. The throttle and the keys are in the picture in both views, under the glass in this one, and so is a
+    message of the HUD's ("No room to get up."), which would lie over the heading otherwise (`MESSAGE_UNDER_GLASS`).
+  * The body's bars, its weapon panel and the radar give way to it as in the chopper's cockpit, and it comes and goes by the same rules. In the
+    Phoenix it ends at the posts beside the front pane as he looks round (`posts`).
 
 **Not shown, as nothing is behind it yet**:
 
@@ -6184,6 +6195,9 @@ owner's choice of two drafts (2026-12-26: 1A for the cockpit, 2A for the third p
   nodes hang. `play_hud_shapes.rs` and `hud_shapes.wgsl`: the shapes, each with the box it is in, the letters, the material.
 * `PiecesUpdate`, a schedule of its own after `PostUpdate`, has the two systems bevy makes for every kind of asset. bevy puts them in `PreUpdate` and
   `PostUpdate`, where one system more moves others that have nothing to do with it (play_hud_shapes.rs `plugin`).
+* `play_flight_hud.rs` `on_a_windscreen`: a large ship's, in the ships' schedule (`ShipsUpdate`) once the picture is from her pilot's eyes
+  (play_ship_seats.rs `view`), under a root of its own. `play_ship_flight.rs` `Pilot::reading` has what her instruments read. What her pilots look out
+  through is the library's (`phoenix::cockpit::window`, `troop_ship::WINDOW`), from wherever their eyes may be (`ship_rooms::seats::EYES`).
 * `play_chopper.rs` `Fleet::reading`: what the instruments read, straight from the flight. `play_vehicle_hud.rs`: the hull's rules
   (`RideHud::hull`), the bottom row in the cockpit (`step_row`). `play_hud_fade.rs` `HudFade::aside`: what gives way. `play_cockpit.rs` `bars`: the canopy's.
 * A piece is written, and so sent to the renderer, only in a frame it changes in: not in a paused game, nor for a craft at rest.
@@ -6221,6 +6235,13 @@ banked at speed.
   and is hidden under its OPTIONS (while the game stands no piece is written more than twice, and the 170 pictures are those of a build that writes
   them all in every frame). With the HUD off there is nothing of it. A cutscene in flight (`BF_MAP=e10 BF_SCRIPT=e10_start_short,8`): no HUD at all from the first
   frame with its bars on (121), and as they go it fades back with the rest of the HUD (209 to 212), in both, in the frames the ride's HUD did before.
+* **On the large ships' windscreens** by Hawk, Tex and Brutus over sdm_e40 (`BF_START=6 BF_TEST_SHIP_SIT=0@1.5` with `BF_PHOENIX=-8,148,180` or
+  `BF_TROOP_SHIP=-8,148,180`, `"BF_TEST_PILOT=3,1,0,0;6,0.1,0.8,0;9,0,0.8,0.5;12,0,0.3,0;14,0,0,0;15,-0.5,0,0"`): through take-off, turn and landing all
+  of it is on the glass, the horizon's line leans and rises as the horizon does, and the height is 0 as she stands. P in the air changes view and HUD in
+  the same frame. With V held it goes off to the side with the glass and ends at the Phoenix's post. It goes in the frame in which he leaves the
+  controls, hands her on to another or dies, and the bars, the gun and the radar are back in that one; once he has the controls again it fades in. Unit tests:
+  every piece is where he sees out, wherever his eyes may be, and clear of the others (`the_windscreens_have_room`), and where that is on the ships as they
+  are drawn (`the_pilots_see_out`, `the_pilot_sees_out` in the library).
 * **Nothing else moves.** The twelve scenes of [the seats' check](#vehicles-the-view-from-the-seats-1002) against the build before both tickets (d2d70b54), 1,712
   pictures: 0 differ in ten. The flight's differ from the frame he gets in to the one he gets out in, and only where the HUD's pieces are or were; the
   wreck's by one pixel in three of its pictures, the same ones the old build's own runs differ in. Eleven more, 1,410 pictures, for see-through things of
@@ -6243,7 +6264,8 @@ banked at speed.
 
 * **Reloaded's own**, all of it. What is shown and where is the product owner's choice; the sizes, the places and the fades are fits by eye to the
   drafts and to the game's own pieces, each labelled in its comment.
-* **Not done**: what the table above has. The HUD is the chopper's: the troop ship's and the big ships' come with them (#974, #975, #982).
+* **Not done**: what the table above has; a HUD from behind the large ships; one on the bridges of the Shrikes (#974, #975), where nobody sees from his own
+  eyes as he flies.
 * **Found**: `BF_TEST_VEHICLE_DAMAGE` takes hummers only, so a chopper is hurt by `BF_TEST_HIT` with `BF_TEST_HIT_NEAR`.
 
 ### Vehicles: climbing in and out of the chopper, and the transport's doors and ladder (#985, #973)

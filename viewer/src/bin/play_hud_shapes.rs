@@ -390,7 +390,7 @@ impl Drawing {
         self.shapes.len()
     }
 
-    /// The corners of what its shapes take up without their glow: a line's ends, a box's and a letter's corners.
+    /// The corners of what its shapes take up without their glow: a line's ends, a box's and a letter's corners, those of the box an arrow is in.
     pub(super) fn corners(&self) -> Vec<Vec2> {
         self.shapes.iter().flat_map(|s| {
             let (at, more) = (s.at.xy(), s.at.zw());
@@ -398,6 +398,10 @@ impl Drawing {
                 f if f == Form::Line as u32 => (at, more),
                 f if f == Form::Letter as u32 => (at + PAD as f32 * s.at.z, at + (s.size.zw() / FINER as f32 - PAD as f32) * s.at.z),
                 f if f == Form::Box as u32 || f == Form::Frame as u32 => (at - more, at + more),
+                f if f == Form::Arrow as u32 => {
+                    let (foot, side) = (at - more * s.size.x, more.perp() * s.size.y);
+                    (at.min(foot - side).min(foot + side), at.max(foot - side).max(foot + side))
+                }
                 _ => (at, at),
             };
             [a, b, Vec2::new(a.x, b.y), Vec2::new(b.x, a.y)]

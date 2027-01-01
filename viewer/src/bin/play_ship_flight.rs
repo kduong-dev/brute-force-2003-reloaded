@@ -152,6 +152,10 @@ struct Ride {
     aim: flight_aim::Aim,
     /// Targets for the current frame. The jets integrate their own spool time.
     jets: JetLoad,
+    /// Nothing is pushed that would move the ship: in the air she stops and stays where she is.
+    let_go: bool,
+    /// What her instruments read since the last frame's move (`Pilot::reading`).
+    read: Option<chopper::Reading>,
     /// Rotation before applying pitch and bank, kept so a pilot can walk on the deck after leaving.
     level: Option<Quat>,
 }
@@ -160,7 +164,7 @@ impl Ride {
     /// At the controls of the ship `root`, which stands still at height `home_y`, with the use button still down.
     fn new(root: Entity, home_y: f32) -> Self {
         Self { root, back: Vec3::ZERO, yaw: 0., flying: true, released: false, space: false, velocity: Vec3::ZERO, home_y, throttle: 0., aim: default(),
-               jets: default(), level: None }
+               jets: default(), let_go: false, read: None, level: None }
     }
 }
 
@@ -190,6 +194,10 @@ impl Pilot {
 
     /// A Shrike bridge visitor still has a boarding prompt until taking the controls.
     pub(super) fn flying(&self) -> bool { self.ride.as_ref().is_some_and(|r| r.flying) }
+
+    /// What the instruments of the ship he flies read, for the HUD on her windscreen (#1036, play_flight_hud.rs), as a chopper's do: her speed across the
+    /// ground, how high she is over where she would stand on it, and whether she is keeping herself where she is.
+    pub(super) fn reading(&self) -> Option<chopper::Reading> { self.ride.as_ref().filter(|r| r.flying)?.read }
 
     /// How far round he looks while he holds the free look, from the nose to the left and up (radians): what swings the chase view, and what
     /// he sees from his seat (play_ship_seats.rs `view`).
@@ -543,6 +551,7 @@ fn steer(at: &mut Transform, r: &mut Ride, craft: Craft, c: chopper::Controls, d
     let forward = Quat::from_rotation_y(yaw) * Vec3::NEG_Z;
     let want = forward * (speed * c.forward) + Vec3::Y * (8.0 * c.climb);
     let along = r.velocity.dot(forward) / speed;
+    r.let_go = c.forward == 0. && c.climb == 0.;
     r.jets = jet_load(wing_share(along), along, c.forward, r.velocity.y, want.y, 0.);
     r.velocity = r.velocity.lerp(want, 1.0 - (-4.0 * dt).exp());
     if r.velocity.length_squared() < 0.0001 { r.velocity = Vec3::ZERO; }
@@ -590,6 +599,7 @@ fn vtol(at: &mut Transform, r: &mut Ride, craft: Craft, input: flight_aim::Push,
     let along = r.velocity.dot(forward) / top;
     let wing = wing_share(along);
     let c = r.aim.step(input, dt, wing);
+    r.let_go = c.forward == 0. && c.climb == 0. && r.throttle == 0. && r.aim.slide == 0. && r.aim.roll.abs() < 0.01;
     let light = matches!(craft, Craft::ShipX | Craft::Phoenix);
     let rate = if light { 0.86 } else { 0.58 };
     let delta = -rate * flight_aim::TURN_SCALE * dt * (c.turn * (1. - wing) + r.aim.roll * wing * 0.75);
@@ -739,12 +749,16 @@ fn hover(mut commands: Commands, time: Res<Time>, pilot: Res<Pilot>, mut player:
     }
 }
 
-/// The lowest that the root of `s` at `at` may go with its gear folded by `drop`: where it stands on the ground under it, or with none 30 m under `home_y`.
-/// The Shrikes keep 3 m over that.
-fn floor_under(a: &world::Arena, s: &Station, at: &Transform, drop: f32, home_y: f32) -> f32 {
+/// How high the root of `s` at `at` is (y) when it stands on the ground under it with its gear folded by `drop`; None over none. The Shrikes keep 3 m over that.
+fn ground_under(a: &world::Arena, s: &Station, at: &Transform, drop: f32) -> Option<f32> {
     let p = at.translation;
-    let ground = a.floor_below_except(p.x, p.z, p.y + drop + 0.5, world::Body::Player, &[s.object]).map(|a| a.0);
-    ground.map_or(home_y - 30.0, |y| y + s.bottom - drop + if s.craft.shrike() { 3.0 } else { 0.0 })
+    let (ground, ..) = a.floor_below_except(p.x, p.z, p.y + drop + 0.5, world::Body::Player, &[s.object])?;
+    Some(ground + s.bottom - drop + if s.craft.shrike() { 3.0 } else { 0.0 })
+}
+
+/// The lowest that the root of `s` at `at` may go with its gear folded by `drop`: on the ground (`ground_under`), or with none 30 m under `home_y`.
+fn floor_under(a: &world::Arena, s: &Station, at: &Transform, drop: f32, home_y: f32) -> f32 {
+    ground_under(a, s, at, drop).unwrap_or(home_y - 30.0)
 }
 
 /// Where a frame's flight takes the ship `s` from `before`, by `step`, the handling (`vtol`, `steer`), over `floor` (`floor_under`). Its gear's landing lean
@@ -811,7 +825,8 @@ pub(super) fn fly(aim_input: flight_aim::Input, mut commands: Commands, mut pilo
     let held = blocks.held();
     let now = player.sim_time;
     let (before, lean) = (*at, hull.map_or((0., 0.), ships::Ship::landing));
-    let floor = floor_under(&arena, s, &before, lean.0, r.home_y);
+    let ground = ground_under(&arena, s, &before, lean.0);
+    let floor = ground.unwrap_or(r.home_y - 30.0);
     if r.flying && dt > 0.0 && held == driving::Held::None {
         r.space = chopper::space_climbs(r.space, &keys, true);
         let schedule = hook.get_or_insert_with(|| chopper::parse_fly(&std::env::var("BF_TEST_PILOT").unwrap_or_default()));
@@ -843,6 +858,8 @@ pub(super) fn fly(aim_input: flight_aim::Input, mut commands: Commands, mut pilo
             }
         }
     } else { r.space = false; }
+    r.read = Some(chopper::Reading { speed: r.velocity.xz().length(), height: ground.map(|y| (at.translation.y - y).max(0.)),
+                                     hovers: r.let_go && at.translation.y > floor + 0.01 });
     // A Shrike can already be high above its pad before any input. Never raise dust far below the hull.
     if let Ok(mut engine) = engines.get_mut(s.frame) {
         engine.height = (at.translation.y - floor + if s.craft.shrike() { 3.0 } else { 0.0 }).max(0.0);
@@ -973,8 +990,7 @@ mod tests {
     fn persistent_cruise() {
         for craft in [Craft::Atlas, Craft::Phoenix, Craft::Dropship, Craft::ShipX] {
             for fps in [15, 30, 60] {
-                let mut r = Ride { root: Entity::PLACEHOLDER, back: Vec3::ZERO, yaw: 0., flying: true, released: true,
-                    space: false, velocity: Vec3::ZERO, home_y: 0., throttle: 0.5, aim: default(), jets: default(), level: None };
+                let mut r = Ride { released: true, throttle: 0.5, ..Ride::new(Entity::PLACEHOLDER, 0.) };
                 let mut at = Transform::from_xyz(0., 40., 0.);
                 let dt = 1. / fps as f32;
                 for _ in 0..5 * fps { vtol(&mut at, &mut r, craft, default(), dt, 0.); }
@@ -1012,8 +1028,7 @@ mod tests {
     #[test]
     fn vertical_dive_keeps_course() {
         for craft in [Craft::Atlas, Craft::Phoenix, Craft::Dropship, Craft::ShipX] {
-            let mut r = Ride { root: Entity::PLACEHOLDER, back: Vec3::ZERO, yaw: 0., flying: true, released: true,
-                space: false, velocity: Vec3::ZERO, home_y: 0., throttle: 0., aim: default(), jets: default(), level: None };
+            let mut r = Ride { released: true, ..Ride::new(Entity::PLACEHOLDER, 0.) };
             let mut at = Transform::from_xyz(0., 90., 0.).with_rotation(Quat::from_rotation_y(1.2));
             for _ in 0..90 {
                 vtol(&mut at, &mut r, craft, flight_aim::Push::dive_test(0.), 1. / 30., 0.);
@@ -1043,8 +1058,7 @@ mod tests {
     fn vtol_hover_cruise_and_landing() {
         for craft in [Craft::Atlas, Craft::Phoenix, Craft::Dropship, Craft::ShipX] {
             for fps in [15, 30, 60] {
-                let mut r = Ride { root: Entity::PLACEHOLDER, back: Vec3::ZERO, yaw: 0., flying: true, released: true,
-                    space: false, velocity: Vec3::ZERO, home_y: 0., throttle: 0., aim: default(), jets: default(), level: None };
+                let mut r = Ride { released: true, ..Ride::new(Entity::PLACEHOLDER, 0.) };
                 let mut at = Transform::IDENTITY;
                 let mut fly = |lift, forward, slide, seconds| {
                     let input = flight_aim::Push::test(lift, forward, slide);
@@ -1070,8 +1084,7 @@ mod tests {
     #[test]
     fn all_four_ships_respond_to_the_pilot() {
         for craft in [Craft::Atlas, Craft::Phoenix, Craft::Dropship, Craft::ShipX] {
-            let mut r = Ride { root: Entity::PLACEHOLDER, back: Vec3::ZERO, yaw: 0.0, flying: true, released: true,
-                               space: false, velocity: Vec3::ZERO, home_y: 0.0, throttle: 0., aim: default(), jets: default(), level: None };
+            let mut r = Ride { released: true, ..Ride::new(Entity::PLACEHOLDER, 0.) };
             let mut at = Transform::IDENTITY;
             let mut push = |c: chopper::Controls, seconds: usize| {
                 for _ in 0..seconds * 30 { steer(&mut at, &mut r, craft, c, 1.0 / 30.0, 0.0); }

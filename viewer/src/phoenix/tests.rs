@@ -15,7 +15,7 @@ use super::*;
 use crate::arena::{Arena, Mover};
 use crate::bf::character::Game;
 use crate::ship_rooms::body::{HEIGHT, RADIUS, STEP_UP};
-use crate::ship_rooms::checks::{by_square, eight_ways, every_chair_is_a_seat, geoset, grenades_stay_in, leaning, leap, meet, plate, searched, seats_are_right, side_by_side, step, stride, walk, ways, windows_are_glass, Jumps, Search, Site, EVERY, SOME,
+use crate::ship_rooms::checks::{by_square, eight_ways, every_chair_is_a_seat, geoset, grenades_stay_in, leaning, leap, meet, plate, searched, seats_are_right, sees_out, side_by_side, step, stride, walk, ways, windows_are_glass, Jumps, Search, Site, EVERY, SOME,
                                 SOME_ON_A_SLOPE, STRIDE};
 use crate::ship_rooms::clip::{area, fan};
 use crate::ship_rooms::furniture::{kinds, Furniture, Stock};
@@ -442,6 +442,15 @@ fn a_shot_meets_what_is_seen() {
             (!right).then(|| format!("from {o:.1}: stopped at {:.2}, a wall drawn at {:.2}, the first thing at {:.2}", o + d * hit.min(60.0), o + d * wall.min(60.0), o + d * first.min(60.0)))
         }).into_iter().flatten().collect();
         assert!(wrong.is_empty(), "{name}: {} looks, the first of them:\n{}", wrong.len(), wrong[..wrong.len().min(12)].join("\n"));
+    }
+}
+
+/// The two pilots see the world ahead through all of the front window (`sees_out`).
+#[test]
+fn the_pilots_see_out() {
+    let Some(parked) = real() else { return };
+    for seat in &SEATS[..2] {
+        sees_out(&parked, seat, &cockpit::window(), &parked.ship.glass);
     }
 }
 

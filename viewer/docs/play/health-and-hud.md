@@ -132,7 +132,8 @@ panel draws goes with it and nothing else does.
   panel's 0.50 a second after the death in the tester's check).
 * **Aboard a chopper** (#1036, Reloaded's own) the bars panel and the weapon panel are out of the picture, by the same nodes and the same
   multiply: they fade out as the pilot's HUD fades in (`HudFade::aside`) and are back in the frame the ride ends in; from the
-  cockpit the radar's panel (`hud::RadarPanel`) is too ([vehicles.md](vehicles.md#vehicles-the-pilots-hud-1036)).
+  cockpit the radar's panel (`hud::RadarPanel`) is too ([vehicles.md](vehicles.md#vehicles-the-pilots-hud-1036)). So are all three for the pilot of
+  the Atlas or the Phoenix while he sees from his own eyes.
 * **Checked against the recording** (`Friendly Fire 2 + Death Cam.mp4`, Brutus dying at frame 1700): the
   stamina fill's strength over the picture behind it is 0.93 / 0.83 / 0.69 / 0.55 / 0.41 / 0.25 / 0.11 /
   0.03 / 0 at 0.117 / 0.267 / 0.517 / 0.767 / 1.017 / 1.267 / 1.517 / 1.667 / 1.717 s, a straight line

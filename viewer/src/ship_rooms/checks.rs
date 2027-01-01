@@ -11,7 +11,7 @@ use super::body::{GRAVITY, HEAD_ROOM, HEIGHT, LEDGE, LEDGE_DROP, RADIUS, STEP_UP
 use super::clip::{area, fan, Vertex};
 use super::furniture::Prop;
 use super::kinds::CHAIR;
-use super::seats::{Seat, OPEN, REACH};
+use super::seats::{Seat, Window, OPEN, REACH};
 use super::{bounced, ceiling, over_a_floor, short_of, HOLLOW_METAL, WINDOW_GLASS};
 use crate::arena::{Arena, Body, Mover};
 use crate::bf::character::Geoset;
@@ -472,6 +472,28 @@ pub fn seats_are_right(site: &impl Site, seats: &[Seat], how: Search) {
         }).fold(OPEN, f32::min);
         println!("{which}: {}: {} places to sit down from; {} can get up one after the other, the first at {:.2}; {toes:.2} m before the toes, {:.2} said", s.name, near.len(), stood.len(), ours(&frame, stood[0]), s.toes);
         assert!(toes > s.toes - 0.001 && toes < s.toes + 0.03, "{which}: {toes:.2} m before the seat {} something is drawn, not {:.2}", s.name, s.toes);
+    }
+}
+
+/// Who sits at a ship's controls, in `seat`, looks out through all of her `window` wherever his eyes are there (`Seat::eyes`): the first thing drawn in any
+/// way through that is the glass, `panes`. So that is where the light of his HUD is, and nothing in the ship keeps the world ahead from him there.
+pub fn sees_out(site: &impl Site, seat: &Seat, window: &Window, panes: &[[Vertex; 3]]) {
+    /// how many looks, from side to side and from the sill up
+    const LOOKS: (usize, usize) = (72, 24);
+    let near = |t: &[Vec3; 3]| t[0].z.min(t[1].z).min(t[2].z) < seat.at.z && t[0].z.max(t[1].z).max(t[2].z) > window.foot.1.min(window.top.1) - 2.0;
+    let (drawn, glass): (Vec<_>, Vec<_>) = (site.drawn().into_iter().filter(near).collect(), panes.iter().map(|t| t.map(|c| c.at)).collect());
+    let first = |tris: &[[Vec3; 3]], from: Vec3, way: Vec3| tris.iter().filter_map(|t| meet(t, from, way)).map(|m| m.0).fold(f32::MAX, f32::min);
+    for eye in seat.eyes() {
+        let [low, high] = window.seen(eye);
+        println!("{}: from {eye:.3} {} sees out from {:.1} to {:.1} degrees up and down, {:.1} and {:.1} to the sides", site.name(), seat.name, low.y.atan().to_degrees(),
+                 high.y.atan().to_degrees(), low.x.atan().to_degrees(), high.x.atan().to_degrees());
+        for (i, j) in (0..=LOOKS.0).flat_map(|i| (0..=LOOKS.1).map(move |j| (i, j))) {
+            // (a hair inside its edges)
+            let share = Vec2::new(i as f32 / LOOKS.0 as f32, j as f32 / LOOKS.1 as f32) * 0.99 + 0.005;
+            let way = (low + (high - low) * share).extend(-1.0).normalize();
+            let (met, out) = (first(&drawn, eye, way), first(&glass, eye, way));
+            assert!(out < 20.0 && met > out - 0.01, "{}: from {eye:.2} along {way:.3} he meets something at {:.2}, not the glass", site.name(), eye + way * met.min(60.0));
+        }
     }
 }
 

@@ -39,6 +39,10 @@ pub const HIPS: (f32, f32) = (0.64, 0.11);
 /// are measured on the chair).
 pub const BACK: (Vec3, Vec3) = (Vec3::new(0.0, 0.98, HIPS.1 + 0.2165), Vec3::new(0.0, 0.283, -0.959_1));
 
+/// Where the eyes are of who sits right at a ship's windscreen, as he looks straight ahead: how high over his deck, and how far ahead of his hips (m), each
+/// from the least to the most. bf_play holds everybody's own within that there (play_vehicle_eyes.rs `WINDSCREEN`, which says what it was fitted to).
+pub const EYES: ((f32, f32), (f32, f32)) = ((1.45, 1.52), (0.1, 0.4));
+
 /// How near to a seat (m, over the deck from the middle of the chair's foot) one sits down in it: an arm's length from the side of the chair
 /// that one walks up to, which holds his middle 0.8 m off. Reloaded's own.
 pub const REACH: f32 = 1.25;
@@ -55,6 +59,25 @@ const AWAY: [f32; 9] = [0.8, 0.9, 1.0, 1.1, 1.2, 1.35, 1.5, 1.65, 1.8];
 const ROUND: [f32; 9] = [90.0, 110.0, 70.0, 130.0, 150.0, 180.0, 50.0, 30.0, 0.0];
 /// How far (m) from every wall one is set down beyond his own breadth: what `Arena::clear` lets a body be in one.
 const SLACK: f32 = 0.05;
+
+/// What one looks out through at a ship's windscreen: how high its foot and its top are and how far from the middle its sides, each with how far along the
+/// ship that is (m; the ship's frame).
+#[derive(Clone, Copy, Debug)]
+pub struct Window {
+    pub foot: (f32, f32),
+    pub top: (f32, f32),
+    pub side: (f32, f32),
+}
+
+impl Window {
+    /// How much of the view ahead it shows from `eye`: from its lower left to its upper right corner, each so far to the right of straight ahead and over it
+    /// (tangents of the angles).
+    pub fn seen(&self, eye: Vec3) -> [Vec2; 2] {
+        let off = |v: f32, z: f32, from: f32| (v - from) / (eye.z - z);
+        let (side, z) = self.side;
+        [(-side, self.foot), (side, self.top)].map(|(x, (y, far))| Vec2::new(off(x, z, eye.x), off(y, far, eye.y)))
+    }
+}
 
 impl Seat {
     /// A seat with nothing before its toes: see the fields.
@@ -76,6 +99,12 @@ impl Seat {
     pub fn place(&self) -> Transform {
         let turn = Quat::from_rotation_y(self.facing());
         Transform { translation: self.at + turn * (Vec3::NEG_Z * HIPS.1), rotation: turn, scale: Vec3::ONE }
+    }
+
+    /// Where the eyes may be of who sits here right at the windscreen (`EYES`; the ship's frame): the four ends of that.
+    pub fn eyes(&self) -> [Vec3; 4] {
+        let (up, ahead) = EYES;
+        [(up.0, ahead.0), (up.0, ahead.1), (up.1, ahead.0), (up.1, ahead.1)].map(|(y, z)| self.place().transform_point(Vec3::new(0.0, y, -z)))
     }
 
     /// How far (m, over the deck) one is from the seat whose feet are at `feet` in the ship's frame; None if he is too far from it to sit down there

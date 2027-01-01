@@ -143,6 +143,11 @@ pub(super) fn flies(p: &Player) -> Option<Model> {
     sitter(p).filter(|s| s.flies).map(|s| s.model)
 }
 
+/// The ship of those two that `p` flies and where her frame is since her last move: for the HUD on her windscreen (#1036, play_flight_hud.rs).
+pub(super) fn flown(p: &Player) -> Option<(Model, Transform)> {
+    sitter(p).filter(|s| s.flies).map(|s| (s.model, s.frame))
+}
+
 /// The seat that `p` has as a passenger.
 pub(super) fn seat_of(p: &Player) -> Option<Seat> {
     sitter(p).filter(|s| !s.flies).map(|s| s.named())
@@ -573,7 +578,7 @@ fn put_out(s: &Sitter, feet: Vec3, why: &str, arena: &world::Arena, player: &mut
 /// The picture of the player who sits in a ship, after she has moved: with his own eyes (#1002) from where they are now, turned with her and as he
 /// looks round. He who flies her looks round as he holds the free look (play_flight_aim.rs), or with Classic Flight, which has none, as in a chopper.
 #[allow(clippy::too_many_arguments)]
-fn view(time: Res<Time>, mut player: ResMut<Player>, mut pilot: ResMut<Pilot>, first: Res<first_person::FirstPerson>,
+pub(super) fn view(time: Res<Time>, mut player: ResMut<Player>, mut pilot: ResMut<Pilot>, first: Res<first_person::FirstPerson>,
         mut cameras: Query<(&mut Transform, &mut Projection), With<MainCamera>>, blocks: driving::Blocks, keys: Res<ButtonInput<KeyCode>>,
         pads: Query<&Gamepad>, mut pad: ResMut<turret_gun::Pad>, input: flight_aim::Input, mut round: Local<Eyes>) {
     let Some(s) = sitter(&player) else { return };

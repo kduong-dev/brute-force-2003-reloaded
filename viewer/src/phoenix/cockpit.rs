@@ -16,6 +16,7 @@ use bevy::math::{Vec2, Vec3};
 use super::dress::{plated, wound, Dress, Plate};
 use super::front::{BELLY, HALF, JOINT, ROOF};
 use crate::ship_rooms::clip::Vertex;
+use crate::ship_rooms::seats::Window;
 
 /// Where the rim's front edge is (z).
 const FRONT: f32 = -10.8;
@@ -177,6 +178,14 @@ pub fn shell() -> Vec<Plate> {
         (Dress::Plates, corners.into_iter().map(|at| plated(at, n)).collect())
     };
     plates().into_iter().map(plate).chain(frame(&EDGE, &LIP, Dress::Rim)).chain(frame(&LIP, &GLASS, Dress::Reveal)).chain(posts()).collect()
+}
+
+/// What the two who sit behind the front window look out through: the glass from its sill to its top, which the room's wall leaves clear, and from the one
+/// post's inner edge to the other's.
+pub fn window() -> Window {
+    let (low, high) = GLASS.high;
+    let (z, edge) = (GLASS.corners(low)[1].z, post(1, POST.1[2], low)[0]);
+    Window { foot: (low, z), top: (high, z), side: (edge.x, z) }
 }
 
 /// The panes on the right side: half of the front window, the one on the cut and the side one, which meet at the posts.

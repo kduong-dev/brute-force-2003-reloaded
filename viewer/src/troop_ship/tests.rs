@@ -11,7 +11,7 @@ use super::rooms::{Room, COCKPIT_DECK, LOWER_DECK, MAIN_DECK, OVER_WELL, UPPER_D
 use super::*;
 use crate::arena::{Arena, Mover};
 use crate::ship_rooms::body::{HEIGHT, RADIUS, STEP_UP};
-use crate::ship_rooms::checks::{by_square, every_chair_is_a_seat, geoset, grenades_stay_in, leaning, leap, meet, pipe, plate, searched, seats_are_right, side_by_side, step, stride, twinned, walk, ways, windows_are_glass, Jumps, Search, Site,
+use crate::ship_rooms::checks::{by_square, every_chair_is_a_seat, geoset, grenades_stay_in, leaning, leap, meet, pipe, plate, searched, seats_are_right, sees_out, side_by_side, step, stride, twinned, walk, ways, windows_are_glass, Jumps, Search, Site,
                                 DASH, EVERY, RUN, SOME, SOME_ON_A_SLOPE, STRIDE};
 use crate::ship_rooms::clip::area;
 use crate::ship_rooms::furniture::{kinds, Furniture, Stock};
@@ -888,6 +888,13 @@ fn a_body_is_right_after_every_jump_in_the_made_up_ship() {
 #[ignore = "needs the game's data, and takes some minutes"]
 fn a_body_is_right_after_every_jump_in_the_games_ship() {
     right_everywhere(&real().expect("the game's data"), Search { jumps: Some(EVERY), ..SEARCHES[0] });
+}
+
+/// The pilot sees the world ahead through the windscreen, over her nose (`sees_out`).
+#[test]
+fn the_pilot_sees_out() {
+    let Some(parked) = real() else { return };
+    sees_out(&parked, &SEATS[0], &WINDOW, &parked.ship.pane);
 }
 
 /// A shot at the windscreen sounds like one at glass, from the cockpit and from outside.

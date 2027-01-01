@@ -84,7 +84,10 @@ chopper (play.rs `clear_follow_yaw`). He can turn it from there.
 * **The pilot's look**: with the modern controls the mouse and the right stick aim the ship, so he looks round while he holds the free look (V, or the
   right stick pressed), as from outside, but no further than his neck turns (`Pilot::hold_look`). With Classic Flight, where neither does anything
   else, they look round at once, and the look comes back to the front as in the chopper.
-* **No crosshair** in any seat. The chopper's HUD on the glass (#1036) isn't in the ships: their pilot has the lines and keys he has from outside.
+* **The pilot's HUD** (#1036) is on the windscreen: the speed, the height over the ground, the heading and the horizon, in the light and the letters of the
+  chopper's ([vehicles.md](vehicles.md#vehicles-the-pilots-hud-1036), "On a large ship's windscreen"). The throttle and the keys are under it, as from
+  outside.
+* **No crosshair** in any seat.
 
 Until then the pilots' seats had no view of their own: with the first-person view on, the picture was the chase view from behind the ship, the same as
 with it off, and the pilot wasn't drawn.

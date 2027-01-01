@@ -58,6 +58,9 @@ const FEED_TOP: f32 = 341.5;
 /// take10's 292.0-304.0 (8.0 s; x 269.3-370.0 in both), so 1.3 higher.
 const MESSAGE_RGB: [u8; 3] = [192, 255, 255];
 const MESSAGE_TOP: f32 = 287.7;
+/// Its top while the pilot's HUD is on a large ship's windscreen (#1036, play_flight_hud.rs), whose heading is where the line else is: under that, over the
+/// throttle's line (play_vehicle_hud.rs `pilot_keys`). **Reloaded's own.**
+const MESSAGE_UNDER_GLASS: f32 = 360.0;
 /// Strings: "switch to %s." (after the Y button's icon), "Regen".
 const S_SWITCH_TO: u32 = 0xFF01_7DF6;
 const S_REGEN: u32 = 0xE246_DE1D;
@@ -2233,9 +2236,13 @@ fn update_feed(feed: Res<super::pickups::PickupFeed>, game: Res<GameData>, mut t
 
 /// The message line (`MessageLine`): the status message's text while it has time left, at the
 /// line's alpha 255 x min(1, 2 x time left) (its update 0xb33b0: full, then out over the last
-/// 0.5 s; take15's message fades from 7.9 to 8.3 s video).
-fn update_message(use_panel: Res<super::UsePanel>, mut line: Query<(&mut Visibility, &mut RecordText), With<MessageLine>>) {
+/// 0.5 s; take15's message fades from 7.9 to 8.3 s video). Lower under a large ship's pilot's HUD (`MESSAGE_UNDER_GLASS`).
+fn update_message(use_panel: Res<super::UsePanel>, pilots: Res<super::flight_hud::PilotHud>, mut line: Query<(&mut Visibility, &mut RecordText), With<MessageLine>>) {
+    let top = if pilots.takes_the_message_line() { MESSAGE_UNDER_GLASS } else { MESSAGE_TOP };
     for (mut vis, mut t) in &mut line {
+        if t.y != top {
+            t.y = top;
+        }
         let want = if use_panel.message.is_some() { Visibility::Inherited } else { Visibility::Hidden };
         if *vis != want {
             *vis = want;
