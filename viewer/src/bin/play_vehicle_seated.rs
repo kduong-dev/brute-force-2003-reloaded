@@ -366,9 +366,7 @@ pub(super) struct Seated {
 /// fires from its seat, its moves off), and a front passenger's lean and hold out of its window, a bed rider's way round and the turn of its
 /// aim are kept for the same seat (`lean_step`, `out_hold`, `turn_hips`, `ease_aim`).
 pub(super) fn before_step(p: &mut Player, l: &Loaded, game: &Game) {
-    let seat = super::vehicle_riders::in_seat(p).filter(|&s| {
-        l.seated.drawn_in(s) && !p.dead && (!on_chair(s) || l.seated.chair.get_or_init(|| measured(p, l, game, s)).is_some())
-    });
+    let seat = super::vehicle_riders::in_seat(p).filter(|&s| !p.dead && fits(p, l, game, s));
     // (#1002: whoever the player controls may look out of its own eyes there, in the bed too: `eyes`)
     if let Some(s) = seat.filter(|_| p.controlled) {
         l.seated.chair.get_or_init(|| measured(p, l, game, s));
@@ -386,6 +384,18 @@ pub(super) fn before_step(p: &mut Player, l: &Loaded, game: &Game) {
     (p.sprint, p.walk) = (false, false);
     p.crouch_wanted = kneels;
     p.action = if kneels { Action::Crouched } else { Action::None };
+}
+
+/// Whether the body `l` of `p` is one that is drawn sitting in `seat`: its model is (`Body::drawn_in`), and on a chair it has the measures for one, taken now
+/// if it never sat on any (`Body::chair`).
+fn fits(p: &Player, l: &Loaded, game: &Game, seat: Seat) -> bool {
+    l.seated.drawn_in(seat) && (!on_chair(seat) || l.seated.chair.get_or_init(|| measured(p, l, game, seat)).is_some())
+}
+
+/// Whether `p` can sit in `seat` and be seen there, as his next step would have him (`before_step`). The hounds and the Shadoon can't (`HIDDEN_SETS`): a ship's
+/// seats are not for them, and she tells them so (play_ship_seats.rs).
+pub(super) fn can_sit(p: &Player, game: &Game, seat: Seat) -> bool {
+    p.loaded.as_ref().is_some_and(|l| fits(p, l, game, seat))
 }
 
 /// `p`'s body measured for the chair of its `seat` and any other (`Sitter::new`), which BF_CAB_LOG says: how long it took and what of it
@@ -873,10 +883,11 @@ pub(super) fn place(m: &mut Player, hull: impl Into<Hull>, seat: Seat, place: Ma
 
 /// Where `u`'s model is drawn while it sits in a hummer's seat (`drawn`): play_damage.rs `model_root` takes it over the standing
 /// frame, so a shot finds its part on the body as drawn (`struck_bone`'s surfaces and nearest part), and the head's node is where it is
-/// drawn (play_reticle.rs `head_point`). None for anyone else, a chopper's pilot among them (#985) and whoever flies a ship (#974): nobody sees
-/// or hits him in there (#562), so what asks this of him has him standing where he got in, his place, as it did before he was drawn.
+/// drawn (play_reticle.rs `head_point`). So with all who sit in a ship, her pilot among them, who can be hit as they can. None for anyone else, a
+/// chopper's pilot among them (#985): nobody sees or hits him in there (#562), so what asks this of him has him standing where he got in, his place, as
+/// it did before he was drawn.
 pub(super) fn root(u: &Player) -> Option<Mat4> {
-    u.seated.as_ref().filter(|s| s.seat != Seat::Pilot && super::ship_seats::flies(u).is_none()).and_then(|s| s.root)
+    u.seated.as_ref().filter(|s| s.seat != Seat::Pilot).and_then(|s| s.root)
 }
 
 /// Where `u`'s model is drawn while it sits in any seat, a pilot's too (`Seated::root`, as `place` last put it).
@@ -1238,7 +1249,8 @@ mod tests {
 
     /// The product owner's list rides hidden by its motion sets' names: the hunter lord, the hounds and the Shadoon (the names' hashes are
     /// the sets' `<motion-sequence name>`s, read from the data: hunter_lord 12c18328, hound ffe47d97, shadoon 0e5d21d3, shadoon_head
-    /// 115268fc). At a chopper's sticks the hunter lord is drawn (#985), and no other of them; whoever isn't on the list is in every seat.
+    /// 115268fc). At a chopper's sticks and in the large ships the hunter lord is drawn (#985, #983), and no other of them: in the ships those are told
+    /// that they can't sit (`can_sit`). Whoever isn't on the list is in every seat.
     #[test]
     fn the_hidden_sets_are_the_product_owners() {
         let hashes: Vec<u32> = HIDDEN_SETS.iter().map(|n| h(n)).collect();
@@ -1246,11 +1258,11 @@ mod tests {
         let (model, ..) = body_of("tex");
         let drawn = |set: &str| {
             let body = Body::new(&model, &Game::empty(default()), None, None, Some(h(set)), None);
-            [Seat::Driver, Seat::Front, Seat::BackLeft, Seat::BackRight, Seat::Pilot].map(|s| body.drawn_in(s))
+            [Seat::Driver, Seat::Front, Seat::BackLeft, Seat::BackRight, Seat::Pilot, Seat::Ship(ship_kit::Model::Atlas, 0)].map(|s| body.drawn_in(s))
         };
-        assert_eq!(drawn("hunter_lord"), [false, false, false, false, true]);
-        assert!(["hound", "shadoon", "shadoon_head"].iter().all(|set| drawn(set) == [false; 5]));
-        assert_eq!(drawn("tex"), [true; 5]);
+        assert_eq!(drawn("hunter_lord"), [false, false, false, false, true, true]);
+        assert!(["hound", "shadoon", "shadoon_head"].iter().all(|set| drawn(set) == [false; 6]));
+        assert_eq!(drawn("tex"), [true; 6]);
     }
 
     /// A rider in `seat`, sat (not kneeling), leant out by `lean` (#679).

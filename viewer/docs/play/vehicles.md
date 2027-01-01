@@ -6214,8 +6214,9 @@ owner's choice of two drafts (2026-12-26: 1A for the cockpit, 2A for the third p
   * **No hull**: the ships have no hit points yet.
   * **From behind her** there is nothing of it. The throttle and the keys are in the picture in both views, under the heading in this one, and so is a
     message of the HUD's ("No room to get up."), which would lie over that otherwise (`MESSAGE_UNDER_GLASS`).
-  * The body's bars, its weapon panel and the radar give way to it as in the chopper's cockpit, and it comes and goes by the same rules. In the
-    Phoenix it ends at the posts beside the front pane as he looks round (`posts`).
+  * The body's weapon panel and the radar give way to it as in the chopper's cockpit, and it comes and goes by the same rules. The body's bars stay: her
+    pilot can be hit ([ship-seats.md](ship-seats.md#the-rules)), and all there is on her windscreen is under them. In the Phoenix it ends at the posts
+    beside the front pane as he looks round (`posts`).
 
 **Not shown, as nothing is behind it yet**:
 
@@ -6390,7 +6391,8 @@ the bridge coordinates from #988 and #989. Full walkable Shrike interiors are se
 
 See [Rifle aim and Classic flight](#rifle-aim-and-classic-flight-1006) for the two layouts.
 Press E or X to leave the controls. In the Atlas and the Phoenix the pilot sits in his chair, and gets up beside it.
-Their other seats can be sat in too, and each has the first-person view: [ship-seats.md](ship-seats.md).
+Their other seats can be sat in too, and each has the first-person view: [ship-seats.md](ship-seats.md). The pilot can be
+hit in his, and the player can take the controls from one of his squad who was left at them.
 A Shrike pilot returns to the boarding pad. The editor keeps the original placements. Campaign scenery ships stay scripted.
 
 ### Leaving the controls in flight (#1006)
@@ -6412,8 +6414,8 @@ Atlas held height after the second hold. Unit tests cover chopper drift and ship
 decks by the same height and swing (`lift`), on top of the travel across the ground that `Arena::carry` gives them, and
 someone in a jump by all of it, so they land with the ship and aren't hurt by its fall. A deck too steep to stand on, in a
 steep dive, still lets them go. After a change of character the old pilot of the Atlas or the Phoenix stays in his seat, and she slows down
-and hovers until he has the controls again or gets up ([ship-seats.md](ship-seats.md#the-rules)). A Shrike's is set down at the boarding pad,
-and his ship falls.
+and hovers until he has the controls again, another takes them or he gets up ([ship-seats.md](ship-seats.md#the-rules)). A Shrike's is set down at the
+boarding pad, and his ship falls.
 
 If a wing or nose hits an obstacle first, the unpowered ship stops just short of the contact
 and checks for support again each frame. This prevents the ground fitting from pulling a cockpit

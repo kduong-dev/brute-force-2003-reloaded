@@ -226,14 +226,14 @@ const MESSAGE_FADE: f32 = 0.5;
 /// (play.rs `follow_camera`), the sight list (play.rs `sight_list`: since #558 the AI sees the parked body at the driver's seat,
 /// play_vehicle_ai.rs `seat_of`, and takes it for a target there; the attack goals' list of characters has its head and hips there,
 /// play_follow.rs `Lead::of`), the shots', bolts' and missiles' body tests, which pass it
-/// (#558: play.rs's AI shots, play_bolts.rs `units_met`, play_missile.rs), the way out of a hummer's path (play_vehicle_ai.rs
+/// (`passed_over`, #558: play.rs's AI shots, play_bolts.rs `units_met`, play_missile.rs), the way out of a hummer's path (play_vehicle_ai.rs
 /// `reacts`), the turrets' AI pick (play_turret_ai.rs), the crosshair (play_hud.rs), the item box (play_itembox.rs, #556), the
 /// depth of field (play_dof.rs) and the damage path (`safe_inside`, #649: play.rs `take_hit` and `Player::lose_health`,
 /// play_damage.rs `Hit::on`, play_gas.rs). With the craft it is parked in, whose controls it is drawn at: a hummer's driver's (`drives`,
 /// #984) or a chopper's pilot's (`flies`, #985). Set by `enter`, cleared by `leave` and by `leave_map`.
 static PARKED: Mutex<Option<(Who, Craft)>> = Mutex::new(None);
 
-/// Whether `p` is the body parked in a vehicle (see PARKED).
+/// Whether `p` is the body parked in a vehicle (see PARKED), or the pilot of a large ship (play_ship_flight.rs `piloting`): the one who has the controls.
 pub fn parks(p: &Player) -> bool {
     super::ship_flight::piloting(p) || PARKED.lock().is_ok_and(|w| w.is_some_and(|(who, _)| who == p.who()))
 }
@@ -256,7 +256,14 @@ pub fn driver() -> Option<Who> {
     PARKED.lock().ok().and_then(|w| w.map(|(who, _)| who))
 }
 
-/// Whether `p` takes no damage of any kind: it is the driver's parked body (`parks`), inside the hummer. **The product owner's
+/// Whether whatever flies or spreads passes over `p`, as he has the controls of a vehicle and is safe there: a hummer's driver and a chopper's pilot, whose
+/// bodies are parked where nobody sits, and whoever is at a Shrike's console. Not the pilot of a ship with seats, the Atlas or the Phoenix, who is in his as
+/// her passengers are in theirs and can be hit there as they can: **the product owner's decision** of 2027-01-01 (play_ship_seats.rs).
+pub(super) fn passed_over(p: &Player) -> bool {
+    parks(p) && super::ship_seats::flies(p).is_none()
+}
+
+/// Whether `p` takes no damage of any kind: it is the driver's parked body (`passed_over`), inside the hummer. **The product owner's
 /// decision (#649, 2026-12-10); the game has no drivable hummer**, so nothing here is from the game's data. Held where damage
 /// is taken, not at each source: `Hit::on` (every hit's amount is 0, so each source that skips a hit of nothing skips this one),
 /// `take_hit` (play.rs: the one handler every hit, blast, fall, liquid and trigger kill goes through) and `Player::lose_health`
@@ -265,7 +272,7 @@ pub fn driver() -> Option<Who> {
 /// out by `exit_wrecked` and spared the wreck's own blast (`EffectSpawn::spares`, play_vehicle_wreck.rs). Not while a deliberate
 /// kill is dealt (the test hooks' BF_TEST_DIE and BF_TEST_SUICIDE, `invincible::killing`).
 pub fn safe_inside(p: &Player) -> bool {
-    parks(p) && !super::invincible::killing()
+    passed_over(p) && !super::invincible::killing()
 }
 
 /// Whether `p`, aboard, is kept out of the picture. Whoever sits in a hummer's seat, a rider (#561, play_vehicle_riders.rs `rides`) or

@@ -243,7 +243,7 @@ fn run_liquids(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Sq
     for u in std::iter::once(&mut *player).chain(squad.0.iter_mut()) {
         // (nor a body parked in a vehicle, #1003: a wading hummer takes its driver's hidden body along through the liquid beside it, and it is
         // no part of the liquid's: play_vehicles.rs `ride_along`; its damage is `safe_inside`'s, #649)
-        if u.dead || u.absent || u.stand_in || super::vehicles::parks(u) {
+        if u.dead || u.absent || u.stand_in || super::vehicles::passed_over(u) {
             // (its wade entries go with its parts; char+0x414 stays)
             let surface = u.wading.surface;
             u.wading = Wading { surface, ..Default::default() };

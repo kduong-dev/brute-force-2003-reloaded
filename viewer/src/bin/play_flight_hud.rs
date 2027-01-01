@@ -38,14 +38,15 @@
 //! **It comes and goes with the ride's HUD** (play_vehicle_hud.rs), whose root its nodes hang under: it fades in with it over a second, is hidden
 //! where that is (the Squad Command menu, the map editor, the OPTIONS over the paused game), isn't made with the HUD off, and goes as the ride
 //! ends. (A large ship has no ride's HUD: there it has a root of its own, by the same rules.)
-//! The letterbox's fade doesn't reach a node like these, so they take it themselves. While it is up the body's bars and its weapon panel
-//! are out of the picture (play_hud_fade.rs `HudFade::aside`): the body takes no harm aboard and its gun is put away, and their corners are the
-//! craft's. In the cockpit the radar is too, as in the draft. The Squad Command menu has them back.
+//! The letterbox's fade doesn't reach a node like these, so they take it themselves. While it is up the body's weapon panel is out of the picture
+//! (play_hud_fade.rs `HudFade::aside`), as its gun is put away, and so are a chopper pilot's bars, as he takes no harm aboard and their corner is the craft's.
+//! The pilot of a large ship can be hit in his seat and keeps his, which are over all that is on her windscreen. In the cockpit the radar is out of the
+//! picture too, as in the draft. The Squad Command menu has them back.
 //!
 //! Test hook: BF_VEHICLE_LOG prints what it shows twice a second.
 
 use super::fonts::{Across, FontImages, BODY16};
-use super::hud_fade::{self, HudFade};
+use super::hud_fade::{self, Aside, HudFade};
 use super::hud_shapes::{settled, Drawing, Letters, Making, Paint, Pen, Piece, Plane, Tint, NO_SIDE, SIDES};
 use super::ship_kit::Model;
 use super::vehicle_hud::{Hull, VehicleHudRoot};
@@ -281,7 +282,7 @@ impl PilotHud {
     /// It is gone, all but its letters; and what had given way to it is back.
     fn end(&mut self, fade: &mut HudFade) {
         *self = PilotHud { letters: self.letters.take(), making: self.making.take(), ..default() };
-        fade.aside = (0.0, 0.0);
+        fade.aside = default();
     }
 
     /// What it shows `dt` s after the last frame of a craft that is turned `turn`, whose instruments read `flight` and whose hull is `hull`.
@@ -769,7 +770,7 @@ fn update(mut commands: Commands, mut own: ResMut<PilotHud>, (ctl, fleet, player
     own.draw(laid, strength, half_of(window), &mut nodes, &mut pieces);
     // (the Squad Command menu hides the ride's HUD and wants the body's own)
     let gone = if menu.up() { 0.0 } else { level };
-    let aside = (gone, if glass { gone } else { 0.0 });
+    let aside = Aside { bars: gone, guns: gone, radar: if glass { gone } else { 0.0 } };
     if fade.aside != aside {
         fade.aside = aside;
     }
@@ -782,8 +783,9 @@ fn half_of(window: &Window) -> Vec2 {
 }
 
 /// The HUD on the windscreen of the large ship that the player flies, each frame: there while the picture is from his own eyes, so that P brings it with the
-/// view; from behind her he has none yet. It has faded in a second after he sat down, and the body's bars, its weapon panel and the radar give way to it
-/// as they do in a chopper's cockpit. Hidden where the chopper's is: under the Squad Command menu, in the map editor and under the OPTIONS of a paused game.
+/// view; from behind her he has none yet. It has faded in a second after he sat down, and the body's weapon panel and the radar give way to it as they do in a
+/// chopper's cockpit; its bars stay, as he can be hit there (play_ship_seats.rs). Hidden where the chopper's is: under the Squad Command menu, in the map
+/// editor and under the OPTIONS of a paused game.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn on_a_windscreen(mut commands: Commands, mut own: ResMut<PilotHud>, (pilot, first, player, time): (Res<ship_flight::Pilot>, Res<first_person::FirstPerson>, Res<Player>, Res<Time>),
                    (off, menu, hidden, cutscenes): (Res<hud::HudOff>, Res<squad_menu::SquadMenu>, Res<hud::HudHidden>, Res<script::Cutscenes>), fonts: Option<Res<FontImages>>,
@@ -832,8 +834,9 @@ fn on_a_windscreen(mut commands: Commands, mut own: ResMut<PilotHud>, (pilot, fi
     own.draw(laid, strength, half_of(window), &mut nodes, &mut pieces);
     own.shown = seen && !menu.up();
     let gone = if own.shown { own.level } else { 0.0 };
-    if fade.aside != (gone, gone) {
-        fade.aside = (gone, gone);
+    let aside = Aside { bars: 0.0, guns: gone, radar: gone };
+    if fade.aside != aside {
+        fade.aside = aside;
     }
     if seen {
         own.say(player.sim_time, "on the glass", &shown, &flight);

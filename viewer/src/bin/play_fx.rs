@@ -1283,8 +1283,8 @@ fn spawn_fx(
         // blood and splats would land on the hull round it or on the ground under the hummer and hang there once it drove on, a decal not
         // moving with the hummer (the first build's back left a red smear on the hummer's tail, sdm_e10); its hit effects and sounds
         // play. One dead in its seat is set down at a door after this system (play_vehicle_riders.rs `seat`), its pool laid there later.
-        // A rider only: the driver's body, parked beside the hummer, is as main left it, the shots not reaching it, #558)
-        let riding = super::vehicle_riders::rides(u);
+        // So with whoever has the controls of a vehicle, the pilot of a ship among them, who can be hit in his seat)
+        let riding = super::vehicle_riders::aboard(u);
         for b in std::mem::take(&mut u.blood) {
             // a liquid's hit (play.rs `burn`): FUN_00124a70's decals alone, on any flesh
             if b.burn {

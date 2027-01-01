@@ -6,14 +6,22 @@
 //! **Nothing of it is the game's**: nobody sits down in it. The rules are Reloaded's own, the product owner's to change:
 //!  - **Sitting down** (`offer`): the use button held at a free seat, as at a lying gun, with the use prompt. It is the nearest seat he can get to
 //!    (`pick`). One that is taken has no prompt. The pilot's seat gives the controls and is play_ship_flight.rs's (`station`), by the same choice.
+//!  - **Taking over the controls** (the product owner, 2027-01-01): at the pilot's seat the same hold takes them from whoever has them, if he is of the
+//!    player's side and no player himself (`gives_way`), and the prompt says from whom. That one is in the nearest free seat at once, or stands beside
+//!    his own if there is none (`displace`), and the ship flies on as he had her.
+//!  - **Who can't sit** (the same day): the hounds and the Shadoon, who aren't built for a chair (play_vehicle_seated.rs `can_sit`), are told so at every
+//!    seat, the pilot's too, as the game tells one that he can't pick up a gun (`refusal`).
 //!  - **Getting up**: a press of it. He stands beside the seat, where he sat down from if there is room, and never in a wall or in anybody
 //!    (`way_out`). Where there is no room at all he stays, and is told so.
 //!  - **In the seat** the player looks round, and nothing else: no seat but the pilot's has any controls or guns.
 //!  - **A change of character** leaves the one in the seat sitting there, the pilot too: his ship then hangs in the air where she is, or stays on the
 //!    ground (play_ship_flight.rs `hover`), and he has the controls again as soon as the player is him. An order to Move To gets anybody but the
 //!    player out of his seat, once the ship is on the ground.
+//!  - **Harm**: who sits can be hit as those who stand aboard can, the one who flies her like the others (the product owner, 2027-01-01): the AI sees him in
+//!    his seat (`points`), and the hull and its windows stop for him what they stop for the rest. Without her pilot the ship falls, until somebody takes his
+//!    seat.
 //!  - **Death, a wreck**: whoever dies in a seat falls beside it, and whoever's ship is gone falls from where his seat was, as those who stand aboard
-//!    do. Who sits can be hit as they can; who flies can't (play_vehicles.rs `safe_inside`), as before.
+//!    do.
 //!
 //! **How they are drawn** is how all who sit in a vehicle are (play_vehicle_seated.rs, with its chairs' pose, play_vehicle_cab_pose.rs), and what they
 //! do there is what its riders do: `play_vehicle_riders.rs` `rides` counts them (`sits`), so the AI, the shots and the HUD have them as riders. No
@@ -45,6 +53,8 @@ use super::*;
 const TOLD: f32 = 5.0;
 /// What the player is told who can't get up, as there is no room beside his seat. Reloaded's own.
 pub(super) const NO_ROOM: &str = "No room to get up.";
+/// What he is told who can't have the controls, as their pilot has neither another seat nor room to stand (`displace`). Reloaded's own.
+pub(super) const NO_ROOM_FOR_HIM: &str = "No room for the pilot to get up.";
 /// How far under a ship's ceiling the follow camera's pivot is held for one who sits (m, `pivot`). The camera's wall test looks that far over the pivot where
 /// its boom ends (play_camera.rs `wedge`: 5 degrees over the boom, which for Tex is the squad's longest, 3.9 m, and rises 0.9), and the Phoenix's cockpit is
 /// 2.1 m high: with the pivot at his head's height the ceiling behind him took the whole boom. Reloaded's own.
@@ -154,9 +164,9 @@ pub(super) fn seat_of(p: &Player) -> Option<Seat> {
     sitter(p).filter(|s| !s.flies).map(|s| s.named())
 }
 
-/// Where the AI sees `p` who sits as a passenger in a ship: his body as it is drawn, in the seat where that last was.
+/// Where the AI sees `p` who sits in a ship, at her controls too: his body as it is drawn, in the seat where that last was.
 pub(super) fn points(p: &Player) -> Option<SeatPoints> {
-    let s = sitter(p).filter(|s| !s.flies)?;
+    let s = sitter(p)?;
     Some(vehicle_seated::points(p, vehicle_ai::seat_points(s.named(), s.frame.compute_matrix(), Vec3::ZERO, Vec3::ZERO, 0.0)))
 }
 
@@ -207,16 +217,30 @@ fn heading(turn: Quat) -> Option<f32> {
     (nose.y.abs() < STEEP).then(|| (-nose.x).atan2(-nose.z))
 }
 
-/// Which seat of the ship `ship`, a `model` with her frame at `frame`, `p` would sit down in from where he stands: the nearest of those that nobody
-/// has and that he can get to. The pilot's is offered as far off as it always was (play_ship_flight.rs `near`), the others within an arm's length,
-/// with nothing in between (`rooms::Seat::from`, `open`), and to those alone who can be drawn in them (not the hounds or the Shadoon,
-/// play_vehicle_seated.rs).
-pub(super) fn pick(a: &world::Arena, ship: Entity, model: Model, frame: &Transform, p: &Player) -> Option<usize> {
-    let taken: Vec<usize> = sitters().iter().filter(|s| s.ship == ship).map(|s| s.seat).collect();
+/// Whether `pilot`, who is at a ship's controls, gives them up to the player `to`: one of his own side does, unless he is a player himself. **The product
+/// owner's decision** (2027-01-01): until then a ship that a change of character had left hovering was nobody's but the one's at her controls. A dead
+/// one has nothing to give: he is put out of the seat (`keep`), and it is free.
+fn gives_way(pilot: &Player, to: &Player) -> bool {
+    !pilot.controlled && !pilot.dead && !pilot.absent && damage::same_side(pilot.team, to.team)
+}
+
+/// Who sits at the controls of the ship `ship`, of all but the player.
+pub(super) fn pilot_of(ship: Entity, squad: &Squad) -> Option<&Player> {
+    let s = sitters().into_iter().find(|s| s.ship == ship && s.seat == 0)?;
+    squad.0.iter().find(|m| m.who() == s.who)
+}
+
+/// Which seat of the ship `ship`, a `model` with her frame at `frame`, the player `p` would sit down in from where he stands: the nearest that he can get
+/// to of those that nobody has, and of the pilot's if that one gives way (`gives_way`). The pilot's is offered as far off as it always was
+/// (play_ship_flight.rs `near`), the others within an arm's length, with nothing in between (`rooms::Seat::from`, `open`). Whether he can sit in it is
+/// for the one who asks (play_vehicle_seated.rs `can_sit`).
+pub(super) fn pick(a: &world::Arena, ship: Entity, model: Model, frame: &Transform, p: &Player, squad: &Squad) -> Option<usize> {
+    let yields = pilot_of(ship, squad).is_some_and(|pilot| gives_way(pilot, p));
+    let taken: Vec<usize> = sitters().iter().filter(|s| s.ship == ship && !(yields && s.seat == 0)).map(|s| s.seat).collect();
     let feet = p.position + Vec3::Y * (GROUND + p.height);
     nearest(model.seats(), &taken, frame.compute_affine().inverse().transform_point3(feet), |i, s, at| {
         if i == 0 { return ship_flight::near(feet, frame.transform_point(s.at)); }
-        s.from(at, REACH).is_some() && p.loaded.as_ref().is_some_and(|l| l.seated.drawn_in(Seat::Ship(model, i))) && s.open(a, frame, at.xz())
+        s.from(at, REACH).is_some() && s.open(a, frame, at.xz())
     })
 }
 
@@ -226,6 +250,13 @@ fn nearest(seats: &[rooms::Seat], taken: &[usize], feet: Vec3, within: impl Fn(u
     let far = |s: &rooms::Seat| s.at.xz().distance(feet.xz());
     let free = seats.iter().enumerate().filter(|&(i, s)| !taken.contains(&i) && within(i, s, feet));
     free.min_by(|a, b| far(a.1).total_cmp(&far(b.1))).map(|(i, _)| i)
+}
+
+/// Which of a ship's `seats` is the one for a pilot who gives up his, the first: the nearest to that which isn't `taken` and which he `fits`, straight through
+/// walls and decks, as he is in it at once.
+fn next_seat(seats: &[rooms::Seat], taken: &[usize], fits: impl Fn(usize) -> bool) -> Option<usize> {
+    let far = |i: usize| seats[i].at.distance(seats[0].at);
+    (1..seats.len()).filter(|i| !taken.contains(i) && fits(*i)).min_by(|&a, &b| far(a).total_cmp(&far(b)))
 }
 
 /// Puts `p` in seat `seat` of the ship `ship`, a `model` with her frame at `frame`, from where his feet are in it, `from`: as a passenger, or to fly her.
@@ -303,6 +334,27 @@ pub(super) fn way_out(a: &world::Arena, who: Who, object: u32, frame: &Transform
     let gone_with = |at: Vec3| turn.transform_point3(at + Vec3::Y * GROUND) - Vec3::Y * GROUND;
     let others: Vec<_> = around(who, everybody(player, squad)).into_iter().map(|(at, dead)| (gone_with(at), dead)).collect();
     room(a, &s, object, frame, &others)
+}
+
+/// Whoever has the controls of the ship `ship`, a `model` that is `object` in the arena and has her frame at `frame`, leaves them to the player, who sits
+/// down there in the same frame (`gives_way`): he is in the next seat (`next_seat`) that he `fits`, or if there is none he stands beside his own (`room`),
+/// where the player is in nobody's way, as he goes from where he stands. Whether the seat is free now: with no room to stand either he keeps it.
+pub(super) fn displace(a: &world::Arena, (ship, model): (Entity, Model), object: u32, frame: Transform, squad: &mut Squad, fits: impl Fn(&Player, usize) -> bool) -> bool {
+    let list = sitters();
+    let Some(s) = list.iter().find(|s| s.ship == ship && s.seat == 0) else { return true };
+    let Some(at) = squad.0.iter().position(|m| m.who() == s.who) else { return false };
+    let taken: Vec<usize> = list.iter().filter(|o| o.ship == ship).map(|o| o.seat).collect();
+    if let Some(seat) = next_seat(model.seats(), &taken, |i| fits(&squad.0[at], i)) {
+        sit(&mut squad.0[at], (ship, model), seat, frame, None, false, false);
+        return true;
+    }
+    let Some(feet) = room(a, s, object, &frame, &around(s.who, squad.0.iter())) else { return false };
+    let m = &mut squad.0[at];
+    stand(m, feet, s.heading + s.place().facing(), false);
+    if log() {
+        println!("t {:.2}: {} stands up from the {}'s controls, at {feet:.2}: no other seat is free", m.sim_time, unit_name(m), model.name());
+    }
+    true
 }
 
 /// `p`, who flies, gets up: with his feet at `place` (`way_out`), or without one, his ship gone, from where he had her deck under him. He looks ahead,
@@ -444,8 +496,9 @@ pub(super) struct Offer<'w, 's> {
 }
 
 /// The player at a seat and in one (see the module notes): the prompt and the hold that sit him down; and in his seat the look round and the press that
-/// gets him up. After the pilot's own (play_ship_flight.rs `station`, which calls it), whose prompts go first, and before the characters step.
-pub(super) fn offer(o: Offer) {
+/// gets him up. After the pilot's own (play_ship_flight.rs `station`, which calls it), whose prompts go first, and before the characters step. `drawn` is the
+/// target ring as it was drawn last (`ring_on`).
+pub(super) fn offer(o: Offer, drawn: Ring) {
     let Offer { mut player, squad, mut panel, time, stations, frames, mut button, mut uses, pads, mut pad, input, blocks, ctl, first, game, mut pilot, mut hold,
                 hook: _ } = o;
     if stations.is_empty() {
@@ -491,13 +544,14 @@ pub(super) fn offer(o: Offer) {
         && !score_board::is_open() && skills::lets_act(&player) && panel.prompt.is_none() && panel.target.is_none();
     let found = free.then(|| stations.iter().find_map(|(root, station)| {
         let (model, frame) = (station.model()?, frames.get(station.frame()).ok()?.compute_transform());
-        // (the pilot's is his own: `station`)
-        let seat = pick(&arena, root, model, &frame, &player).filter(|&i| i != 0)?;
-        (!station.lost(&arena)).then_some((root, model, seat, frame))
+        let seat = pick(&arena, root, model, &frame, &player, &squad)?;
+        let sits = vehicle_seated::can_sit(&player, &game.0, Seat::Ship(model, seat));
+        // (the pilot's is his own, `station`: it is refused here)
+        (!(sits && seat == 0) && !station.lost(&arena)).then_some((root, model, seat, frame, sits))
     })).flatten();
     let full = hold.step(found.map(|f| (f.0, f.2)), down && player.use_held, dt);
-    let Some((root, model, seat, frame)) = found else { return };
-    if full {
+    let Some((root, model, seat, frame, sits)) = found else { return };
+    if full && sits {
         let feet = player.position + Vec3::Y * (GROUND + player.height);
         sit(&mut player, (root, model), seat, frame, Some(frame.compute_affine().inverse().transform_point3(feet)), false, first.is_on());
         if !first.is_on() {
@@ -505,11 +559,38 @@ pub(super) fn offer(o: Offer) {
         }
         return;
     }
-    panel.prompt = Some(Prompt::Special { glyph: true, text: "to sit down.".into() });
     panel.target = Some(frame.transform_point(model.seats()[seat].at) + Vec3::Y * 0.8);
-    panel.target_id = root.to_bits().rotate_left(8) + seat as u64;
-    panel.ring.colour = RingColour::Usable;
-    panel.held = hold.time;
+    panel.target_id = target_id(root, seat);
+    let (prompt, colour, held) = if sits {
+        (Prompt::Special { glyph: true, text: "to sit down.".into() }, RingColour::Usable, hold.time)
+    } else {
+        (refusal(&weapon_pickups::character_name(&player, &game.0)), RingColour::Refused, 0.0)
+    };
+    (panel.prompt, panel.held) = (Some(prompt), held);
+    ring_on(&mut panel, drawn, colour, dt);
+    if full && !sits {
+        // (as at a gun: his grumble, if he has the line. None of those who can't sit has it in the game's data)
+        chatter::say(&mut player, weapon_pickups::REFUSE_CHATTER);
+    }
+}
+
+/// The seat `seat` of the ship `ship` as a target of the use button (`UsePanel::target_id`), none of which is another's: the ship's own number is that of the
+/// switch by her ramp.
+pub(super) fn target_id(ship: Entity, seat: usize) -> u64 {
+    ship.to_bits().rotate_left(8) + seat as u64
+}
+
+/// The target ring on the seat that has just become the panel's target, in `colour`. Its zoom is run in the guns' turn (play_weapon_pickups.rs `ring`), which comes
+/// before the seats and lets the ring close for want of a target. So here it goes on from `drawn`, as it was drawn last, as it would have there.
+pub(super) fn ring_on(panel: &mut UsePanel, drawn: Ring, colour: RingColour, dt: f32) {
+    panel.ring = Ring { colour, ..drawn };
+    weapon_pickups::ring(panel, dt);
+}
+
+/// What the player reads at a seat who can't sit in it, by the name `who` the game has for him: in the form of its "%s cannot pick up %s." (h_0ff85d29,
+/// play_hints.rs), without the button, and with its red ring (`offer`). It has no line of its own about sitting: Reloaded's own words.
+fn refusal(who: &str) -> Prompt {
+    Prompt::Special { glyph: false, text: format!("{who} cannot sit.") }
 }
 
 /// The passenger `p` looks round for a frame of `dt` s: the right stick and the mouse, as in the vehicles (play_vehicle_camera.rs, play_flight_aim.rs),
@@ -527,9 +608,9 @@ fn frame_now(ship: Entity, station: &Station, transforms: &Query<&mut Transform>
     if station.frame() == ship { Some(root) } else { Some(root.mul_transform(*transforms.get(station.frame()).ok()?)) }
 }
 
-/// Keeps each in his seat where the frame has taken it: a passenger's place, his model, and the player's camera with him; of the one who flies the
-/// model alone, as his place is play_ship_flight.rs `fly`'s. And puts out of it who has died there, is gone, is a script's now or is to move out
-/// (play_vehicle_riders.rs `out_reason`), and whose ship is gone.
+/// Keeps each in his seat where the frame has taken it: his place, his model, and the player's camera with him, but for the one who flies, whose camera
+/// play_ship_flight.rs `fly` has placed. And puts out of it who has died there, is gone, is a script's now or is to move out (play_vehicle_riders.rs
+/// `out_reason`), and whose ship is gone.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn keep((mut player, mut squad): (ResMut<Player>, ResMut<Squad>), game: Res<GameData>, stations: Query<(&Station, Has<Airborne>)>, mut transforms: Query<&mut Transform>,
         mut bodies: Query<&mut Visibility>, cameras: Query<Entity, With<MainCamera>>, first: Res<first_person::FirstPerson>,
@@ -570,15 +651,15 @@ pub(super) fn keep((mut player, mut squad): (ResMut<Player>, ResMut<Squad>), gam
         if let Some(spot) = spot {
             vehicle_riders::root_at(m, spot.root, &mut transforms);
         }
-        if !s.flies {
-            let (feet, yaw) = spot.map_or_else(|| (hips(&s, &frame) + Vec3::Y * GROUND, heading + s.place().facing()), |spot| (spot.feet, spot.yaw));
-            hold(m, feet, yaw);
-            if controlled && frame != s.frame {
-                let turned = wrap_angle(heading - s.heading);
-                m.cam_yaw += turned;
-                if let Some(mut view) = cameras.single().ok().and_then(|e| transforms.get_mut(e).ok()) {
-                    camera::carry_seat(m, &mut view, &s.frame, &frame, turned);
-                }
+        let (feet, yaw) = spot.map_or_else(|| (hips(&s, &frame) + Vec3::Y * GROUND, heading + s.place().facing()), |spot| (spot.feet, spot.yaw));
+        // (he who flies faces the way she goes, as `fly` has it: in a dive her nose has no heading)
+        let yaw = if s.flies { m.yaw } else { yaw };
+        hold(m, feet, yaw);
+        if !s.flies && controlled && frame != s.frame {
+            let turned = wrap_angle(heading - s.heading);
+            m.cam_yaw += turned;
+            if let Some(mut view) = cameras.single().ok().and_then(|e| transforms.get_mut(e).ok()) {
+                camera::carry_seat(m, &mut view, &s.frame, &frame, turned);
             }
         }
         // (of the one who flies `hides_body` knows only while he is seen from his own eyes: the view from behind the ship isn't his follow camera's)
@@ -820,7 +901,7 @@ mod tests {
         let (mut pilot, mut other) = (somebody(31), somebody(32));
         sit(&mut pilot, (ship, Model::Phoenix), 0, Transform::IDENTITY, None, true, false);
         sit(&mut other, (ship, Model::Phoenix), 1, Transform::IDENTITY, Some(Vec3::ZERO), false, false);
-        assert!(!sits(&pilot) && flies(&pilot) == Some(Model::Phoenix) && seat_of(&pilot).is_none() && points(&pilot).is_none());
+        assert!(!sits(&pilot) && flies(&pilot) == Some(Model::Phoenix) && seat_of(&pilot).is_none());
         assert!(sits(&other) && flies(&other).is_none() && seat_of(&other) == Some(Seat::Ship(Model::Phoenix, 1)) && points(&other).is_some());
         assert!(manned(ship) && at_the_controls(&pilot).is_none() && at_the_controls(&other).is_none());
         let (who, mut squad) = (pilot.who(), Squad(vec![pilot]));
@@ -857,17 +938,21 @@ mod tests {
         assert!(!sits(&mate) && !got_up(&mate) && got_up(&p) && !got_up(&p));
     }
 
+    /// An arena with a deck and nothing else of the Phoenix, under her pilot's seat and with room all round his chair, her frame at `frame`; and its number there.
+    fn deck_under(frame: &Transform) -> (world::Arena, u32) {
+        let corner = |x: f32, z: f32| Model::Phoenix.seats()[0].at + Vec3::new(x, 0.0, z);
+        let deck = [([corner(-4.0, -4.0), corner(-4.0, 4.0), corner(4.0, 4.0)], 2u8), ([corner(-4.0, -4.0), corner(4.0, 4.0), corner(4.0, -4.0)], 2u8)];
+        world::Arena::flat(0.0).with_piece(&deck, frame.compute_matrix())
+    }
+
     /// A pilot who gets up in a ship that leans is set down in her as she will be, level, and clear of who stands aboard where she will have him then.
     #[test]
     fn he_gets_up_in_the_ship_as_she_will_be() {
         let _seats = alone();
-        // (a deck and nothing else, under the pilot's seat, with room all round the chair; she leans as far as she does in a turn, play_ship_flight.rs `vtol`)
-        let seat = Model::Phoenix.seats()[0].at;
-        let corner = |x: f32, z: f32| seat + Vec3::new(x, 0.0, z);
-        let deck = [([corner(-4.0, -4.0), corner(-4.0, 4.0), corner(4.0, 4.0)], 2u8), ([corner(-4.0, -4.0), corner(4.0, 4.0), corner(4.0, -4.0)], 2u8)];
-        let level = Transform::from_xyz(20.0, 30.0, 5.0);
+        // (she leans as far as she does in a turn, play_ship_flight.rs `vtol`)
+        let (seat, level) = (Model::Phoenix.seats()[0].at, Transform::from_xyz(20.0, 30.0, 5.0));
         let leans = level.with_rotation(Quat::from_rotation_z(-0.45));
-        let (a, ship) = world::Arena::flat(0.0).with_piece(&deck, leans.compute_matrix());
+        let (a, ship) = deck_under(&leans);
         assert_eq!(a.movable(ship, leans.compute_matrix()), Ok(()));
         let mut pilot = somebody(35);
         let who = pilot.who();
@@ -883,6 +968,120 @@ mod tests {
         assert!(now.distance(free) > 1.0);
         assert!(place(vec![here(now)]).is_some_and(|feet| feet.distance(free) > 1.0), "he will stand there");
         assert_eq!(place(vec![here(free)]), Some(free));
+    }
+
+    /// The controls are the player's to take from one of his own side whom nobody plays, and from nobody else: not from another player, an enemy, a dead man or
+    /// one who is out of the world.
+    #[test]
+    fn a_pilot_gives_way_to_the_player_of_his_side() {
+        let me = Player { controlled: true, ..somebody(37) };
+        let gives = |change: fn(&mut Player)| {
+            let mut pilot = somebody(38);
+            change(&mut pilot);
+            gives_way(&pilot, &me)
+        };
+        assert!(gives(|_| ()));
+        assert!(!gives(|p| p.controlled = true), "a player's seat is his");
+        assert!(!gives(|p| p.team += 1), "an enemy's ship is his");
+        assert!(!gives(|p| p.dead = true) && !gives(|p| p.absent = true));
+    }
+
+    /// Who stands at the controls is offered them as long as their pilot gives way. If he doesn't, the seat is taken, and there is another one or none. Who is
+    /// nearer to the copilot's seat has that, whoever is at the controls.
+    #[test]
+    fn the_controls_are_offered_while_their_pilot_gives_way() {
+        let _seats = alone();
+        let (a, ship, frame) = (world::Arena::flat(0.0), Entity::from_raw(1), Transform::from_xyz(0.0, 4.0, 0.0));
+        let deck = Model::Phoenix.seats()[0].at.y;
+        let at = |x: f32, z: f32| Player { position: frame.transform_point(Vec3::new(x, deck, z)) - Vec3::Y * GROUND, controlled: true, ..somebody(39) };
+        let (behind, beside) = (at(-0.95, -7.5), at(0.5, -7.7));
+        let offered = |squad: &Squad| [&behind, &beside].map(|p| pick(&a, ship, Model::Phoenix, &frame, p, squad));
+        let mut squad = Squad(vec![somebody(40)]);
+        assert_eq!(offered(&squad), [Some(0), Some(1)], "nobody there");
+        sit(&mut squad.0[0], (ship, Model::Phoenix), 0, frame, None, false, false);
+        assert!(pilot_of(ship, &squad).is_some() && pilot_of(Entity::from_raw(2), &squad).is_none());
+        assert_eq!(offered(&squad), [Some(0), Some(1)]);
+        squad.0[0].controlled = true;
+        assert_eq!(offered(&squad), [None, Some(1)]);
+    }
+
+    /// The pilot who gives up his seat is in the nearest free one that he fits, in either ship the one beside his own if it is free; with none he stands beside
+    /// his own; and where he can't stand either he keeps it.
+    #[test]
+    fn a_pilot_who_gives_way_has_the_next_seat() {
+        // (with the first so many taken)
+        let next = |model: Model, taken: usize| next_seat(model.seats(), &(0..taken).collect::<Vec<_>>(), |_| true);
+        assert_eq!([1, 2, 3, 8].map(|n| next(Model::Phoenix, n)), [Some(1), Some(2), Some(3), None]);
+        assert_eq!([1, 2, 5, 11].map(|n| next(Model::Atlas, n)), [Some(1), Some(2), Some(7), None]);
+        assert_eq!(next_seat(Model::Atlas.seats(), &[0], |i| i == 10), Some(10), "the only one he fits");
+
+        let _seats = alone();
+        let (ship, frame) = (Entity::from_raw(3), Transform::from_xyz(20.0, 30.0, 5.0));
+        let (a, deck) = deck_under(&frame);
+        let mut squad = Squad(vec![somebody(41), somebody(42)]);
+        let seated = |squad: &mut Squad| sit(&mut squad.0[1], (ship, Model::Phoenix), 0, frame, None, false, false);
+        let gone = |a: &world::Arena, squad: &mut Squad, fits: bool| displace(a, (ship, Model::Phoenix), deck, frame, squad, |_, _| fits);
+        seated(&mut squad);
+        assert!(gone(&a, &mut squad, true) && seat_of(&squad.0[1]) == Some(Seat::Ship(Model::Phoenix, 1)) && !manned(ship));
+        assert!(gone(&a, &mut squad, true) && seat_of(&squad.0[1]).is_some(), "nobody is there any more");
+        seated(&mut squad);
+        assert!(gone(&a, &mut squad, false) && !sits(&squad.0[1]) && !manned(ship));
+        let (feet, seat) = (squad.0[1].position + Vec3::Y * GROUND, frame.transform_point(Model::Phoenix.seats()[0].at));
+        assert!((feet.y - seat.y).abs() < 1e-3 && (0.7..1.9).contains(&feet.distance(seat)), "{feet} beside {seat}");
+        seated(&mut squad);
+        assert!(!gone(&world::Arena::flat(0.0), &mut squad, false) && manned(ship), "with no deck to stand on");
+    }
+
+    /// A pilot is met in his seat as the others are in theirs: the AI has him where his body is, what flies and spreads doesn't pass him by, and he isn't
+    /// safe there. Who stands at a Shrike's console is left alone, as before.
+    #[test]
+    fn a_pilot_can_be_hit_in_his_seat() {
+        let _seats = alone();
+        let frame = Transform::from_xyz(8.0, 3.0, -5.0).with_rotation(Quat::from_rotation_y(0.7));
+        let (mut pilot, mut copilot, shrike) = (somebody(43), somebody(44), somebody(45));
+        for model in [Model::Phoenix, Model::Atlas] {
+            sit(&mut pilot, (Entity::PLACEHOLDER, model), 0, frame, None, true, false);
+            sit(&mut copilot, (Entity::PLACEHOLDER, model), 1, frame, None, false, false);
+            for p in [&pilot, &copilot] {
+                let hips = points(p).expect("the AI sees him").hips;
+                assert!(hips.distance(p.position) < 1e-3, "{model:?}: {hips} and {}", p.position);
+            }
+            ship_flight::with_pilot(pilot.who(), || {
+                assert!(vehicles::parks(&pilot) && !vehicles::passed_over(&pilot) && !vehicles::safe_inside(&pilot), "{model:?}");
+                assert!(!vehicles::passed_over(&copilot) && !vehicles::safe_inside(&copilot));
+            });
+        }
+        ship_flight::with_pilot(shrike.who(), || assert!(vehicles::passed_over(&shrike)));
+    }
+
+    /// The target ring opens on a seat as it does on a gun, though the guns' turn closes it in each frame for want of a target, goes on so over to the next
+    /// seat, and closes when he walks away.
+    #[test]
+    fn the_ring_opens_on_a_seat_as_on_a_gun() {
+        let dt = 1. / 15.;
+        let at = |id: u64| (id > 0).then(|| Vec3::X * id as f32);
+        let (mut gun, mut seat) = (UsePanel::default(), UsePanel::default());
+        for (i, id) in [7, 7, 7, 7, 7, 8, 8, 8, 8, 8, 8, 8, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0].into_iter().enumerate() {
+            (gun.target, gun.target_id) = (at(id), id);
+            weapon_pickups::ring(&mut gun, dt);
+            let drawn = seat.ring;
+            (seat.target, seat.target_id) = (None, 0);
+            weapon_pickups::ring(&mut seat, dt);
+            if id > 0 {
+                (seat.target, seat.target_id) = (at(id), id);
+                ring_on(&mut seat, drawn, RingColour::Refused, dt);
+            }
+            let of = |p: &UsePanel| (p.ring.at, p.ring.open, p.ring.on);
+            assert_eq!(of(&seat), of(&gun), "frame {i}");
+            assert_eq!(seat.ring.colour, RingColour::Refused);
+            match i { 0 => assert!(seat.ring.open > 0.5), 12 => assert_eq!(seat.ring.open, 1.), 21 => assert!(seat.ring.at.is_none()), _ => () }
+        }
+    }
+
+    /// Who can't sit reads it in the form of the game's own refusal of a gun, without the button.
+    #[test]
+    fn who_cannot_sit_is_told_so() {
+        assert!(matches!(refusal("Fire Hound"), Prompt::Special { glyph: false, text } if text == "Fire Hound cannot sit."));
     }
 
     /// The hook reads as its doc says; a value that doesn't read is none.

@@ -302,9 +302,8 @@ pub(super) fn kneel_local(seat: Seat, lo: Vec3, hi: Vec3, door_z: f32) -> Vec3 {
 }
 
 /// Where the AI sees `u`, if `u` sits in the player's hummer (play_vehicle_riders.rs `aboard`: the driver, the body parked in the ride,
-/// or a rider, #561), whose seats `watch` has placed, or in a large ship (play_ship_seats.rs `points`, where its seat last was): its seat's
-/// points. None for anyone else, one who flies a ship among them (he is safe in there, and nobody's target), and for one aboard before the
-/// ride's first `watch`.
+/// or a rider, #561), whose seats `watch` has placed, or in a large ship, at her controls too (play_ship_seats.rs `points`, where its seat
+/// last was): its seat's points. None for anyone else, and for one aboard before the ride's first `watch`.
 pub(super) fn seat_of(u: &Player) -> Option<SeatPoints> {
     if !vehicle_riders::aboard(u) {
         return None;

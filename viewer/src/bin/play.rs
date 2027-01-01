@@ -7922,7 +7922,7 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             let ((lo, hi), ammo, damage_type) = (shot_rolls(shot), shot.ammo, shot.damage_type);
             let hit = if shot.swept() { None } else {
                 std::iter::once(&*player).chain(squad.0.iter()).enumerate()
-                    .filter(|&(i, u)| i != k + 1 && !u.dead && !u.absent && !vehicles::parks(u) && !spared(u))
+                    .filter(|&(i, u)| i != k + 1 && !u.dead && !u.absent && !vehicles::passed_over(u) && !spared(u))
                     .filter_map(|(i, u)| ray_body(shot.origin, shot.dir, u, shot.dist).map(|t| (i, t, u.character, u.position)))
                     .min_by(|a, b| a.1.total_cmp(&b.1))
             };
@@ -8089,10 +8089,11 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     // play_vehicle_riders.rs `seat`, the controlled character too after a hand-over to a rider; and so is one lying limp, thrown out of
     // a hummer, #668: its ragdoll has it, play_vehicle_seated.rs `lying`; and so is a body a chopper's climb in or out is playing for
     // (#985, play_chopper_board.rs `moving_who`): its place is the move's, its pose on the steps through the hull's own collision;
-    // `player_first` is false for it too, so the head of `units` (then the first free squad mate) is no one's player)
+    // `player_first` is false for it too, so the head of `units` (then the first free squad mate) is no one's player; and so is the pilot
+    // of a ship with seats, whose seat holds him as her passengers' do them, play_ship_seats.rs `keep`: no fall of hers is one of his)
     let player_first = !player.dead && !ship_flight::piloting(&player) && !vehicle_riders::rides(&player) && !vehicle_seated::lying(&player) && !chopper_board::moving_who(player.who());
     let mut units: Vec<&mut Player> = std::iter::once(&mut *player).chain(squad.0.iter_mut())
-        .filter(|u| !u.dead && !vehicle_riders::rides(u) && !vehicle_seated::lying(u) && !chopper_board::moving_who(u.who())).collect();
+        .filter(|u| !u.dead && !vehicle_riders::rides(u) && ship_seats::flies(u).is_none() && !vehicle_seated::lying(u) && !chopper_board::moving_who(u.who())).collect();
     collide(&mut units, player_first);
     // on the map: stand on the floor under the feet (terrain, or an object's floor within a
     // step; the game's collision surfaces, floors up to 65 degrees), fall off ledges, slide down

@@ -1223,9 +1223,15 @@ pub(super) struct HudRoot;
 /// A node of the bars panel (the health and stamina box, widget 0xb83c0) or of the weapon panel (0xcc710):
 /// what the controlled character's death fades out, 255 to 0 in 1.70 s from the death's frame, and
 /// the next member's HUD has whole (play_hud_fade.rs, #86). Everything that hangs from it fades with it.
-/// The radar, the portraits, the labels, the messages and the crosshair aren't marked: they don't.
-#[derive(Component)]
-pub(super) struct DeathFade;
+/// The radar, the portraits, the labels, the messages and the crosshair aren't marked: they don't. Which of the two it is of, as a pilot's HUD may put one
+/// aside and not the other (play_hud_fade.rs `Aside`, #1036).
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum DeathFade {
+    /// the bars panel
+    Bars,
+    /// the weapon panel
+    Guns,
+}
 
 /// The weapon panel row's "no gun" icons (0x14bb00, the slot holder's placeholder, bound by FUN_000cbec0
 /// for a row with no gun; all in textures-common): h_fcb4089a when the holder's class byte +0x36 (cannons)
@@ -1506,10 +1512,10 @@ fn setup_hud(mut commands: Commands, mut game: ResMut<GameData>, mut images: Res
         let (top, high) = (TB_AT.1, (TB_ROWS.1 - TB_ROWS.0) as f32);
         let left_x = TB_AT.0 + piece(TB_ICONS);
         let mid_x = left_x + piece(TB_LEFT);
-        commands.spawn((ChildOf(screen), at(TB_AT.0, top, piece(TB_ICONS), high), ImageNode::new(t.icons), DeathFade));
+        commands.spawn((ChildOf(screen), at(TB_AT.0, top, piece(TB_ICONS), high), ImageNode::new(t.icons), DeathFade::Bars));
         for (k, (cols, x)) in [(TB_LEFT, left_x), (TB_MIDDLE, mid_x), (TB_RIGHT, mid_x + piece(TB_MIDDLE))].into_iter().enumerate() {
             let node = commands.spawn((ChildOf(screen), at(x, top, piece(cols), high), ImageNode::new(t.pieces[k].clone()).with_color(glass),
-                                       FrameBlink(t.pieces[k].clone(), t.red[k].clone()), DeathFade)).id();
+                                       FrameBlink(t.pieces[k].clone(), t.red[k].clone()), DeathFade::Bars)).id();
             if let Some(p) = [None, Some(SquadPart::FrameMiddle), Some(SquadPart::FrameRight)][k] {
                 commands.entity(node).insert(p);
             }
@@ -1517,40 +1523,40 @@ fn setup_hud(mut commands: Commands, mut game: ResMut<GameData>, mut images: Res
         let row = |i: usize| (TB_AT.1 + (TB_BAR_ROWS[i].0 - TB_ROWS.0) as f32, (TB_BAR_ROWS[i].1 - TB_BAR_ROWS[i].0) as f32);
         let ((hy, hh), (sy, sh)) = (row(0), row(1));
         let full = piece(TB_BAR_COLS);
-        commands.spawn((ChildOf(screen), at(BAR_X, hy, full, hh), fill(&red), SquadPart::PlayerHealth, DeathFade));
+        commands.spawn((ChildOf(screen), at(BAR_X, hy, full, hh), fill(&red), SquadPart::PlayerHealth, DeathFade::Bars));
         // the stamina bar's trail (the lost part, in the plain texture) under its fill
-        commands.spawn((ChildOf(screen), at(BAR_X, sy, 0.0, sh), fill(&blue), SquadPart::StaminaTrail, Visibility::Hidden, DeathFade));
-        commands.spawn((ChildOf(screen), at(BAR_X, sy, full, sh), fill(&Some(stamina_fill.clone())), SquadPart::PlayerStamina, DeathFade));
+        commands.spawn((ChildOf(screen), at(BAR_X, sy, 0.0, sh), fill(&blue), SquadPart::StaminaTrail, Visibility::Hidden, DeathFade::Bars));
+        commands.spawn((ChildOf(screen), at(BAR_X, sy, full, sh), fill(&Some(stamina_fill.clone())), SquadPart::PlayerStamina, DeathFade::Bars));
     } else {
     match bar_frame {
         Some(f) => {
             // see-through glass, as in the capture: a faint blue tint inside, the frame over it
-            commands.spawn((ChildOf(screen), at(67.0, 42.0, 202.0, 33.0), BackgroundColor(Color::srgba(0.15, 0.3, 0.7, 0.18)), DeathFade));
+            commands.spawn((ChildOf(screen), at(67.0, 42.0, 202.0, 33.0), BackgroundColor(Color::srgba(0.15, 0.3, 0.7, 0.18)), DeathFade::Bars));
             commands.spawn((ChildOf(screen), at(BAR_FRAME_AT.0, BAR_FRAME_AT.1, BAR_FRAME_SIZE.0, BAR_FRAME_SIZE.1),
-                            ImageNode::new(f).with_color(Color::srgba(1.0, 1.0, 1.0, BAR_FRAME_ALPHA)), DeathFade));
+                            ImageNode::new(f).with_color(Color::srgba(1.0, 1.0, 1.0, BAR_FRAME_ALPHA)), DeathFade::Bars));
         }
         None => {
             commands.spawn((ChildOf(screen), BackgroundColor(Color::srgba(0.08, 0.18, 0.45, 0.45)), BorderColor(HUD_BLUE),
-                            Node { border: UiRect::all(Val::Px(1.5)), ..at(64.0, 40.0, 208.0, 37.0) }, DeathFade));
+                            Node { border: UiRect::all(Val::Px(1.5)), ..at(64.0, 40.0, 208.0, 37.0) }, DeathFade::Bars));
         }
     }
     // (without the tutorial's picture: the frame built from its corner, a fixed length)
     // each bar fills its channel's open interior, its icon level with it
     let ((health_y, health_h), (stamina_y, stamina_h)) = (bar_channel(0), bar_channel(1));
     let (bar_x, bar_w) = bar_span();
-    commands.spawn((ChildOf(screen), at(bar_x, health_y, bar_w, health_h), fill(&red), SquadPart::PlayerHealth, DeathFade));
-    commands.spawn((ChildOf(screen), at(bar_x, stamina_y, bar_w, stamina_h), fill(&blue), DeathFade));
-    commands.spawn((ChildOf(screen), at(49.0, health_y + health_h * 0.5 - 6.5, 13.0, 13.0), image(&plus, Color::WHITE), DeathFade));
-    commands.spawn((ChildOf(screen), at(50.0, stamina_y + stamina_h * 0.5 - 8.0, 12.0, 16.0), image(&bolt, PALE), DeathFade));
+    commands.spawn((ChildOf(screen), at(bar_x, health_y, bar_w, health_h), fill(&red), SquadPart::PlayerHealth, DeathFade::Bars));
+    commands.spawn((ChildOf(screen), at(bar_x, stamina_y, bar_w, stamina_h), fill(&blue), DeathFade::Bars));
+    commands.spawn((ChildOf(screen), at(49.0, health_y + health_h * 0.5 - 6.5, 13.0, 13.0), image(&plus, Color::WHITE), DeathFade::Bars));
+    commands.spawn((ChildOf(screen), at(50.0, stamina_y + stamina_h * 0.5 - 8.0, 12.0, 16.0), image(&bolt, PALE), DeathFade::Bars));
     }
 
     // ---- weapons, top right ----
     for row in 0..WEAPON_ROWS {
         let y = 43.0 + 45.0 * row as f32;
-        commands.spawn((ChildOf(screen), at(463.0, y, 128.0, 32.0), image(&panel, Color::WHITE), Part::Panel(row), Visibility::Hidden, DeathFade));
-        commands.spawn((ChildOf(screen), at(463.0, y - 25.0, WEAPON_ICON[0], WEAPON_ICON[1]), flipped(Handle::default()), Part::Icon(row), Visibility::Hidden, DeathFade));
-        commands.spawn((ChildOf(screen), game_text("", WEAPON_NAME_X, y - WEAPON_NAME_UP, WEAPON_NAME_CAP, AMMO_ORANGE, Align::Left), Part::Name(row), Visibility::Hidden, DeathFade));
-        commands.spawn((ChildOf(screen), game_text("", 475.0, y + 9.0, 14.0, AMMO_ORANGE, Align::Left), Part::Ammo(row), Visibility::Hidden, DeathFade));
+        commands.spawn((ChildOf(screen), at(463.0, y, 128.0, 32.0), image(&panel, Color::WHITE), Part::Panel(row), Visibility::Hidden, DeathFade::Guns));
+        commands.spawn((ChildOf(screen), at(463.0, y - 25.0, WEAPON_ICON[0], WEAPON_ICON[1]), flipped(Handle::default()), Part::Icon(row), Visibility::Hidden, DeathFade::Guns));
+        commands.spawn((ChildOf(screen), game_text("", WEAPON_NAME_X, y - WEAPON_NAME_UP, WEAPON_NAME_CAP, AMMO_ORANGE, Align::Left), Part::Name(row), Visibility::Hidden, DeathFade::Guns));
+        commands.spawn((ChildOf(screen), game_text("", 475.0, y + 9.0, 14.0, AMMO_ORANGE, Align::Left), Part::Ammo(row), Visibility::Hidden, DeathFade::Guns));
     }
 
     // ---- radar, bottom left (centre 121, 368): disc, view cone, frame, player, portrait; in

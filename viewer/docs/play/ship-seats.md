@@ -40,7 +40,13 @@ No seat but the pilot's has any controls, and the gunner's and the copilot's no 
   he can get to (`play_ship_seats.rs` `pick`): up to 1.25 m from the middle of its chair, on its deck or a step under it, with no wall and nothing
   higher than a chair in between. The pilot's seat is offered up to 1.9 m off, as before, and only while no other seat is nearer, so beside the
   copilot's seat it is that one.
-* **A seat that is taken** has no prompt. Somebody at the pilot's seat who isn't the player keeps everybody else from flying.
+* **A seat that is taken** has no prompt, but for the pilot's.
+* **Taking over the controls** (the product owner, 2027-01-01; until then a ship that a change of character had left hovering could be flown by nobody
+  but the one at her controls). At the pilot's seat the same hold takes them from whoever of the player's side has them: "Hold [X] to take the
+  controls from Tex." He is in the nearest free seat at once, the copilot's first, or stands beside his own if there is none that he fits, and the ship
+  goes on as he had her: she hovers on or stays on the ground. Who sits in another seat gets up first. Nobody takes them from another player (there is
+  one now; the rule is written for more) or from an enemy. Where the pilot has neither a seat nor room to stand he keeps them, and the player reads "No
+  room for the pilot to get up." (`gives_way`, `displace`.)
 * **Getting up**: a press of E (X). He stands where he sat down from, or else at the nearest place round the chair where nothing solid is, nobody
   stands and a way leads on (`ship_rooms::seats` `beside`). With no such place he stays in his seat and reads "No room to get up." How to get up is
   on the screen for the first 5 s. The press does nothing else, and the one that sat him down neither.
@@ -50,12 +56,20 @@ No seat but the pilot's has any controls, and the gunner's and the copilot's no 
   stands beside his chair, looking ahead, and a ship that leans is level for it at once. In the air she falls then, as before. Where there is no room to
   stand he keeps the controls, and she flies on leaning as she did (`way_out`, `Arena::with_object_at`).
 * **A change of character** leaves the other one sitting. A passenger just stays. The pilot stays at the controls too: on the ground nothing happens,
-  and in the air the ship slows down and hovers where she is with her engines on. As soon as the player is him again he has the controls.
+  and in the air the ship slows down and hovers where she is with her engines on. As soon as the player is him again he has the controls, if nobody has
+  taken them from him meanwhile.
 * **Orders**: a squad mate who is told to move somewhere gets up first, and in the air only once the ship stands on the ground. Nobody sits down by
   himself, and nobody finds his own way aboard.
-* **Who can't**: the hounds and the Shadoon have no seated pose. They get no prompt at a passenger's seat.
-* **Harm**: whoever sits can be seen, shot and hurt as those who stand aboard; the one who flies can't, as before. Who dies in his seat falls beside it.
-  When the ship is shot down he falls with those aboard from where his seat was. A new round, another map and the map editor end it all.
+* **Who can't**: the Fire Hound, the Shrike Hound and the Shadoon have no seated pose. At every free seat, the pilot's too, they read "Fire Hound cannot
+  sit.", without the button and with the red ring (the product owner, 2027-01-01). That is the form in which the game refuses somebody a gun ("%s cannot
+  pick up %s.", h_0ff85d29, [weapon-pickups.md](../pickups/weapon-pickups.md)), with our own words, as it has none about sitting. Who is refused a gun
+  there also says something; in the game's data none of these three has that line, so they are silent here as they are at a gun. So they can't fly these
+  two ships either, which they could until then, drawn nowhere.
+* **Harm**: whoever sits can be seen, shot and hurt as those who stand aboard, and since 2027-01-01 (the product owner) the one who flies can too. The AI
+  sees him in his seat and aims at him there, and the hull and the windows stop for him what they stop for the others. Who dies in his seat falls beside it.
+  A ship whose pilot dies in the air falls, as when he leaves the controls, until somebody takes his seat. For that the seat's prompt goes before the one of a
+  gun that lies there while she falls, as the dead pilot's does (`goes_first`). Everywhere else the gun's goes first. When the ship is shot down he falls with
+  those aboard from where his seat was. A new round, another map and the map editor end it all.
 
 ### How it is drawn
 
@@ -89,7 +103,7 @@ chopper (play.rs `clear_follow_yaw`). He can turn it from there.
   else, they look round at once, and the look comes back to the front as in the chopper.
 * **The pilot's HUD** (#1036) is on the windscreen: the speed, the height over the ground, the heading and the horizon, in the light and the letters of the
   chopper's ([vehicles.md](vehicles.md#vehicles-the-pilots-hud-1036), "On a large ship's windscreen"). The throttle and the keys are under it, as from
-  outside.
+  outside. His health and his stamina stay over it, in their corner, as he can be hit; his gun's panel and the radar give way to it.
 * **No crosshair** in any seat.
 
 Until then the pilots' seats had no view of their own: with the first-person view on, the picture was the chase view from behind the ship, the same as
@@ -98,12 +112,16 @@ with it off, and the pilot wasn't drawn.
 ### Where it runs
 
 * `viewer/src/ship_rooms/seats.rs`: where a seat is, who can sit down there and where he stands who gets up. `viewer/src/bin/play_ship_seats.rs`: who sits
-  where, the prompt and the button (`offer`, in `Update` before the characters step), keeping each in his seat after the ship has moved (`keep`) and the
-  picture from his eyes (`view`), both in `ShipsUpdate`. `play_ship_flight.rs`: the pilot's seat and the hovering (`station`, `hover`).
+  where, the prompt and the button (`offer`, in `Update` before the characters step), who makes room for the player (`displace`), keeping each in his seat
+  after the ship has moved (`keep`) and the picture from his eyes (`view`), both in `ShipsUpdate`. `play_ship_flight.rs`: the pilot's seat and the
+  hovering (`station`, `hover`).
+* The target ring is moved by the guns' turn (play_weapon_pickups.rs `ring`), before the seats are looked at, so it had closed again there for want of a target
+  and was never drawn at a seat. `ring_on` has it go on from how it was drawn last. The ramp's switch has none, as before.
 * In `Update` there is no system more than before: `offer` and the test hook (`seat_them`) are calls from `station`. With one more there about a third of
   the others changed places with each other, and with the two piped on to it others did. `BF_SCHEDULE_DUMP=1` gives every schedule the systems it had, in
   their order, but for `ShipsUpdate`, where `hover`, `keep`, `view` and the pilot's HUD are new.
-* A sitter counts as a vehicle's rider for the AI, the shots and the HUD (play_vehicle_riders.rs `rides`).
+* A sitter counts as a vehicle's rider for the AI, the shots and the HUD (play_vehicle_riders.rs `rides`). The one who flies counts as the one who has the
+  controls (play_vehicles.rs `parks`) and isn't passed over by what is fired or spreads (`passed_over`).
 
 ### Test hook
 
@@ -152,7 +170,9 @@ At 15 frames a second in captures (`BF_CAPTURE`), on flat with `BF_PHOENIX=60,0`
   for 49 of a Shrike flown with the first-person view on, where a mate who stood at the follow camera was see-through and is whole now ("Nobody fades before
   him").
 * **Unit tests** in play_ship_seats.rs: the hold and the press, the nearest free seat, a pilot left in his seat and taken up again, his place in a turned
-  ship and beside his chair in one that leans, the hook; in play_ship_flight.rs the free look's ends.
+  ship and beside his chair in one that leans, the hook; whose controls are the player's to take, where their pilot goes, who can't sit, and that a pilot is
+  met in his seat as his copilot is; in play_ship_flight.rs the free look's ends.
+* **Not looked at in the game yet**: the three rules of 2027-01-01 (taking over, who can't sit, a pilot who is hurt).
 
 ### Guessed, not done, found
 

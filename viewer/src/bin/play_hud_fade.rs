@@ -27,8 +27,9 @@
 //! gone by frame 1803 for a death at 1700. The nodes are marked `hud::DeathFade`, and `apply` multiplies
 //! the level, on the demo's blend (`HudFade::drawn_death`), into theirs.
 //!
-//! **A pilot's HUD** (#1036, play_flight_hud.rs, **Reloaded's own**: the game has no vehicle's) stands where those two panels do and is a third use of it:
-//! as it fades in they fade out (`HudFade::aside`), and in the cockpit the radar's panel does too. They are back at once when it goes.
+//! **A pilot's HUD** (#1036, play_flight_hud.rs, **Reloaded's own**: the game has no vehicle's) is a third use of it: as it fades in, what stands where it
+//! does or is of no use to a pilot fades out (`HudFade::aside`), the weapon panel, a chopper pilot's bars, and with the view from the cockpit the radar's
+//! panel. They are back at once when it goes.
 //!
 //! The mission title card (play_title.rs) is a widget FUN_000bb170 doesn't give the alpha
 //! ([hud+0x135c], the credits' parent), so it isn't touched: it is not a `HudRoot`.
@@ -93,6 +94,17 @@ const BLEND_POWER: f32 = 1.4;
 /// same rule in the third widget.
 const DEATH_FADE_RATE: f32 = super::itembox::DEATH_FADE_RATE;
 
+/// How far a pilot's HUD has put each of three parts of the body's aside (play_flight_hud.rs, #1036): 0 not at all, 1 they are gone.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Aside {
+    /// the bars panel, the health and the stamina (`hud::DeathFade::Bars`)
+    pub bars: f32,
+    /// the weapon panel (`hud::DeathFade::Guns`)
+    pub guns: f32,
+    /// the radar's panel (`hud::RadarPanel`)
+    pub radar: f32,
+}
+
 /// The HUD's alpha under the letterbox, and the nodes it applies to.
 #[derive(Resource)]
 pub(crate) struct HudFade {
@@ -105,12 +117,13 @@ pub(crate) struct HudFade {
     /// 1 while the controlled character lives, down `DEATH_FADE_RATE` a second from its death's frame
     /// to 0, and 1 again at once when it is alive (a hand-over, a respawn)
     pub death: f32,
-    /// how far a pilot's HUD has put those two panels aside, and how far the radar's (0: not at all, 1: they
-    /// are gone; play_flight_hud.rs, #1036)
-    pub aside: (f32, f32),
-    /// every node of those two panels (the `hud::DeathFade` nodes and what hangs from them), collected
-    /// only while the level is under 1 or they are put aside (empty otherwise)
-    panels: HashSet<Entity>,
+    /// what a pilot's HUD has put aside of those two panels and of the radar's
+    pub aside: Aside,
+    /// every node of the bars panel (the `hud::DeathFade::Bars` nodes and what hangs from them), collected
+    /// only while the level is under 1 or it is put aside (empty otherwise)
+    bars: HashSet<Entity>,
+    /// the same of the weapon panel (`hud::DeathFade::Guns`)
+    guns: HashSet<Entity>,
     /// the same of the radar's panel (`hud::RadarPanel`), only while it is put aside
     radar: HashSet<Entity>,
     /// the alpha and the death level last logged (BF_HUD_FADE_LOG)
@@ -119,7 +132,7 @@ pub(crate) struct HudFade {
 
 impl Default for HudFade {
     fn default() -> Self {
-        Self { alpha: 1.0, nodes: HashSet::new(), death: 1.0, aside: (0.0, 0.0), panels: HashSet::new(), radar: HashSet::new(), logged: (1.0, 1.0) }
+        Self { alpha: 1.0, nodes: default(), death: 1.0, aside: default(), bars: default(), guns: default(), radar: default(), logged: (1.0, 1.0) }
     }
 }
 
@@ -186,11 +199,21 @@ pub fn plugin(app: &mut App) {
     }
 }
 
+/// The nodes `tops` and every one that hangs from them.
+fn hanging_from(tops: impl Iterator<Item = Entity>, children: &Query<&Children>) -> HashSet<Entity> {
+    let mut nodes = HashSet::new();
+    for node in tops {
+        nodes.insert(node);
+        nodes.extend(children.iter_descendants(node));
+    }
+    nodes
+}
+
 /// The HUD's alpha for this frame (`view` in play_script.rs has stepped the bars), and while it is
 /// under 1 the nodes under the HUD's roots that it applies to.
 #[allow(clippy::too_many_arguments)]
 fn collect(time: Res<Time>, player: Res<Player>, cutscenes: Res<script::Cutscenes>, mode: Option<Res<State<super::editor::EditorMode>>>,
-           mut fade: ResMut<HudFade>, roots: Query<Entity, With<hud::HudRoot>>, marked: Query<Entity, With<hud::DeathFade>>,
+           mut fade: ResMut<HudFade>, roots: Query<Entity, With<hud::HudRoot>>, marked: Query<(Entity, &hud::DeathFade)>,
            radar: Query<Entity, With<hud::RadarPanel>>, children: Query<&Children>) {
     // (in the map editor's edit mode the bars aren't drawn and the HUD is the editor's)
     let editing = mode.is_some_and(|m| *m.get() == super::editor::EditorMode::Edit);
@@ -200,26 +223,20 @@ fn collect(time: Res<Time>, player: Res<Player>, cutscenes: Res<script::Cutscene
     if fade.death != level {
         fade.death = level;
     }
-    if level >= 1.0 && fade.aside.0 <= 0.0 {
-        if !fade.panels.is_empty() {
-            fade.panels.clear();
-        }
-    } else {
-        let mut panels = HashSet::new();
-        for node in &marked {
-            panels.insert(node);
-            panels.extend(children.iter_descendants(node));
-        }
-        fade.panels = panels;
+    let panel = |which: hud::DeathFade| hanging_from(marked.iter().filter(|(_, of)| **of == which).map(|(node, _)| node), &children);
+    if level < 1.0 || fade.aside.bars > 0.0 {
+        fade.bars = panel(hud::DeathFade::Bars);
+    } else if !fade.bars.is_empty() {
+        fade.bars.clear();
+    }
+    if level < 1.0 || fade.aside.guns > 0.0 {
+        fade.guns = panel(hud::DeathFade::Guns);
+    } else if !fade.guns.is_empty() {
+        fade.guns.clear();
     }
     // (the radar's panel, while a pilot's HUD has it aside: #1036)
-    if fade.aside.1 > 0.0 {
-        let mut nodes = HashSet::new();
-        for node in &radar {
-            nodes.insert(node);
-            nodes.extend(children.iter_descendants(node));
-        }
-        fade.radar = nodes;
+    if fade.aside.radar > 0.0 {
+        fade.radar = hanging_from(radar.iter(), &children);
     } else if !fade.radar.is_empty() {
         fade.radar.clear();
     }
@@ -232,12 +249,7 @@ fn collect(time: Res<Time>, player: Res<Player>, cutscenes: Res<script::Cutscene
             fade.nodes.clear();
         }
     } else {
-        let mut nodes = HashSet::new();
-        for root in &roots {
-            nodes.insert(root);
-            nodes.extend(children.iter_descendants(root));
-        }
-        fade.nodes = nodes;
+        fade.nodes = hanging_from(roots.iter(), &children);
     }
     if std::env::var("BF_HUD_FADE_LOG").is_ok() {
         if fade.logged.0 != alpha {
@@ -245,7 +257,7 @@ fn collect(time: Res<Time>, player: Res<Player>, cutscenes: Res<script::Cutscene
             fade.logged.0 = alpha;
         }
         if fade.logged.1 != level {
-            println!("hud death fade: level {level:.3} (drawn {:.3}), {} nodes", fade.drawn_death(), fade.panels.len());
+            println!("hud death fade: level {level:.3} (drawn {:.3}), {} nodes", fade.drawn_death(), fade.bars.len() + fade.guns.len());
             fade.logged.1 = level;
         }
     }
@@ -256,17 +268,22 @@ fn collect(time: Res<Time>, player: Res<Player>, cutscenes: Res<script::Cutscene
 /// multiply gives each draw of a widget (the letterbox's alpha and its own level, one on the other);
 /// and what a pilot's HUD has put aside goes by as much (`HudFade::aside`, #1036).
 fn apply(fade: Extract<Res<HudFade>>, mut extracted: ResMut<ExtractedUiNodes>) {
-    if fade.nodes.is_empty() && fade.panels.is_empty() && fade.radar.is_empty() {
+    if fade.nodes.is_empty() && fade.bars.is_empty() && fade.guns.is_empty() && fade.radar.is_empty() {
         return;
     }
-    let (k, panels, radar) = (fade.drawn(), fade.drawn_death() * HudFade::drawn_aside(fade.aside.0), HudFade::drawn_aside(fade.aside.1));
+    let (k, death) = (fade.drawn(), fade.drawn_death());
+    let (bars, guns) = (death * HudFade::drawn_aside(fade.aside.bars), death * HudFade::drawn_aside(fade.aside.guns));
+    let radar = HudFade::drawn_aside(fade.aside.radar);
     for node in &mut extracted.uinodes {
         let id = node.main_entity.id();
         if fade.nodes.contains(&id) {
             node.color.alpha *= k;
         }
-        if fade.panels.contains(&id) {
-            node.color.alpha *= panels;
+        if fade.bars.contains(&id) {
+            node.color.alpha *= bars;
+        }
+        if fade.guns.contains(&id) {
+            node.color.alpha *= guns;
         }
         if fade.radar.contains(&id) {
             node.color.alpha *= radar;

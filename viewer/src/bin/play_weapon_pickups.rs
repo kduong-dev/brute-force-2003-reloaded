@@ -141,7 +141,7 @@ const EV_GRAB_WEAPON: u32 = 0x1303_B7C4;
 /// block has `probability` 100 and `replay-delay` 10 s (the 10 was read as a 10% chance before
 /// #155), priority 1 and a 0.5 s wait. Asked at the hold's end here; todo/36-squad-voice
 /// leads.md §2.3 places FUN_000a9910's call at the X press (#36's use lines settle it).
-const REFUSE_CHATTER: u32 = 0xF2CE_8278;
+pub(super) const REFUSE_CHATTER: u32 = 0xF2CE_8278;
 /// WTYPE_NONE: a `limit-weapon` class that takes nothing, and the class FUN_00121920 gives an
 /// empty hand.
 const WTYPE_NONE: i64 = 8;
@@ -781,8 +781,8 @@ pub(super) fn use_target(_commands: Commands, time: Res<Time>, mut guns: ResMut<
 
 /// The ring's zoom (`Ring`, the widget's update 0xa9bf0 with the controller's 0xa9510): toward
 /// open with a target (on it, at half open at least if it's a new one), toward closed without,
-/// staying where it was last while it goes.
-fn ring(use_panel: &mut UsePanel, dt: f32) {
+/// staying where it was last while it goes. A target that is found after the guns' turn has its own (play_ship_seats.rs `ring_on`).
+pub(super) fn ring(use_panel: &mut UsePanel, dt: f32) {
     let (target, id) = (use_panel.target, use_panel.target_id);
     let r = &mut use_panel.ring;
     match target {

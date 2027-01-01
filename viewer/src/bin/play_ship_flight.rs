@@ -2,7 +2,8 @@
 //! A Shrike pad takes the player straight to its bridge console (#988, #989). Hold use again to fly.
 //! Controls are the chopper's. The hull moves as one arena object, with a chase view outside it.
 //! The pilot of the two crewed ships sits in his chair as their passengers do, and sees from it in first person
-//! (play_ship_seats.rs, #983). A change of character leaves him there and his ship hanging in the air (`hover`).
+//! (play_ship_seats.rs, #983). A change of character leaves him there and his ship hanging in the air (`hover`),
+//! and the player, as whoever he is then, can take the controls from him (`pilots_seat`).
 use super::*;
 use super::ship_kit::Model;
 use bevy::ecs::system::SystemParam;
@@ -109,6 +110,14 @@ static PILOT: Mutex<Option<Who>> = Mutex::new(None);
 /// The same identity test as the hummer's parked driver, including on a change of character.
 pub(super) fn piloting(p: &Player) -> bool { PILOT.lock().is_ok_and(|w| *w == Some(p.who())) }
 
+/// For the unit tests: `f` with `who` at a ship's controls. It is the process's, so play_ship_seats.rs's tests, which take turns, are the only ones to ask for it.
+#[cfg(test)]
+pub(super) fn with_pilot(who: Who, f: impl FnOnce()) {
+    *PILOT.lock().unwrap() = Some(who);
+    f();
+    *PILOT.lock().unwrap() = None;
+}
+
 /// Visual engine demand from the pilot controls, independent of the speed used for audio.
 #[derive(Default, Clone, Copy)]
 struct JetLoad {
@@ -172,6 +181,12 @@ impl Ride {
 /// A ship in the air whose pilot sits in his seat and is no longer the player's (a change of character), with the controls as he has them.
 #[derive(Component)]
 pub(super) struct Hovering(Ride);
+
+/// The player's ride from now on at the controls of the ship `root`, which is at `at`: the one of the pilot who has held her in the air until now (`Hovering`), so
+/// that she goes on as she does, or a new one. The use button is still down.
+fn taken_up(root: Entity, at: &Transform, hovering: &Query<&Hovering>) -> Ride {
+    hovering.get(root).map_or_else(|_| Ride::new(root, at.translation.y), |h| Ride { released: false, ..h.0.clone() })
+}
 
 /// The controlled ship and the use hold, cleared between maps.
 #[derive(Resource, Default)]
@@ -357,11 +372,12 @@ fn frame_of(root: Entity, s: &Station, at: &Transform, drawn: &Query<&GlobalTran
 /// (its `offer`). They are calls from here, not systems of their own: bevy orders a schedule anew for each system that is added to it, piped ones too, and
 /// with one more in `Update` about a third of the others there changed places with each other (`BF_SCHEDULE_DUMP`). The two share the player, the prompt and
 /// the stations, so each takes its own from a `ParamSet`. The commands are outside it: it doesn't pass on to bevy, which sets its sync points by that, that
-/// it has any.
-fn station(mut commands: Commands, mut seats: ParamSet<(PilotsSeat, ship_seats::Offer)>) {
+/// it has any. `drawn` is the target ring as this left it in the last frame (`ship_seats::ring_on`).
+fn station(mut commands: Commands, mut seats: ParamSet<(PilotsSeat, ship_seats::Offer)>, mut drawn: Local<Ring>) {
     ship_seats::seat_them(&mut seats.p1());
-    pilots_seat(&mut commands, seats.p0());
-    ship_seats::offer(seats.p1());
+    pilots_seat(&mut commands, seats.p0(), *drawn);
+    ship_seats::offer(seats.p1(), *drawn);
+    *drawn = seats.p0().panel.ring;
 }
 
 /// What the pilot's seat reads and changes (`pilots_seat`), but for its commands.
@@ -381,18 +397,22 @@ struct PilotsSeat<'w, 's> {
     ctl: Res<'w, vehicles::VehicleControl>,
     first: Res<'w, first_person::FirstPerson>,
     targets: Option<ResMut<'w, usables::Usables>>,
+    guns: Option<ResMut<'w, weapon_pickups::Guns>>,
     ships: Query<'w, 's, &'static mut ships::Ship>,
     /// the use button was down last frame
     was_down: Local<'s, bool>,
     airborne: Query<'w, 's, (), With<Airborne>>,
     hovering: Query<'w, 's, &'static Hovering>,
+    game: Res<'w, GameData>,
 }
 
 /// Offer the normal use hold beside the seat. The pad and its bridge take separate holds, with a release in between. In the two crewed ships it is the
 /// pilot's seat as long as no other is nearer (play_ship_seats.rs `pick`), and the one who was left at the controls has them again as soon as he is the player.
-fn pilots_seat(commands: &mut Commands, seat: PilotsSeat) {
-    let PilotsSeat { mut pilot, mut player, mut squad, mut panel, time, mut stations, frames, keys, tr, blocks, mut exit, ctl, first, mut targets, mut ships,
-                     mut was_down, airborne, hovering } = seat;
+/// Somebody else takes them from him with the same hold, and is told from whom (`displace`). Who can't sit there is refused by its `offer`. Any other target
+/// goes before it, but for a gun in a ship that falls (`goes_first`).
+fn pilots_seat(commands: &mut Commands, seat: PilotsSeat, drawn: Ring) {
+    let PilotsSeat { mut pilot, mut player, mut squad, mut panel, time, mut stations, frames, keys, tr, blocks, mut exit, ctl, first, mut targets, mut guns,
+                     mut ships, mut was_down, airborne, hovering, game } = seat;
     let dt = frame_dt(&time);
     let pressed = exit.key(paused()) || (!exit.cursor_up() && tr.as_ref().is_some_and(|t| t.pad_press(vehicles::VB_X)));
     let down = keys.pressed(KeyCode::KeyE) || tr.as_ref().is_some_and(|t| t.button(vehicles::VB_X)) || test_use(player.sim_time);
@@ -495,9 +515,8 @@ fn pilots_seat(commands: &mut Commands, seat: PilotsSeat) {
     // Who was left at the controls has them as soon as the player is him.
     if let Some(root) = ship_seats::at_the_controls(&player).filter(|_| !player.dead && !player.absent && !script::in_cutscene()) {
         if let Some((_, s, at)) = stations.get(root).ok().filter(|(_, s, at)| !s.lost(&arena) && arena.movable(s.object, at.compute_matrix()).is_ok()) {
-            let ride = hovering.get(root).map_or_else(|_| Ride::new(root, at.translation.y), |h| Ride { released: false, ..h.0.clone() });
+            *pilot = Pilot { ride: Some(taken_up(root, at, &hovering)), ..default() };
             commands.entity(root).remove::<Hovering>();
-            *pilot = Pilot { ride: Some(ride), ..default() };
             *PILOT.lock().unwrap() = Some(player.who());
             ship_seats::take_over(&player);
             player.use_held = false;
@@ -512,9 +531,8 @@ fn pilots_seat(commands: &mut Commands, seat: PilotsSeat) {
     if pilot.wait_release || stations.is_empty() { return; }
     let feet = player.position + Vec3::Y * GROUND;
     let offer = active && !player.dead && !player.absent && player.loaded.is_some() && !script::blocks_input(&player)
-        && player.scope < 0.5 && player.special.is_none() && ctl.driver().is_none() && panel.prompt.is_none() && panel.target.is_none()
-        && !ship_seats::sits(&player);
-    if offer && !score_board::is_open() && skills::lets_act(&player) {
+        && player.scope < 0.5 && player.special.is_none() && ctl.driver().is_none() && !ship_seats::sits(&player);
+    if offer && goes_first(&panel, false) && !score_board::is_open() && skills::lets_act(&player) {
         for (root, s, _) in stations.iter() {
             if s.craft.shrike() || s.lost(&arena) { continue; }
             let (Ok(frame), Ok(mut ship)) = (frames.get(s.frame), ships.get_mut(root)) else { continue };
@@ -531,10 +549,14 @@ fn pilots_seat(commands: &mut Commands, seat: PilotsSeat) {
             }
         }
     }
+    let fits = |m: &Player, model: Model, seat: usize| vehicle_seated::can_sit(m, &game.0, vehicle_riders::Seat::Ship(model, seat));
     let candidate = offer.then(|| stations.iter().find_map(|(e, s, at)| {
+        let falls = s.model().is_some() && airborne.contains(e) && !hovering.contains(e) && ship_seats::pilot_of(e, &squad).is_none();
+        if !goes_first(&panel, falls) { return None; }
         let point = if let Some(model) = s.model() {
             let frame = frames.get(s.frame).ok()?.compute_transform();
-            (ship_seats::pick(&arena, e, model, &frame, &player) == Some(0)).then(|| frame.transform_point(s.craft.seat()))?
+            let his = ship_seats::pick(&arena, e, model, &frame, &player, &squad) == Some(0) && fits(&player, model, 0);
+            his.then(|| frame.transform_point(s.craft.seat()))?
         } else {
             s.pad.filter(|&pad| near(feet, pad))?
         };
@@ -546,10 +568,21 @@ fn pilots_seat(commands: &mut Commands, seat: PilotsSeat) {
         return;
     };
     let bridge = s.craft.shrike();
-    let text = if bridge { "to board the Shrike bridge." } else { s.craft.prompt() };
-    panel.prompt = Some(Prompt::Special { glyph: true, text: text.into() });
+    let text: String = match ship_seats::pilot_of(root, &squad) {
+        _ if bridge => "to board the Shrike bridge.".into(),
+        Some(other) => format!("to take the controls from {}.", weapon_pickups::character_name(other, &game.0)),
+        None => s.craft.prompt().into(),
+    };
+    // (the gun whose prompt gives way takes nothing of this press: `goes_first`)
+    if let Some(g) = guns.as_mut().filter(|_| panel.prompt.is_some()) { g.hold_over(); }
+    panel.prompt = Some(Prompt::Special { glyph: true, text });
     panel.target = Some(point + Vec3::Y * 0.8);
-    panel.ring.colour = RingColour::Usable;
+    if bridge {
+        panel.ring.colour = RingColour::Usable;
+    } else {
+        panel.target_id = ship_seats::target_id(root, 0);
+        ship_seats::ring_on(&mut panel, drawn, RingColour::Usable, dt);
+    }
     if pilot.target != Some(root) {
         pilot.target = Some(root);
         pilot.held = 0.0;
@@ -568,10 +601,16 @@ fn pilots_seat(commands: &mut Commands, seat: PilotsSeat) {
         warn!("ship: can't fly {:?}: {why:?}", s.craft);
         return;
     }
-    pilot.ride = Some(Ride { back: feet, yaw: player.yaw, flying: !bridge, ..Ride::new(root, at.translation.y) });
+    let frame = frame_of(root, s, at, &frames);
+    if s.model().is_some_and(|model| !ship_seats::displace(&arena, (root, model), s.object, frame, &mut squad, |m, seat| fits(m, model, seat))) {
+        panel.message = Some((ship_seats::NO_ROOM_FOR_HIM.into(), 2.0));
+        pilot.spend();
+        return;
+    }
+    pilot.ride = Some(Ride { back: feet, yaw: player.yaw, flying: !bridge, ..taken_up(root, at, &hovering) });
+    commands.entity(root).remove::<Hovering>();
     *PILOT.lock().unwrap() = Some(player.who());
     if let Some(model) = s.model() {
-        let frame = frame_of(root, s, at, &frames);
         let from = frame.compute_affine().inverse().transform_point3(feet + Vec3::Y * player.height);
         ship_seats::sit(&mut player, (root, model), 0, frame, Some(from), true, first.is_on());
     }
@@ -579,6 +618,17 @@ fn pilots_seat(commands: &mut Commands, seat: PilotsSeat) {
     player.leave_scope();
     player.rig.cut = true;
     if log() { println!("ship: pilot aboard {:?} at {:.2}", s.craft, at.translation); }
+}
+
+/// Whether the pilot's seat may be offered where the other targets have left the panel as it is: where none of them has it, and in a ship that falls (`falls`:
+/// in the air, with nobody at her controls) instead of a gun that lies there. A pilot who dies at the controls leaves his by the seat (play_ship_cargo.rs),
+/// and with the gun's prompt first, as it is anywhere else, nobody could catch her. Reloaded's own.
+fn goes_first(panel: &UsePanel, falls: bool) -> bool {
+    match panel.prompt {
+        None => panel.target.is_none(),
+        Some(Prompt::Swap { .. } | Prompt::Refuse { .. }) => falls,
+        Some(_) => false,
+    }
 }
 
 /// The pilot looks down the local negative z axis.
@@ -968,6 +1018,25 @@ mod tests {
             for _ in 0..frames { p += ballistic(&mut v, 1. / frames as f32); }
             assert!(p.distance(Vec3::new(7., -0.905, -3.)) < 0.0001);
             assert!(v.distance(Vec3::new(7., -5.81, -3.)) < 0.0001);
+        }
+    }
+
+    /// A gun by the pilot's seat has the prompt first, one he can take or not, but where the ship falls. What is used, or any other target, keeps it there too.
+    #[test]
+    fn a_falling_ship_s_seat_goes_before_a_gun() {
+        let gun = Prompt::Swap { name: "Confed LZR-23".into(), shots: None };
+        let refused = Prompt::Refuse { who: "Tex".into(), name: "pistol".into() };
+        for (prompt, target, still, falling) in [
+            (None, None, true, true),
+            (Some(gun), Some(Vec3::Y), false, true),
+            (Some(refused), Some(Vec3::Y), false, true),
+            // (the gun he is taking up has no prompt)
+            (None, Some(Vec3::Y), false, false),
+            (Some(Prompt::Press("to close the ramp.")), Some(Vec3::Y), false, false),
+            (Some(Prompt::Activate("panel".into())), Some(Vec3::Y), false, false),
+        ] {
+            let panel = UsePanel { prompt, target, ..default() };
+            assert_eq!((goes_first(&panel, false), goes_first(&panel, true)), (still, falling), "{:?}", panel.prompt);
         }
     }
 

@@ -456,7 +456,7 @@ pub(super) fn units_met(from: Vec3, dir: Vec3, len: f32, owner: Option<Who>, ski
                         mines: &super::sentry::MineTargets) -> Vec<Met> {
     let mut out = vec![];
     let spared = super::vehicle_gunners::spares(owner);
-    for u in units.iter().filter(|u| Some(u.who()) != owner && !u.absent && skip != Some(Struck::Unit(u.who())) && !super::vehicles::parks(u)
+    for u in units.iter().filter(|u| Some(u.who()) != owner && !u.absent && skip != Some(Struck::Unit(u.who())) && !super::vehicles::passed_over(u)
         && !spared(u)) {
         let id = Struck::Unit(u.who());
         if u.dead {
