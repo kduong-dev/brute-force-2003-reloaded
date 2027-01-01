@@ -54,7 +54,9 @@ on their own map:
   the map (one taken since, a saved map renamed to it say, opens the keyboard on it, refused), so
   the first Ctrl+S has no question to ask; a file put there after the map is made is still asked
   about, as any is. With no name the map is nameless until its first save, `test map <n>`, as before. The name
-  is the one map's: back from the editor, CREATE LEVEL's Name row is empty again.
+  is the one map's: back from the editor, CREATE LEVEL's Name row is empty again. The Name row's keyboard,
+  and the rename's, take the characters their field can draw and no others (#794: [menu.md](menu.md) "LOAD
+  LEVEL").
 * **LOAD LEVEL**: a saved map of the maps folder, on its level, loaded on the session's first map
   as `BF_TEST_MAP_FILE` loads one (`MapFiles::load_on_first_map`; "Saving and loading a map"). The
   menu also deletes a saved map (after asking) and renames one, the file kept byte for byte but its
@@ -1505,7 +1507,8 @@ the game's.
     floor's plane is drawn and met only round the ground, "The look" below): black, or with a sky picked the
     sky dome's lower half, one flat colour (sdm_e34's tan; the product owner's #674 choice for the edge).
   * **What falls in** (src/bin/play_editor_edge.rs, the edge's rules, "The edge of a created map" below): a
-    character that walks, runs or is thrown into a hole past the 0.32 m a ledge holds it (the player stands
+    character that walks, runs or is thrown into a hole past its ledge grace, how far a ledge holds it (0.8 x
+    its type's capsule radius, 0.24 to 0.4 m: [nav/ledge-stop.md](nav/ledge-stop.md); the player stands
     at the rim within it), a grenade, a loose pickup, a dropped gun or a body falls through it; a character
     dies 20 m under the floor, or under where its fall began if that was lower (a hole in a pit's floor);
     a body is taken out 100 m down, a grenade, pickup or gun at -500 m. On a ground with a hole, deep under
@@ -1788,7 +1791,7 @@ edge or over a hole, `Arena::has_void` a map with either.
   on, as before #674 (the edge needs a ground). TEST LEVEL with a ground (the plane round it), the plain test
   map (`BF_MAP=flat`) and the levels are as they were.
 * **Characters** (play.rs `update_player`'s ground loop): one that walks, runs or is thrown over the edge
-  falls, after the 0.32 m a ledge gives (`floor_around`): `floor_y` and the ground loop find the void's floor
+  falls, after the ledge grace a ledge gives it (`floor_around`): `floor_y` and the ground loop find the void's floor
   past it (`VOID_FLOOR`, -1000 m, the demo's), so it walks off a ledge (JUMP_FALL) as off any other. It dies
   `DEATH_DEPTH` under the floor's height (20 m, **a guess**: #674's example, about 1.5 s into the fall at
   18 m/s^2; `fell_to_death`): a fall's death (`Cause::fall`, all its hit points and a stamina shield's),
@@ -1813,14 +1816,14 @@ edge or over a hole, `Arena::has_void` a map with either.
   follower whose leader went over stands at the edge running in place; an enemy chasing stops there.
 * **Brought onto the ground** (`onto_ground`: the nearest point `INSET` inside the edge, 1 m, the demo's;
   the ground's middle for one narrower than 2 m): F5's spot with the edit camera's pointer out over the void
-  (play_editor.rs `fresh_squad`), each formation place round it (play.rs `place_in_formation`: a 16 m
-  ground's edge is in the back rank of a formation round the floor's middle), the test map's respawn
-  (play_testsquad.rs `fresh`: not into the void it died in), an NPC made from a map file at a place past the
-  edge (play_testtools.rs: one put down before the ground was made smaller), and one the AI steers found
-  standing past the edge with nothing under it (`put_on_ground`: a squad placed before a map file's ground
-  came; in edit mode too, where it moves the NPC's body and not its placement, so the file keeps the old
-  place and its load brings it on again). Not one within the 0.32 m a ledge holds a body up (play.rs
-  `LEDGE_GRACE`): the player can stand that far out, and a member control was taken from there is held there
+  with nothing under it (play_editor.rs `fresh_squad`), each formation place round it (play.rs
+  `place_in_formation`: a 16 m ground's edge is in the back rank of a formation round the floor's middle), the
+  test map's respawn (play_testsquad.rs `fresh`: not into the void it died in), an NPC made from a map file or
+  an undo at a place over the void with nothing under it (play_testtools.rs: one put down before the ground was
+  made smaller), and one the AI steers found standing past the edge with nothing under it (`put_on_ground`: a
+  squad placed before a map file's ground came; in edit mode too, where it moves the NPC's body and not its
+  placement, so the file keeps the old place and its load brings it on again). Not one within the ledge grace a ledge holds a body up by (play.rs
+  `ledge_grace_of`: Tex's here is 0.32 m): the player can stand that far out, and a member control was taken from there is held there
   as at any ledge (`--test`, the 16 m squad map, `BF_TEST_GOTO=0,-6,0,-8.25 BF_TEST_SELECT=0,4`: "tex AI stop
   (no floor under it) at (-0.07, -8.12) ... held", then on along the edge after Brutus).
 * **Things**: a thrown grenade falls on past the edge (its fuse counts from its first contact, so one that
@@ -1828,6 +1831,35 @@ edge or over a hole, `Arena::has_void` a map with either.
   floor: play_grenade.rs `blast`, and the Energy's bolts), and so does a loose pickup, a dropped gun or a
   used medkit (play_pickups.rs `physics`); one lying at rest past the edge (put down before the ground was
   made smaller, then F5) is set moving and falls.
+* **Something hung over the void** (#1022, #1045): scenery can stand past the edge or over a hole, and a made
+  map may have most of its floor there. What stands on a piece isn't in the void (`over_nothing`: a floor that
+  stands still, `Arena::still_floor_below`, under it or a step up from it): a character there doesn't die for
+  how deep it is, a body or a pickup lying there stays, F5 and an NPC put there keep their place (`off_void`),
+  and a formation's place off the piece's side comes back toward the leader on it (`beside`) and not onto the
+  ground. One that walks off its side falls and dies as past the edge. Before, the squad and the NPCs were
+  brought onto the ground from there, and a pickup there never came to rest. Only over the void is a floor
+  looked for at all, so nothing changes on a map with none.
+  * **A piece the editor moves** is no floor there while it moves, nor in the frame after, as the hummer that
+    goes over the edge never is; once it stands still it's one where it is now.
+  * **How far down** the floor may be: at any depth for what falls, which lands on it. A pickup or a gun that
+    lies still needs it within a step (0.5 m) of its lowest point, so one left over a cut hole, or past the
+    edge of a ground made smaller, falls and doesn't hang there over a piece far below. F5's spot, a place in
+    the squad's formation and an NPC a map file or an undo makes again need it no more than `PUT_DROP` under the
+    place's own height (5 m, **a guess**: the longest drop that hurts nobody): a mate whose place is past the
+    edge his leader stands at is brought onto the ground beside him, not put down on a hull 40 m below.
+  * **Round a map's start**, where no leader is the formation's origin (Shift+F5 and a respawn on a map with no
+    start points), a place looks for its floor from the floor's height, as `stand_y` does there: a plate that
+    stands up to a step over the floor, past the edge or over a hole, is no floor to it, and the mate goes onto
+    the ground. Looked for from a step higher he stayed on the plate's column and fell out of the world.
+  * **Deep under a holed ground** (#1045): a piece down there holds what stands on it beside a hole as under
+    one (`held_up`), so one standing there isn't in the void for its depth.
+  * **Out of the world isn't a floor** (#1045): a hummer that fell under -500 m stops there with its collision,
+    and the editor parks the level's objects it deletes 1000 m down. Neither is a floor to anyone falling in
+    that column, though its top may be above -500 m (`still_floor_below` leaves out floors under the world's
+    and everything of a thing whose origin is under it).
+  * **A save keeps the place**: an NPC made from a map file or by an undo keeps its saved place in its listing
+    wherever it has to stand for now, as an object does, so a save has it there still even when what it stood
+    on is missing.
 * **Taken out**: a grenade, a loose pickup or a gun under `OUT_OF_WORLD` (-500 m, the game's 0x3a5524:
   FUN_00157c40 refuses an object under it; about 10 s of fall) goes (`fallen_out`: the grenade with no
   blast, play_grenade.rs `fly_grenades`; a pickup or gun despawned by `take_pickups`, `Pickups::fallen`, as
@@ -1867,7 +1899,8 @@ edge or over a hole, `Arena::has_void` a map with either.
   `End::Gone`), and they all got out at the edge alive. The empty hummer still falls on to -500 m, where it's driven
   no more. A level's hummers are as they were: no level ends at its ground.
 * **Saving and loading**: nothing new in the file: a map's `"bare": true` and its ground make the edge ("The
-  file", below), so a reload has the same one.
+  file", below), so a reload has the same one. A load makes the pieces before the people and the objects
+  ("Saving and loading a map", #1045), so a guard or a pickup saved on one over the void stays there.
 * **The schedule**: no systems of its own. The edge's rules are called from the systems that move each thing
   (a system added to `Update` can move unrelated ones, [testtools/captures.md](testtools/captures.md)), so
   every other map's frames are as before ("Verified").
@@ -2946,24 +2979,41 @@ folder.
      undo makes them again (`Asks::remake`): each under its own number (an NPC under its NPC number too; the
      next new one's number comes after the highest), none of it a step of the history; the level's objects
      moved and deleted (`load_edits`; with `BF_TOOLS_LOG`, "map file: level object 261 (h_09a6856d) moved to
-     [-41.37, 28.92, 28.89] turned 45 deg", "level object 262 (h_09a6856d) deleted");
+     [-41.37, 28.92, 28.89] turned 45 deg", "level object 262 (h_09a6856d) deleted"). With scenery among the
+     things, only the pieces and the lights are asked for here, and the people, pickups, guns, vehicles and
+     the rest once every piece is in (`wait_for_pieces`, #1045): a character or a pickup comes down on the
+     floor under it as it's made, and a piece is made only once the list of every level's pieces is read and
+     its archive loaded, on threads, frames later, so one saved on a rock came down on the ground under it,
+     one past the edge of the ground was brought onto it or fell out of the world, and the next save wrote the
+     wrong place. A piece that can't be made (not in the list, or its archive can't be read) is given up on
+     by the scenery tool and counts as in (`BF_TEST_SCENERY_FAIL` has an archive fail). One neither made nor given up on holds the rest for 60 s after the
+     last one came in, then they're made without it, with a line ("map file: "x": 2 of its 3 pieces are in,
+     and no more for 60 s: the rest goes down without them"). With `BF_TOOLS_LOG`: "map file: "x": 4 placed
+     things asked for (2 of them once the scenery is in), 0 level objects", then "map file: "x": its 2 pieces
+     are in (or given up on): 2 things asked for". A thing taken off the map while the load waits (the
+     selection's Delete, the NPC tool's) counts as made: the others don't wait for it, and it isn't reported or
+     kept, so a save doesn't bring it back; one an undo is making again is waited for till it's back. Loading a
+     map with no scenery asks for everything here, as before;
   3. once they're made (or their tool gave up on them: a scenery piece whose archive couldn't be loaded,
      `Asks::unmade`, which had kept the load waiting its 60 s), the lists that check them are in (the scenery
      pieces', the ground textures' and the liquids', read on threads) and the sky and the music it asked for
      are taken by their hooks and up (their own messages had come after "Loaded" and replaced it three frames
      on: #188's review), what came of it: `Loaded map "flat test"` on the status bar, or `Loaded map "unknown
      things": 11 problems (on the console)` and a console line each (the first 50, then how many more); a
-     release build, which has no console, names its log there instead, `(in logs\latest.log beside
-     bf_play.exe)` (play_editor_maps.rs `loaded_line`, play_release.rs `said_where`: #833's review), cut
-     with "..." where the bar's right part is too narrow for it (`status_room`, `fit`: 499 px at 1280 wide,
-     short of the exe's name, `beside BruteFor...` with the release zip's; whole from about 1600 wide). A
-     load gives up waiting after 60 s of the map's clock and reports what wasn't made.
+     release build, which has no console, names its log there instead, `(see logs\latest.log)`, or `(see
+     latest.log in AppData)` for an exe whose folder can't be written (play_editor_maps.rs
+     `loaded_line`, play_release.rs `said_short`: #833's review, #841). The map's name is cut with "..."
+     where the line won't fit the bar's right part (`status_room`: 499 px at 1280 wide), so what comes
+     after it stays whole. Before #841 the line named "in logs\latest.log beside bf_play.exe", or a
+     %LOCALAPPDATA% log by its whole path, and was cut at its end at 1280 wide, before the exe's name or
+     the log's. A load gives up waiting after 60 s of the map's clock and reports what wasn't made.
 
   The loaded map's name is the level tool's "now:" line's, and Ctrl+S saves it back under it. A capture's
   warm-up holds the map's clock at 0 for its first 69 frames, so a map loaded by `BF_TEST_MAP_FILE` is made
   before the first captured frame, but for a scenery piece, which waits for the pieces' list read on a thread
   (in one of two runs of the flat map's file it came a few frames into the capture: "Loading the scenery of
-  sdm_e34" on its first frames).
+  sdm_e34" on its first frames), and with scenery on the map for the people and objects held for it (#1045),
+  which are made once the last piece is in.
 * **Reported and skipped, never a crash**: a file that isn't JSON (`Map file corrupt.json not loaded: it isn't
   JSON at line 71, column 4: an object's member needs a name in quotes`: the status bar has the file's name,
   the console its path), isn't a map file (no `"format": "bf_play map"`), is of a later version (`it's version
@@ -6022,3 +6072,28 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     release.md's "How it was checked".
   * Not compared: the drags (`BF_EDITOR_DRAG`) on their own, which start from the same pick (`sel.hover`);
     a mirrored mesh against bevy's, as there is none (above).
+* **Things saved on placed pieces** (#1045): a bare flat map with a 32 m ground and a hole in it, six
+  copies of one of `sdm_e34`'s pieces (a 5.6 m tower, its top 5.3 m up) on the ground, hung past the edge,
+  over the hole and under the ground beside it, with NPCs, medkits, guns, a turret, supply crates and hummers
+  put on them by the hooks and saved (23 things). Without the fix, loaded for editing or for play, the guard
+  on the piece on the ground came down 5.6 m, the ones past the edge and over the hole were moved onto the
+  ground, the one under the ground fell to -1000 m, the medkit on the piece on the ground came down and the
+  two others fell out of the map (guns, turret, crates and hummers stayed), and a save wrote the guards' wrong
+  places. With it every place is the saved one, in edit and play, after F5 and back (also with F5 pressed while
+  the load still waits for the pieces) and over a second save, and F5 from a piece past the edge puts the
+  whole squad on it. After a delete and its undo every one is on its piece too, but the NPC deleted and
+  undone stands 2.3 cm from where it was saved: the undo makes it where it stood when deleted (`record`),
+  and it had edged that far.
+  `BF_TEST_SCENERY_FAIL=mp1` with an `mp1` piece and a piece the list hasn't: the rest is made at 3.2 s and both
+  are reported. A map with no scenery, and `sdm_e34` through two F5 round trips, give the same frames (130 and
+  170, `capture_diff.py`) and state lines as without the fix. On a large made map (1,239 pieces) six people on
+  its pieces, which without the fix came down 4 to 50 m off, stand where they were put.
+  * The review round, each against the build before it. A 16 m ground with a hole under the first formation
+    place and a tower hung so that its roof is less than a step over the floor there, and another past the
+    edge under the third, played from the map's start (`BF_TEST_PLAY=6,start`): two of the squad fell out of
+    the world in the first frame, and now they're put on the ground beside. A piece of the large map deleted
+    5 s into its load: before, the save at 40 s was refused, its 11 turrets (all that waits there) came at
+    77 s, and the next save had the piece again; now the load ends at 18 s, the save lacks only that piece, and
+    the map loaded again has one thing fewer. With `BF_TEST_SCENERY_HANG=mp1`, Ctrl+S at 20 s and a second load
+    at 22 s are refused, the wait gives up on the piece at 63 s and the save at 150 s has all 27 entries where
+    they were.

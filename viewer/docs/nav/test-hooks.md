@@ -10,7 +10,10 @@
   hashes, mp2's h_18fb71d5, h_03f2206f, h_0af510f9 and h_ee91855a); the teleporter pads (#858,
   [graph.md](graph.md#the-teleporter-pads-858-reloadeds-own): `route pads`, each plate, its point,
   its entry, named `reloaded_<map>_pad_<n>` in the patch's lines and by hash in the route test's,
-  where it warps to, how far and whether the link is the data's, and the ways onto it and off it;
+  where it warps to, how far and whether the link is the data's, the ways onto it and off it, and since #944 its plate's
+  corners as a body's middle meets them; then each two points beside a pad that its plate had cut off from each other on foot,
+  or left a long way round, `past <pad>: a -> b: no way on foot` (or how far), and the way round the plate they have now,
+  its points named `reloaded_<map>_round_<n>`;
   a plate whose chain warps but which isn't on at the start or doesn't let every character in is
   said to be no pad, with why (none in the data);
   a link across a plate is left out or refused as "a teleporter pad's plate on the way"; and the
@@ -25,7 +28,9 @@
   others is in; `=2` also every link the patch's test refused, `- a -> b: length, why`), on an
   arena whose data has no walk graph (mp4) the walk grid made from its ground before the patch
   (#851, [graph.md](graph.md#mp4s-walk-grid-851-reloadeds-own): the `route grid` line, its points
-  and links, the links tested and refused, counted by why, the landings on a node that found no
+  and links, the links tested and refused, counted by why ("a step up" counts both a step into a
+  wall and, since #986, one that brings a wall within the body's radius; only `=3`'s refusal lines
+  tell them apart), the landings on a node that found no
   way there, the points left out and the time; its points are named `reloaded_<map>_grid_<n>` in
   the patch's lines, by hash in the route test's; `=3` also each of its points, `g name (place):
   to names`, and each link it refused, `- (place) -> (place): why`, each place (x, the floor, z)),
@@ -35,8 +40,9 @@
   (a corner held and what its two rays meet, a point reached and within what radius, or a pad's
   entry "by its warp", or "by its warp before the walk came to it, from ..." for one after the
   current entry, a point skipped, the end; and the wait at a pad's entry, #858's review:
-  "no warp in 1 s on the pad at ...: steps off toward (x, z)", "off the pad 0.3 s: back onto ...",
-  which the AI's walks log too). A cutscene's 105 walk is logged the same way
+  "no warp in 1 s on the pad at ...: steps off toward (x, z)" (0.25 s for a walk that began on the plate, #944), "off the pad 0.3 s: back
+  onto ...", and since #944 "no warp in 8 s at the pad at ...: gives it up", which the AI's walks log too; and with #944 "held 0.53 s in all at ...,
+  beside a teleporter pad's plate" and "by the warp of the pad there", a deathmatch bot's way out from behind one). A cutscene's 105 walk is logged the same way
   (#337: "route (a 105's points)", the points reached, the stuck handling), with
   `BF_SCRIPT_LOG=1`'s "walk is done" line
   ([script-walks.md](script-walks.md)).
@@ -99,7 +105,8 @@
 * `BF_AI_STOP_LOG=1` (bf_play, #539): each frame the demo's AI stop undoes a steered character's move
   (a drop ahead, no floor under it, a liquid that burns ahead): `t 3.00: Filthy Mutant AI stop (a
   drop ahead) at (-38.02, -66.52): move (0.224, -0.224), slid to (-38.02, -66.75)`, the character, where it
-  stood, the move it made and the step it was left (`slid to`, the part along the edge, or `held`).
+  stood, the move it made and the step it was left (`slid to`, the part along the edge, or `held`);
+  since #943 a line too for a deathmatch bot stood on the floor whose side it was held in.
   With `BF_AVOID_LOG=1`, `BF_GOAL_WATCH` and `BF_ROUTE_LOG=1`, the recipe for a stall at an edge
   ([ledge-stop.md](ledge-stop.md)).
 * `BF_TEST_WARP=<s>,<who>,<x>,<z>[,<heading>[,<height>]][;...]` (bf_play): at time s `who` (`me`, the

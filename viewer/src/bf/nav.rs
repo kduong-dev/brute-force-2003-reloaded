@@ -256,6 +256,10 @@ const PAD_ARRIVE: f32 = 3.0;
 /// ENTER_DETECTOR once it's on again (its inside time stays at -1), so only a walk off and back
 /// onto it gets that character warped. Ten times the plate's 0.1 s.
 pub const PAD_WAIT: f32 = 1.0;
+/// ...and how long (s) where the walk comes to the entry with the character standing on the plate already (#944, `PadWait::here`): the pair's warp has just put it
+/// there and its way goes back by the same pad, or its route starts there. A plate that's on would have taken it as it came onto it, so this one has to be stepped
+/// off of; two and a half times the plate's 0.1 s. Reloaded's own.
+pub const PAD_HERE: f32 = 0.25;
 /// How long (s, off the plate in sum) the walk stays off before it goes back on (`PadWait`): over
 /// the 0.2 s out that takes an occupant off a detector's list (play_triggers.rs EXIT_TIME,
 /// FUN_001f8db0), by more than a 15 fps frame. Reloaded's own.
@@ -263,10 +267,30 @@ pub const PAD_OFF: f32 = 0.3;
 /// How far (m) past a plate's box (`Plate::half`, already grown by the detectors' body radius) the
 /// walk has to be to count as off it, and a place it steps off to to count as off the plate
 /// (`PadWait`): room for a body a little wider than the detectors' 0.4 m one. Reloaded's own.
-const PAD_CLEAR: f32 = 0.1;
+pub const PAD_CLEAR: f32 = 0.1;
 /// The most (s) one step of the wait counts (`PadWait`): a walk its caller didn't step for a
 /// while (a knockdown, an attack's stand) doesn't count the gap whole. Reloaded's own.
 const PAD_STEP_MOST: f32 = 0.25;
+/// How far (m) past a plate's box the place is that the walk steps off to (`PadWait`, #944): PAD_CLEAR, by which it counts as
+/// off it, and a run's frame at 15 a second (0.4 m), so that the walk goes on till it does. Reloaded's own.
+const PAD_STEP_OUT: f32 = 0.5;
+/// How long (s) the walk tries to step off to one place before it tries the next (`PadWait`, #944): the two metres off a plate's
+/// middle take under a second. Reloaded's own.
+pub const PAD_STEP_TIME: f32 = 2.0;
+/// How long (s) a walk waits at one pad's entry in all, on the plate, stepping off and back, before it gives the pad up (`PadWait`,
+/// #944): some three turns of 2.5 s. One is enough for a plate that comes back on as its last occupant leaves. Reloaded's own.
+pub const PAD_GIVE_UP: f32 = 8.0;
+/// How much (of the move's length) nearer to a plate a move may end and still count as one along its side (`Plate::enters`, #944): a degree's
+/// sine. bf_play finds the way along an edge to 0.6 degrees (play.rs `ledge_slide`); on a plate's longest side, 3.8 m, that adds up to under PAD_CLEAR.
+/// Reloaded's own.
+const PLATE_SIDE: f32 = 0.0175;
+/// How far (m) past a plate's box, already grown by a body's radius, the ways round it go (`Graph::round_pads`, #944, and bf_play's play_routes.rs
+/// `round_plate`): CORNER_RADIUS, the nearest a walk has to come to a point before it goes on, so one that turns that far short of a corner still clears
+/// the plate. Reloaded's own.
+pub const PLATE_ROUND: f32 = CORNER_RADIUS;
+/// Two points beside a pad are joined round its plate where the way between them on foot is over this many times the way by the pad's
+/// point (`Graph::round_pads`, #944). Reloaded's own.
+const ROUND_OVER: f32 = 2.0;
 /// How far apart (m) a line's places are looked at for a teleporter pad's plate on it
 /// (`Plate::crosses`: bf_play's prune and patch test along a link, the plan's first-entry drop, the
 /// walk's look-ahead skip and its corner rule along a line from the character): half a body's
@@ -374,6 +398,8 @@ pub struct Graph {
     /// the teleporter pads a deathmatch arena's graph walks through (#858, `Graph::add_pads`);
     /// none on any other map
     pub pads: Vec<Pad>,
+    /// the points at the corners of the ways round their plates (#944, `Graph::round_pads`)
+    pub corners: Vec<u32>,
     /// what a graph made from a map's collision keeps of it (#720, bf/walk_field.rs `Made`): the ground
     /// under every place and its point. None on every map of the game's, whose searches, picks and
     /// walks are the game's
@@ -436,6 +462,50 @@ impl Plate {
         let steps = (a.distance(b) / PLATE_STEP).ceil().max(1.0) as usize;
         (0..=steps).any(|s| self.holds(a.lerp(b, s as f32 / steps as f32)))
     }
+
+    /// How far (m) `p` is outside the box, by the side of it that's farthest behind `p`; 0 or less in it. None where `p` is over
+    /// or under the box (#944).
+    fn off(&self, p: Vec3) -> Option<f32> {
+        let l = self.inv.transform_point3(p);
+        (l.y.abs() <= self.half.y).then(|| (l.x.abs() - self.half.x).max(l.z.abs() - self.half.z))
+    }
+
+    /// Whether a move from `a` to `b` goes onto the box from beside it (#944): from outside to within PAD_CLEAR of it, and nearer
+    /// to it than before by more than a move along its side is (PLATE_SIDE). A move on it or off it doesn't.
+    pub fn enters(&self, a: Vec3, b: Vec3) -> bool {
+        let side = PLATE_SIDE * a.xz().distance(b.xz());
+        self.off(b).is_some_and(|to| to < PAD_CLEAR && self.off(a).is_none_or(|from| from > 0.0 && to < from - side))
+    }
+
+    /// Whether the box is in the way between `a` and `b` (#944): a walk along the straight line, from either one, comes to a step onto it (`enters`), looked
+    /// at every PLATE_STEP. A line that starts or ends beside the box or on it and doesn't go over it isn't such a one.
+    pub fn between(&self, a: Vec3, b: Vec3) -> bool {
+        let steps = (a.distance(b) / PLATE_STEP).ceil().max(1.0) as usize;
+        let onto = |a: Vec3, b: Vec3| {
+            let at = |s: usize| a.lerp(b, s as f32 / steps as f32);
+            (1..=steps).any(|s| self.enters(at(s - 1), at(s)))
+        };
+        onto(a, b) && onto(b, a)
+    }
+
+    /// The box's four corners grown by `out` m to each side, in their order round it, half its height up (#944).
+    pub fn corners(&self, out: f32) -> [Vec3; 4] {
+        let (x, z, at) = (self.half.x + out, self.half.z + out, self.inv.inverse());
+        [(x, z), (x, -z), (-x, -z), (-x, z)].map(|(x, z)| at.transform_point3(Vec3::new(x, 0.0, z)))
+    }
+
+    /// The ways from `a` to `b` round the box (#944): each the corners it goes by (by their number in `corners` grown by `out`), one to
+    /// three in their order round it, either way, and how long (m, across) it is; the shortest first. The straight way isn't one.
+    pub fn ways_round(&self, a: Vec3, b: Vec3, out: f32) -> Vec<(f32, Vec<usize>)> {
+        let at = self.corners(out);
+        let mut ways: Vec<(f32, Vec<usize>)> = (0..4).flat_map(|first| [(1, 1), (2, 1), (2, 3), (3, 1), (3, 3)].map(|(n, turn)| (0..n).map(|k| (first + k * turn) % 4).collect::<Vec<_>>()))
+            .map(|way| {
+                let places: Vec<Vec2> = std::iter::once(a).chain(way.iter().map(|&k| at[k])).chain([b]).map(|p| p.xz()).collect();
+                (places.windows(2).map(|w| w[0].distance(w[1])).sum(), way)
+            }).collect();
+        ways.sort_by(|a, b| a.0.total_cmp(&b.0));
+        ways
+    }
 }
 
 /// A teleporter pad as the caller gives it to `Graph::add_pads` (#858): its point (the data's, on
@@ -448,6 +518,20 @@ pub struct NewPad {
     pub name: u32,
     pub had: bool,
     pub plate: Plate,
+}
+
+/// Two points beside a teleporter pad that only its plate joined, and the way round it that joins them again (#944, `Graph::round_pads`), for the log.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Round {
+    /// the pad's entry
+    pub pad: u32,
+    /// the two points, from and to: one way, as the links are
+    pub from: u32,
+    pub to: u32,
+    /// how long (m) the way on foot between them was, None with none
+    pub was: Option<f32>,
+    /// the points the new way goes by between the two (none where the straight way passes the plate), or None where no way round it can be walked
+    pub by: Option<Vec<u32>>,
 }
 
 /// Where a search starts (FUN_0005a440's from side): a point, or a temporary point at a position
@@ -586,7 +670,7 @@ impl Graph {
                 dodged: false,
             }
         }).collect();
-        Graph { nodes, by_name, pads: vec![], made: None }
+        Graph { nodes, by_name, pads: vec![], corners: vec![], made: None }
     }
 
     /// A point added to the graph after the level's (#850: Reloaded's own walk points on a
@@ -660,6 +744,24 @@ impl Graph {
         self.pads.iter().any(|p| next.iter().all(|e| e.point != Some(p.entry)) && !p.plate.holds(a) && !p.plate.holds(b) && p.plate.crosses(a, b))
     }
 
+    /// The teleporter pad whose plate lies on the straight way from `me` to `to` (`Plate::between`; #944, Reloaded's own), looked at level with `me`, as a walk goes. A
+    /// pad `taken`, whose warp is the walk's own, isn't in the way, nor is one whose plate either end is on.
+    pub fn plate_between(&self, me: Vec3, to: Vec3, taken: impl Fn(&Pad) -> bool) -> Option<&Pad> {
+        let to = Vec3::new(to.x, me.y, to.z);
+        self.pads.iter().find(|p| !taken(p) && p.plate.between(me, to))
+    }
+
+    /// Where a walk from `me` straight to `to` goes first to keep off a teleporter pad's plate in its way (`plate_between`, `taken` as it takes it; #944, Reloaded's own):
+    /// the first corner of the shortest way round its box (`Plate::ways_round`, PLATE_ROUND out) whose legs keep off it too and that `walked` says can be walked, from
+    /// `me` by the corners it is given. None with no plate in the way, or no such way.
+    pub fn round_plate(&self, me: Vec3, to: Vec3, taken: impl Fn(&Pad) -> bool, mut walked: impl FnMut(&[Vec3]) -> bool) -> Option<Vec3> {
+        let plate = &self.plate_between(me, to, taken)?.plate;
+        let to = Vec3::new(to.x, me.y, to.z);
+        let at = plate.corners(PLATE_ROUND);
+        plate.ways_round(me, to, PLATE_ROUND).into_iter().map(|(_, way)| way.into_iter().map(|k| at[k]).collect::<Vec<_>>())
+            .find(|by| !plate.between(me, by[0]) && !plate.between(by[by.len() - 1], to) && walked(by)).map(|by| by[0])
+    }
+
     /// The teleporter pads put in the graph (#858, Reloaded's own; `Pad`): each `NewPad` a pad's own
     /// point, where its warp puts a character, the name of its entry, whether the data linked the
     /// point to `to` before the caller took the link out (bf_play's play_nav.rs takes it out before
@@ -709,6 +811,77 @@ impl Graph {
         }
         self.pads.extend(added.iter().copied());
         added
+    }
+
+    /// How long (m) the shortest way by the links from point `from` to point `to` is on foot, by no teleporter pad (#944): the search (FUN_00059000) with
+    /// every pad's entry marked `AVOID` for it. None with no way.
+    fn afoot(&mut self, from: u32, to: u32) -> Option<f32> {
+        let entries: Vec<(u32, u32)> = self.pads.iter().map(|p| (p.entry, self.nodes[p.entry as usize].state)).collect();
+        for &(i, _) in &entries {
+            self.nodes[i as usize].state |= AVOID;
+        }
+        let found = self.search(Start::Point(from), to, None);
+        for (i, state) in entries {
+            self.nodes[i as usize].state = state;
+        }
+        let at = |i: u32| self.nodes[i as usize].at;
+        found.map(|f| f.path.windows(2).map(|w| at(w[0]).distance(at(w[1]))).sum())
+    }
+
+    /// The points on two sides of a teleporter pad joined again on foot, round its plate (#944, Reloaded's own), after `add_pads`. The data's links lead
+    /// over the plates, by the pads' points, and `add_pads` makes each link into such a point one into the pad's entry, so two points that only a pad's
+    /// point joined were left with the way down the pad and back up by its pair: on mp2 the plateau's two ends, 8 m apart, were 146.6 m by that way, and
+    /// its bots took it (viewer/docs/nav/graph.md).
+    ///
+    /// For each pad, each point with a link onto it and each its point has a link off to: where the way between the two on foot (`afoot`) is missing, or
+    /// over ROUND_OVER times the one by the pad's point, the shortest way past the plate whose every link `test` passes: straight on, or by the corners of
+    /// its box PLATE_ROUND out (`Plate::ways_round`). Its links are added, one way (the way back is another pair's), and the corners it goes by as points of the
+    /// graph, named by `name` in the order they're made, from 1. `corner` gives the point at a corner, None where there is no ground for one; `test` whether a link
+    /// can be walked, and why not (bf_play's play_nav.rs `patch_arena`: the patch's own test). Every pair it looked for a way for, in the pads' order.
+    pub fn round_pads(&mut self, mut corner: impl FnMut(&Pad, Vec3) -> Option<Node>, name: impl Fn(usize) -> u32, mut test: impl FnMut(&Node, &Node) -> Result<(), String>) -> Vec<Round> {
+        let (mut out, mut made) = (vec![], 0);
+        for pad in self.pads.clone() {
+            let beside = |i: u32| !self.pad_node(i) && self.nodes[i as usize].state & VALID != 0;
+            let onto: Vec<u32> = (0..self.nodes.len() as u32).filter(|&i| self.nodes[i as usize].links.contains(&pad.entry) && beside(i)).collect();
+            let off: Vec<u32> = self.nodes[pad.point as usize].links.iter().copied().filter(|&i| beside(i)).collect();
+            let middle = self.nodes[pad.point as usize].at;
+            // (its corners: each one's point, and its node once a way goes by it; and the links tested, by their ends, a corner
+            // counted down from u32::MAX)
+            let corners = pad.plate.corners(PLATE_ROUND).map(|at| corner(&pad, at));
+            let mut placed: [Option<u32>; 4] = [None; 4];
+            let mut tested: HashMap<(u32, u32), bool> = HashMap::new();
+            for (from, to) in onto.iter().flat_map(|&a| off.iter().map(move |&b| (a, b))).filter(|(a, b)| a != b) {
+                let (a, b) = (self.nodes[from as usize].at, self.nodes[to as usize].at);
+                let was = self.afoot(from, to);
+                if was.is_some_and(|d| d <= ROUND_OVER * (a.distance(middle) + middle.distance(b))) {
+                    continue;
+                }
+                let mut ways = std::iter::once(vec![]).chain(pad.plate.ways_round(a, b, PLATE_ROUND).into_iter().map(|w| w.1));
+                let way = ways.find(|way| {
+                    let Some(by) = way.iter().map(|&k| Some((u32::MAX - k as u32, corners[k].as_ref()?))).collect::<Option<Vec<_>>>() else { return false };
+                    let points: Vec<(u32, &Node)> = std::iter::once((from, &self.nodes[from as usize])).chain(by).chain([(to, &self.nodes[to as usize])]).collect();
+                    points.windows(2).all(|w| *tested.entry((w[0].0, w[1].0)).or_insert_with(|| test(w[0].1, w[1].1).is_ok()))
+                });
+                let by = way.map(|way| {
+                    let by: Vec<u32> = way.into_iter().map(|k| *placed[k].get_or_insert_with(|| {
+                        made += 1;
+                        let i = self.nodes.len() as u32;
+                        self.by_name.entry(name(made)).or_insert(i);
+                        self.nodes.push(Node { name: name(made), ..corners[k].clone().expect("a way by it") });
+                        self.corners.push(i);
+                        i
+                    })).collect();
+                    for w in std::iter::once(from).chain(by.iter().copied()).chain([to]).collect::<Vec<_>>().windows(2) {
+                        if !self.nodes[w[0] as usize].links.contains(&w[1]) {
+                            self.nodes[w[0] as usize].links.push(w[1]);
+                        }
+                    }
+                    by
+                });
+                out.push(Round { pad: pad.entry, from, to, was, by });
+            }
+        }
+        out
     }
 
     /// FUN_00202ba0, a waypoint trigger's OPERATE on its point `i`: `claim` (its h_06d92de9) not -1
@@ -1073,8 +1246,10 @@ impl Graph {
     ///     point's height, to the second is clear: it goes straight to the second; since #858's
     ///     review not when that line passes over a teleporter pad's plate (`crosses_plate`,
     ///     Reloaded's own: the game's AI never walks an arena), which would warp it off the route,
-    ///     unless the route takes that pad next. On a made map (#720) its ground says whether that way is
-    ///     open, not the corridor (`way_open`), and one to another part of its graph isn't looked for (`joined`).
+    ///     unless the route takes that pad next. Nor is a pad's entry dropped (#944, a route from behind
+    ///     its plate: bf_play's play_routes.rs `plan_afoot`): its warp is the way to the second. On a made
+    ///     map (#720) its ground says whether that way is open, not the corridor (`way_open`), and one to
+    ///     another part of its graph isn't looked for (`joined`).
     pub fn plan(&self, at: Vec3, own: Option<u32>, to: Dest, within: Option<f32>, clear: Clear) -> Result<(Route, Found), NoRoute> {
         let goal = match to {
             Dest::Point(p) => Some(p),
@@ -1105,7 +1280,7 @@ impl Graph {
             _ => Entry { at: self.nodes[i as usize].at, point: Some(i) },
         }).collect();
         let mut dropped = None;
-        if entries.len() >= 2 && entries[0].point.is_none_or(|p| !special(self.nodes[p as usize].kind)) {
+        if entries.len() >= 2 && entries[0].point.is_none_or(|p| !special(self.nodes[p as usize].kind) && self.pad_entry(p).is_none()) {
             let from = Vec3::new(at.x, entries[0].at.y, at.z);
             let open = self.way_open(at, &entries[1]).unwrap_or_else(|| !corridor_blocked(from, entries[1].at, CORRIDOR, clear));
             if open && !self.crosses_plate(from, entries[1].at, next_two(&entries, 1)) {
@@ -1989,6 +2164,12 @@ pub fn corridor_blocked(a: Vec3, b: Vec3, half: f32, clear: Clear) -> bool {
     !clear(a + off, b + off, max) || !clear(a - off, b - off, max)
 }
 
+/// Whether a walk that goes on by `entries` takes teleporter pad `pad` next (#944): its entry the first of them or one of the two after it, the window `Walker::step`
+/// takes a pad's warp in.
+pub fn takes(entries: &[Entry], pad: &Pad) -> bool {
+    entries.iter().take(3).any(|e| e.point == Some(pad.entry))
+}
+
 /// The entries a walk comes to after entry `j` of `entries`, the next two at most (#858's review:
 /// `Graph::crosses_plate`'s `next`, the window `Walker::step` takes a pad's entry in).
 fn next_two(entries: &[Entry], j: usize) -> &[Entry] {
@@ -2262,11 +2443,16 @@ pub struct Walker {
 /// rule counts standing still at its target as progress for a character not asked to move
 /// (play_routes.rs `progress`), and for one that is, its detour and re-route plan the same way.
 /// So once it has stood PAD_WAIT s on the plate (in sum) without the warp, the walk steps off: its
-/// target becomes the entry before's point, else the nearest of the pad's point's links out (the
-/// walk off the plate after a warp; a character on the plate has its own point among them or
-/// beside them), whichever is neither a pad's node nor on the plate (PAD_CLEAR past its box); once
-/// it has been off PAD_OFF s (in sum, PAD_CLEAR past the box), its target is the entry again, and
-/// a plate that's on by then warps it as it comes back on. The stuck rule's best distance starts
+/// target becomes a place PAD_STEP_OUT past the plate's box on the way to the entry before's point, else
+/// to the nearest of the pad's point's links out (the walk off the plate after a warp; a character on
+/// the plate has its own point among them or beside them), whichever is neither a pad's node nor on
+/// the plate; once it has been off PAD_OFF s (in sum, PAD_CLEAR past the box), its target is the entry again, and
+/// a plate that's on by then warps it as it comes back on. (#944: it went for the point itself, 5 to 8 m off, and turned
+/// back at a run some 3 m out, where the AI's feelers met the pad's arch and took it round in a wide arc: on mp7's top pad
+/// Brutus was off the plate at 4.60 s and still not back on it when the stuck rule took him at 6.80. One that isn't off in
+/// PAD_STEP_TIME tries the next such point, one at a time round them; and after PAD_GIVE_UP s in all, on the plate, stepping off and
+/// back, the walk gives the pad up: it's over, `PadTurn::GivesUp`. And one that comes to the entry standing on the plate waits
+/// PAD_HERE s the first time, `here`.) The stuck rule's best distance starts
 /// again at each turn (FLT_MAX), and its target is the place stepped off to while off
 /// (`Walker::target_now`). With no such place it waits on. The step off is what turns the plate on:
 /// one it counted in while off that is out of it 0.2 s turns it on (`occupancy`), the walker as
@@ -2286,17 +2472,27 @@ pub struct PadWait {
     pub on: f32,
     /// stepping off: the place, and the seconds off the plate so far
     pub off: Option<(Vec3, f32)>,
+    /// seconds since it set out for that place without being off the plate (#944)
+    pub going: f32,
+    /// seconds in all since it first stood on the plate (#944)
+    pub all: f32,
+    /// how many places it has stepped off to, or tried to (#944)
+    pub tries: usize,
+    /// the character stood on the plate at the wait's first step, and hasn't stepped off it since (#944): it waits PAD_HERE s, not PAD_WAIT
+    pub here: bool,
 }
 
 /// What the wait at a teleporter pad's entry did in a step (`PadWait`, `Step::pad`), for the log.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PadTurn {
-    /// PAD_WAIT s on the plate without the warp: steps off toward this place
-    Off(Vec3),
+    /// so many s on the plate without the warp (PAD_WAIT, PAD_HERE where it stood there from the first, or PAD_STEP_TIME on its way off): steps off toward this place
+    Off(Vec3, f32),
     /// PAD_OFF s off it: back onto the plate
     Back,
-    /// PAD_WAIT s on the plate without the warp and no place to step off to: waits on
-    Stays,
+    /// so many s there without the warp and no place to step off to: waits on
+    Stays(f32),
+    /// PAD_GIVE_UP s in all without the warp: the walk is over (#944)
+    GivesUp,
 }
 
 /// What a patrol chain's walk does at its last entry, a patrol point (FUN_00026940, from
@@ -2468,42 +2664,72 @@ impl Walker {
             && self.entries.get(k + 1).is_some_and(|n| me.distance(Self::position(graph, n)) < PAD_ARRIVE)
     }
 
+    /// Whether the walk takes teleporter pad `pad` next (#944, the function of that name): from its current entry on. Its plate is then the walk's to step on; any
+    /// other is kept off (bf_play's play_routes.rs `plate_ahead`, `round_plate`).
+    pub fn takes(&self, pad: &Pad) -> bool {
+        usize::try_from(self.index).ok().and_then(|i| self.entries.get(i..)).is_some_and(|on| takes(on, pad))
+    }
+
     /// One step of the wait at a teleporter pad's entry (`PadWait`), entry `i` of the walk, the
     /// character at `me` at `now` (the caller's clock, s): the time on the plate or off it counted
     /// (each step at most PAD_STEP_MOST), the walk turned off the plate or back onto it, and its
-    /// target the place it steps off to while off.
+    /// target the place it steps off to while off; given up after PAD_GIVE_UP (#944).
     fn pad_wait(&mut self, graph: &Graph, i: usize, me: Vec3, now: f32, out: &mut Step) {
         let Some(pad) = self.entries[i].point.and_then(|p| graph.pad_entry(p)).copied() else { return };
-        let mut w = self.pad.filter(|w| w.index == self.index).unwrap_or(PadWait { index: self.index, at: now, on: 0.0, off: None });
+        let on = pad.plate.holds(me);
+        let fresh = PadWait { index: self.index, at: now, on: 0.0, off: None, going: 0.0, all: 0.0, tries: 0, here: on };
+        let mut w = self.pad.filter(|w| w.index == self.index).unwrap_or(fresh);
         let dt = (now - w.at).clamp(0.0, PAD_STEP_MOST);
         w.at = now;
+        if w.all > 0.0 || on {
+            w.all += dt;
+        }
+        if w.all >= PAD_GIVE_UP {
+            out.pad = Some(PadTurn::GivesUp);
+            self.done = true;
+            return;
+        }
+        // (off, toward the next of the places it can step off to)
+        let steps_off = |w: &mut PadWait| {
+            let q = self.off_place(graph, i, &pad, me, w.tries)?;
+            w.off = Some((q, 0.0));
+            w.tries += 1;
+            w.going = 0.0;
+            Some(q)
+        };
+        let mut turned = false;
         match w.off {
             None => {
-                if pad.plate.holds(me) {
+                if on {
                     w.on += dt;
                 }
-                if w.on >= PAD_WAIT {
-                    w.on = 0.0;
-                    match self.off_place(graph, i, &pad, me) {
-                        Some(q) => {
-                            w.off = Some((q, 0.0));
-                            self.best = f32::MAX;
-                            out.pad = Some(PadTurn::Off(q));
-                        }
-                        None => out.pad = Some(PadTurn::Stays),
-                    }
+                let most = if w.here { PAD_HERE } else { PAD_WAIT };
+                if w.on >= most {
+                    (w.on, w.here) = (0.0, false);
+                    let q = steps_off(&mut w);
+                    out.pad = Some(q.map_or(PadTurn::Stays(most), |q| PadTurn::Off(q, most)));
+                    turned = q.is_some();
                 }
             }
             Some((q, off)) => {
-                let off = if pad.plate.holds_by(me, PAD_CLEAR) { off } else { off + dt };
+                let clear = !pad.plate.holds_by(me, PAD_CLEAR);
+                let off = if clear { off + dt } else { off };
                 if off >= PAD_OFF {
                     w.off = None;
-                    self.best = f32::MAX;
                     out.pad = Some(PadTurn::Back);
+                    turned = true;
                 } else {
                     w.off = Some((q, off));
+                    w.going = if clear { 0.0 } else { w.going + dt };
+                    if w.going >= PAD_STEP_TIME {
+                        out.pad = steps_off(&mut w).map(|q| PadTurn::Off(q, PAD_STEP_TIME));
+                        turned = true;
+                    }
                 }
             }
+        }
+        if turned {
+            self.best = f32::MAX;
         }
         if let Some((q, _)) = w.off {
             self.target = q;
@@ -2512,15 +2738,21 @@ impl Walker {
         self.pad = Some(w);
     }
 
-    /// Where a walk waiting at pad `pad`'s entry (its entry `i`) steps off to (`PadWait`): the entry
-    /// before's point, else the nearest to `me` of the pad's point's links out, whichever is neither
-    /// a pad's node nor on the plate (PAD_CLEAR past its box). None: no such place.
-    fn off_place(&self, graph: &Graph, i: usize, pad: &Pad, me: Vec3) -> Option<Vec3> {
-        let off = |q: u32| !graph.pad_node(q) && !pad.plate.holds_by(graph.nodes[q as usize].at, PAD_CLEAR);
-        let before = i.checked_sub(1).and_then(|k| self.entries[k].point).filter(|&q| off(q));
+    /// Where a walk waiting at pad `pad`'s entry (its entry `i`) steps off to (`PadWait`), the `tries` tries before gone by: PAD_STEP_OUT past the plate
+    /// on the way from the pad's point (#944) to the entry before's point, or to one of the pad's point's links out, the nearest to `me` first, whichever is neither
+    /// a pad's node nor on the plate (PAD_CLEAR past its box): a way the graph's links have, so there is ground on it. None: no such place.
+    fn off_place(&self, graph: &Graph, i: usize, pad: &Pad, me: Vec3, tries: usize) -> Option<Vec3> {
         let at = |q: u32| graph.nodes[q as usize].at;
-        before.or_else(|| graph.nodes[pad.point as usize].links.iter().copied().filter(|&q| off(q))
-            .min_by(|&a, &b| at(a).distance_squared(me).total_cmp(&at(b).distance_squared(me)))).map(at)
+        let off = |q: u32| !graph.pad_node(q) && !pad.plate.holds_by(at(q), PAD_CLEAR);
+        let mut to: Vec<u32> = graph.nodes[pad.point as usize].links.iter().copied().filter(|&q| off(q)).collect();
+        to.sort_by(|&a, &b| at(a).distance_squared(me).total_cmp(&at(b).distance_squared(me)));
+        if let Some(before) = i.checked_sub(1).and_then(|k| self.entries[k].point).filter(|&q| off(q)) {
+            to.retain(|&q| q != before);
+            to.insert(0, before);
+        }
+        let (from, to) = (at(pad.point), at(*to.get(tries % to.len().max(1))?));
+        let steps = (from.distance(to) / PLATE_STEP).ceil().max(1.0) as usize;
+        (1..=steps).map(|s| from.lerp(to, s as f32 / steps as f32)).find(|&p| !pad.plate.holds_by(p, PAD_STEP_OUT)).or(Some(to))
     }
 
     /// FUN_0004e8f0: the reset: the last point's `DESTINATION` and every entry's `AVOID` cleared,
@@ -3570,6 +3802,9 @@ mod tests {
         // the warp's 140)
         let found = g.search(beside(&g, 0), g.find(4).unwrap(), None).unwrap();
         assert_eq!(names(&g, &found.path[1..]), [1, 0xA0, 20, 4]);
+        // (#944: a route that starts at A's entry keeps it, though the corridor from beside A to B's point is clear and misses A's plate: the warp is the way there)
+        let (route, _) = g.plan(Vec3::new(5.0, 0.0, 0.0), Some(ea), Dest::Point(g.find(4).unwrap()), None, &open).unwrap();
+        assert_eq!((names(&g, &route.entries.iter().filter_map(|e| e.point).collect::<Vec<_>>()), route.dropped), (vec![0xA0, 20, 4], None));
         // (a pad named twice, or whose point is its destination, is left out)
         let mut g = two_pads();
         assert_eq!(g.add_pads(&[pad(&g, a, b, 0xA0, false), pad(&g, a, b, 0xC0, false), pad(&g, b, b, 0xD0, false)]).len(), 1);
@@ -3674,17 +3909,19 @@ mod tests {
     }
 
     /// #858's review: the wait at a pad's entry is bounded (`PadWait`). Walking up to the plate
-    /// counts nothing; PAD_WAIT s on the plate without the warp, the walk steps off (here to the
-    /// nearest of the pad's point's links out, 2, the route having nothing before the entry), its
+    /// counts nothing; PAD_WAIT s on the plate without the warp, the walk steps off (here toward the
+    /// nearest of the pad's point's links out, 2, the route having nothing before the entry; since #944 no
+    /// farther than PAD_STEP_OUT past the plate), its
     /// target and the stuck rule's that place and its best distance started again; once PAD_OFF s
     /// off the plate it goes back on, and the warp ends the wait. With an entry before the pad's,
-    /// it steps off to that one.
+    /// it steps off toward that one.
     #[test]
     fn a_walk_the_pad_doesn_t_warp_steps_off_and_back() {
         let mut g = two_pads();
         let (a, b) = (g.find(10).unwrap(), g.find(20).unwrap());
         g.add_pads(&[pad(&g, a, b, 0xA0, true), pad(&g, b, a, 0xB0, true)]);
-        let (ea, two) = (g.find(0xA0).unwrap(), g.nodes[g.find(2).unwrap() as usize].at);
+        // (the first place PLATE_STEP apart on the way to 2 that is PAD_STEP_OUT past the plate, 1.65 m from its middle)
+        let (ea, two) = (g.find(0xA0).unwrap(), Vec3::new(1.8, 0.0, 0.0));
         let route = g.plan(Vec3::new(-6.0, 0.0, 0.0), g.find(1), Dest::Point(g.find(4).unwrap()), None, &open).unwrap().0;
         let own = g.find(1);
         let mut w = Walker::start(&mut g, &route, false, own);
@@ -3710,7 +3947,10 @@ mod tests {
             assert_eq!(s.target, Vec3::ZERO);
         };
         assert!((off - on - PAD_WAIT).abs() < 0.15, "{} s on the plate", off - on);
-        assert_eq!((s.pad, s.target, w.target_now(&g), w.best, w.index), (Some(PadTurn::Off(two)), two, Some(two), f32::MAX, 0));
+        let Some(PadTurn::Off(q, waited)) = s.pad else { panic!("{:?}", s.pad) };
+        assert!(q.distance(two) < 1e-3 && waited == PAD_WAIT, "{q:?}, after {waited} s");
+        let two = q;
+        assert_eq!((s.target, w.target_now(&g), w.best, w.index), (two, Some(two), f32::MAX, 0));
         // (still on the plate on the way off: nothing counted; then PAD_OFF off it, back on)
         let (left, s) = at(&mut w, &mut g, Vec3::new(0.8, 0.0, 0.0));
         assert_eq!((s.pad, s.target), (None, two));
@@ -3732,13 +3972,217 @@ mod tests {
         let s = w.step(&mut g, Vec3::new(-5.0, 0.0, 0.0), Vec3::new(-5.0, 0.0, 0.0), false, ARRIVE, 0.0, &open);
         assert_eq!((s.reached.map(|r| r.0), w.index), (Some(g.find(1)), 1));
         let turns: Vec<PadTurn> = (1..=15).filter_map(|k| w.step(&mut g, Vec3::new(-0.3, 0.0, 0.0), Vec3::ZERO, false, ARRIVE, k as f32 * 0.1, &open).pad).collect();
-        assert_eq!(turns, [PadTurn::Off(Vec3::new(-5.0, 0.0, 0.0))]);
+        assert!(matches!(turns[..], [PadTurn::Off(q, _)] if q.distance(Vec3::new(-1.8, 0.0, 0.0)) < 1e-3), "{turns:?}");
+    }
+
+    /// #944: the wait at a pad's entry has an end. A walk that can't get off the plate toward one place in PAD_STEP_TIME tries the next of the pad's points'
+    /// ways off, the entry before's first and then the nearest, round and round; one that gets off and back and is never warped, or stands on the plate all the time, gives
+    /// the pad up PAD_GIVE_UP s after it first stood on it, and is over. The time it walks up to the plate isn't in it. At each turn the stuck rule's best distance
+    /// (`Walker::best`) starts again: the place it goes to is another.
+    #[test]
+    fn a_walk_gives_up_a_pad_that_doesn_t_warp_it() {
+        // (1 before the pad on the route, and 2 and 5 off it, 5 the nearer to one on the plate's near side)
+        let mut g = Graph::new(&[point(1, -5.0, 0.0, &[10]), direction(10, 0.0, 0.0, &[1, 2, 5]), point(2, 6.0, 0.0, &[]), point(5, 0.0, 5.0, &[]), direction(20, 60.0, 0.0, &[])]);
+        let (a, b) = (g.find(10).unwrap(), g.find(20).unwrap());
+        g.add_pads(&[pad(&g, a, b, 0xA0, false), pad(&g, b, a, 0xB0, false)]);
+        let route = Route { entries: [g.find(1).unwrap(), g.find(0xA0).unwrap(), b].iter().map(|&p| Entry { at: g.nodes[p as usize].at, point: Some(p) }).collect(), dropped: None };
+        let run = |g: &mut Graph, me: &dyn Fn(f32) -> Vec3| {
+            let mut w = Walker::start(g, &route, false, None);
+            w.step(g, Vec3::new(-5.0, 0.0, 0.0), Vec3::new(-5.0, 0.0, 0.0), false, ARRIVE, 0.0, &open);
+            let turns: Vec<(f32, PadTurn)> = (1..=150).filter_map(|k| {
+                let t = k as f32 * 0.1;
+                Some((t, w.step(g, me(t), me(t), false, ARRIVE, t, &open).pad?))
+            }).collect();
+            (turns, w.walking())
+        };
+        // (held on the plate, from 3 s on: off at 4, the next place 2 s later and so on, 1's, then 2's and 5's by how near they are, and up at 11)
+        let (turns, walking) = run(&mut g, &|t| if t < 3.0 { Vec3::new(-3.0, 0.0, 0.0) } else { Vec3::new(-0.3, 0.0, 0.2) });
+        let (one, two, five) = (Vec3::new(-1.8, 0.0, 0.0), Vec3::new(1.8, 0.0, 0.0), Vec3::new(0.0, 0.0, 1.8));
+        let near = |p: Vec3, q: Vec3| p.distance(q) < 0.1;
+        let (places, waited): (Vec<Vec3>, Vec<f32>) = turns.iter().filter_map(|t| match t.1 { PadTurn::Off(q, s) => Some((q, s)), _ => None }).unzip();
+        assert!(places.len() == 4 && near(places[0], one) && near(places[1], five) && near(places[2], two) && near(places[3], one), "{turns:?}");
+        assert_eq!(waited, [PAD_WAIT, PAD_STEP_TIME, PAD_STEP_TIME, PAD_STEP_TIME], "what each says it waited");
+        assert!((turns[0].0 - 4.0).abs() < 0.15 && (turns[1].0 - turns[0].0 - PAD_STEP_TIME).abs() < 0.15, "{turns:?}");
+        let last = turns.last().unwrap();
+        assert!(last.1 == PadTurn::GivesUp && (last.0 - 3.0 - PAD_GIVE_UP).abs() < 0.15 && !walking, "{turns:?}");
+        // (off and back on at each turn, the plate never on: the same end)
+        let off = std::cell::Cell::new(false);
+        let mut w = Walker::start(&mut g, &route, false, None);
+        w.step(&mut g, Vec3::new(-5.0, 0.0, 0.0), Vec3::new(-5.0, 0.0, 0.0), false, ARRIVE, 0.0, &open);
+        let mut turns: Vec<(i32, PadTurn)> = vec![];
+        for k in 1..=100 {
+            let me = Vec3::new(if off.get() { -1.8 } else { -0.3 }, 0.0, 0.0);
+            w.best = 1.0;
+            let turn = w.step(&mut g, me, me, false, ARRIVE, k as f32 * 0.1, &open).pad;
+            let over = turns.last().is_some_and(|t| t.1 == PadTurn::GivesUp);
+            assert!(over || w.best == if matches!(turn, Some(PadTurn::Off(..) | PadTurn::Back)) { f32::MAX } else { 1.0 }, "at {k}, {turn:?}: {}", w.best);
+            match turn {
+                Some(turn) => {
+                    off.set(matches!(turn, PadTurn::Off(..)));
+                    turns.push((k, turn));
+                }
+                None => {}
+            }
+        }
+        assert!(turns.iter().filter(|t| t.1 == PadTurn::Back).count() >= 4, "{turns:?}");
+        assert!(turns.last().is_some_and(|&(k, t)| t == PadTurn::GivesUp && (k as f32 * 0.1 - PAD_GIVE_UP).abs() < 0.25), "{turns:?}");
+    }
+
+    /// #944: a walk that comes to a pad's entry with the character on the plate already, as after the pair's warp, steps off it PAD_HERE s later (`PadWait::here`) and back
+    /// on; on the plate again it waits PAD_WAIT, and so does one that walks onto it, from the first.
+    #[test]
+    fn a_walk_that_starts_on_a_plate_steps_off_it_soon() {
+        let mut g = two_pads();
+        let (a, b) = (g.find(10).unwrap(), g.find(20).unwrap());
+        g.add_pads(&[pad(&g, a, b, 0xA0, true), pad(&g, b, a, 0xB0, true)]);
+        let route = Route { entries: [g.find(0xA0).unwrap(), b].iter().map(|&p| Entry { at: g.nodes[p as usize].at, point: Some(p) }).collect(), dropped: None };
+        for (x, first) in [(-0.3, PAD_HERE), (-3.0, PAD_WAIT)] {
+            let mut w = Walker::start(&mut g, &route, false, None);
+            w.step(&mut g, Vec3::new(x, 0.0, 0.0), Vec3::ZERO, false, ARRIVE, 0.0, &open);
+            // (on the plate, or off it once it has stepped off: the times it does either, from when it's on, and how long it says it waited on it)
+            let mut turns: Vec<(Option<f32>, f32)> = vec![];
+            for k in 1..=60 {
+                let off = turns.last().is_some_and(|t| t.0.is_some());
+                let me = Vec3::new(if off { -2.0 } else { -0.3 }, 0.0, 0.0);
+                if let Some(turn) = w.step(&mut g, me, me, false, ARRIVE, k as f32 * 0.05, &open).pad {
+                    turns.push((match turn { PadTurn::Off(_, s) => Some(s), _ => None }, k as f32 * 0.05));
+                }
+            }
+            let [(Some(says), out), (None, back), (Some(then), again)] = turns[..3] else { panic!("from {x}: {turns:?}") };
+            assert!((out - first).abs() < 0.11 && (back - out - PAD_OFF).abs() < 0.11 && (again - back - PAD_WAIT).abs() < 0.11, "from {x}: {turns:?}");
+            assert_eq!((says, then), (first, PAD_WAIT), "from {x}: what it says it waited");
+        }
+    }
+
+    /// #944: whether the walk takes a pad next (`Walker::takes`): its entry the one it goes to or one of the two after it, as `step` takes its warp.
+    #[test]
+    fn a_walk_takes_the_pads_of_its_next_entries() {
+        let mut g = two_pads();
+        let (a, b) = (g.find(10).unwrap(), g.find(20).unwrap());
+        let pads = g.add_pads(&[pad(&g, a, b, 0xA0, true), pad(&g, b, a, 0xB0, true)]);
+        let route = |g: &Graph, names: &[u32]| Route { entries: names.iter().map(|&n| g.find(n).unwrap()).map(|p| Entry { at: g.nodes[p as usize].at, point: Some(p) }).collect(),
+                                                       dropped: None };
+        for (names, takes) in [(vec![0xA0, 20], true), (vec![1, 2, 0xA0, 20], true), (vec![3, 1, 2, 0xA0, 20], false), (vec![20, 4], false)] {
+            let r = route(&g, &names);
+            let w = Walker::start(&mut g, &r, false, None);
+            assert_eq!((w.takes(&pads[0]), w.takes(&pads[1])), (takes, false), "{names:?}");
+        }
+        // (one gone by isn't: the warp's landing the current entry)
+        let r = route(&g, &[1, 0xA0, 20, 4]);
+        let mut w = Walker::start(&mut g, &r, false, None);
+        w.index = 2;
+        assert!(!w.takes(&pads[0]));
+    }
+
+    /// #944: a move onto a plate from beside it (`Plate::enters`): to within PAD_CLEAR of its box, nearer than it was, or down onto it from over its height; not
+    /// one along its side, a hair nearer or not, one away from it or on it, or one that stays over its height.
+    #[test]
+    fn a_move_onto_a_plate_is_told_from_one_past_it() {
+        let turned = Mat4::from_rotation_translation(bevy::math::Quat::from_rotation_y(0.6), Vec3::new(3.0, 0.0, -2.0));
+        for at in [Mat4::IDENTITY, turned] {
+            let plate = Plate { inv: at.inverse(), half: Vec3::new(1.15, 2.4, 1.15) };
+            let enters = |a: (f32, f32), b: (f32, f32)| plate.enters(at.transform_point3(Vec3::new(a.0, 0.0, a.1)), at.transform_point3(Vec3::new(b.0, 0.0, b.1)));
+            assert!(enters((-1.5, 0.0), (-1.1, 0.0)) && enters((-1.5, 0.0), (-1.2, 0.0)) && enters((-1.3, -1.3), (-1.1, -1.1)), "onto it, or to its very side");
+            assert!(!enters((-1.5, 0.0), (-1.3, 0.0)), "up to it");
+            assert!(!enters((-1.2, 0.0), (-1.2, 0.4)) && !enters((-1.2, 0.0), (-1.196, 0.4)), "along its side");
+            assert!(enters((-1.2, 0.0), (-1.19, 0.2)), "along it and nearer by over a degree");
+            assert!(!enters((-1.2, 0.0), (-1.6, 0.0)) && !enters((-1.0, 0.0), (-0.5, 0.0)) && !enters((-1.0, 0.0), (-1.2, 0.0)), "away from it, on it and off it");
+            let over = |x: f32, y: f32| at.transform_point3(Vec3::new(x, y, 0.0));
+            assert!(!plate.enters(over(-1.5, 3.0), over(-1.0, 3.0)), "over it");
+            assert!(plate.enters(over(-1.0, 3.0), over(-1.0, 2.0)) && plate.enters(over(-1.5, 3.0), over(-1.0, 2.0)), "down onto it");
+        }
+    }
+
+    /// #944: a plate in the way of a walk (`Plate::between`): over it, or within PAD_CLEAR of it on the way, whichever end the walk starts from; not one farther
+    /// off, nor for a line that starts or ends beside it, or on it, and goes from there away from it or along its side.
+    #[test]
+    fn a_plate_is_between_two_places() {
+        let plate = plate_round(Vec3::ZERO);
+        for (a, b, between, what) in [((-5.0, 0.4), (5.0, 0.4), true, "over it"), ((-5.0, 1.2), (5.0, 1.2), true, "5 cm beside it"), ((-5.0, 1.3), (5.0, 1.3), false, "15 cm beside it"),
+                                      ((-5.0, 1.6), (0.0, 1.2), false, "to its side"),
+                                      ((-5.0, 0.4), (1.75, 1.75), true, "2 cm past its corner"), ((-5.0, 0.8), (1.75, 1.75), false, "0.2 m past it"),
+                                      ((-1.2, 0.0), (-5.0, 0.0), false, "from beside it away"), ((-1.2, 0.0), (5.0, 0.0), true, "from beside it over it"),
+                                      ((-1.2, 0.0), (-1.2, 5.0), false, "from beside it along it"), ((0.0, 0.0), (5.0, 0.0), false, "from on it")] {
+            let [a, b] = [a, b].map(|(x, z): (f32, f32)| Vec3::new(x, 0.0, z));
+            assert_eq!((plate.between(a, b), plate.between(b, a)), (between, between), "{what}");
+        }
+    }
+
+    /// #944: a walk's straight line over a pad's plate goes by the corner of the shortest way round it (`Graph::round_plate`), the other way round where that one
+    /// can't be walked; nowhere else for a line that misses the plate, that starts or ends on it, or over a pad the walk takes, or with no way round.
+    #[test]
+    fn a_walk_s_line_over_a_plate_goes_round_it() {
+        let mut g = Graph::new(&[direction(10, 0.0, 0.0, &[]), direction(20, 60.0, 0.0, &[])]);
+        g.add_pads(&[pad(&g, 0, 1, 0xA0, false), pad(&g, 1, 0, 0xB0, false)]);
+        let (me, to) = (Vec3::new(-5.0, 0.0, 0.4), Vec3::new(5.0, 0.0, 0.4));
+        let out = 1.15 + PLATE_ROUND;
+        let round = |g: &Graph, me: Vec3, to: Vec3, walked: &dyn Fn(&[Vec3]) -> bool| g.round_plate(me, to, |_| false, |by| walked(by)).map(|p| (p.x, p.z));
+        assert_eq!(round(&g, me, to, &|_| true), Some((-out, out)), "by its nearer side");
+        assert_eq!(round(&g, me, to, &|by| by.iter().all(|p| p.z < 0.0)), Some((-out, -out)), "by the other");
+        assert_eq!(round(&g, me, to, &|by| by.len() == 1), None, "no single corner has the whole way clear");
+        assert_eq!(round(&g, me, to, &|_| false), None);
+        // (past the first corner the way on is the next one's, and once clear of the plate straight)
+        assert_eq!(round(&g, Vec3::new(-out, 0.0, out), to, &|_| true), Some((out, out)));
+        assert_eq!(round(&g, Vec3::new(out, 0.0, out), to, &|_| true), None);
+        assert_eq!(round(&g, me, Vec3::new(5.0, 0.0, 6.0), &|_| true), None, "the line misses it");
+        assert_eq!((round(&g, me, Vec3::new(0.5, 0.0, 0.0), &|_| true), round(&g, Vec3::new(0.5, 0.0, 0.0), to, &|_| true)), (None, None), "to it and from it");
+        assert_eq!(g.round_plate(me, to, |p| p.point == 0, |_| true), None, "the walk's own pad");
+        assert_eq!((g.plate_between(me, to, |_| false).map(|p| p.point), g.plate_between(me, to, |p| p.point == 0).map(|p| p.point)), (Some(0), None), "the plate itself");
+        // (a target up on a deck: the line is looked at level with the walker)
+        assert!(round(&g, me, Vec3::new(5.0, 8.0, 0.4), &|_| true).is_some());
+    }
+
+    /// #944: the points on two sides of a pad are joined round its plate (`Graph::round_pads`): 1 and 2, whose one way on foot was over the pad's point, by two corners on the
+    /// side that has ground, each way with its own links; 3, beside 1, has a short way to it already and is left as it is. A corner no way goes by isn't put in
+    /// the graph, and a way the test refuses isn't taken. Two that see each other past the plate are linked straight.
+    #[test]
+    fn the_points_beside_a_pad_are_joined_round_its_plate() {
+        let graph = || {
+            let mut g = Graph::new(&[point(1, -5.0, 0.0, &[10, 3]), direction(10, 0.0, 0.0, &[1, 2, 3]), point(2, 5.0, 0.0, &[10]), point(3, -5.0, 1.0, &[10, 1]), direction(20, 60.0, 0.0, &[])]);
+            g.add_pads(&[pad(&g, 1, 4, 0xA0, false), pad(&g, 4, 1, 0xB0, false)]);
+            g
+        };
+        let plate = plate_round(Vec3::ZERO);
+        let corner = |ground: &'static dyn Fn(Vec3) -> bool| move |_: &Pad, at: Vec3| ground(at).then(|| Node { at, links: vec![], ..Graph::new(&[point(9, 0.0, 0.0, &[])]).nodes[0].clone() });
+        let past = |a: &Node, b: &Node| if plate.crosses(a.at, b.at) { Err("over the plate".to_string()) } else { Ok(()) };
+        let mut g = graph();
+        let (one, two, three) = (g.find(1).unwrap(), g.find(2).unwrap(), g.find(3).unwrap());
+        assert!(g.search(Start::Point(one), two, None).is_none(), "cut off by the plate");
+        let rounds = g.round_pads(corner(&|p| p.z < 0.0), |n| 0xC0 + n as u32, past);
+        let (c, d) = (g.find(0xC1).unwrap(), g.find(0xC2).unwrap());
+        let near = |i: u32, x: f32| (g.nodes[i as usize].at - Vec3::new(x, 0.0, -1.75)).length() < 1e-3;
+        assert!(near(c, -1.75) && near(d, 1.75), "{:?} {:?}", g.nodes[c as usize].at, g.nodes[d as usize].at);
+        assert_eq!(g.corners, [c, d]);
+        let path = |g: &Graph, a: u32, b: u32| g.search(Start::Point(a), b, None).map(|f| f.path);
+        assert_eq!((path(&g, one, two), path(&g, two, one)), (Some(vec![one, c, d, two]), Some(vec![two, d, c, one])));
+        assert_eq!(g.nodes.len(), 9, "the two corners alone: {:?}", g.nodes.iter().map(|n| n.name).collect::<Vec<_>>());
+        assert!(!rounds.iter().any(|r| (r.from, r.to) == (one, three) || (r.from, r.to) == (three, one)), "1 and 3 have their way: {rounds:?}");
+        assert!(rounds.iter().all(|r| r.by.as_ref().is_some_and(|by| !by.is_empty())) && rounds[0].was.is_none(), "{rounds:?}");
+        assert!(g.round_pads(corner(&|p| p.z < 0.0), |n| 0xD0 + n as u32, past).is_empty(), "done once");
+        // (the ways the test refuses: the leg between those corners, so none; and with ground at all four, the other side's)
+        let held = |a: &Node, b: &Node| if a.at.z < 0.0 && b.at.z < 0.0 { Err("held".to_string()) } else { past(a, b) };
+        let mut g = graph();
+        assert!(g.round_pads(corner(&|p| p.z < 0.0), |n| 0xC0 + n as u32, held).iter().all(|r| r.by.is_none()));
+        assert!(g.nodes.len() == 7 && path(&g, one, two).is_none());
+        let mut g = graph();
+        g.round_pads(corner(&|_| true), |n| 0xC0 + n as u32, held);
+        assert!(path(&g, one, two).is_some_and(|p| p.len() == 4 && p[1..3].iter().all(|&i| g.nodes[i as usize].at.z > 0.0)));
+        // (with ground to walk on beside the pair's plate too: the way down the pad and back up by its pair isn't one on foot)
+        let mut g = Graph::new(&[point(1, -5.0, 0.0, &[10]), direction(10, 0.0, 0.0, &[1, 2]), point(2, 5.0, 0.0, &[10]), direction(20, 60.0, 0.0, &[4]), point(4, 65.0, 0.0, &[20])]);
+        g.add_pads(&[pad(&g, 1, 3, 0xA0, false), pad(&g, 3, 1, 0xB0, false)]);
+        let (one, two) = (g.find(1).unwrap(), g.find(2).unwrap());
+        assert_eq!((path(&g, one, two).is_some(), g.afoot(one, two)), (true, None));
+        // (2 at the plate's side, in sight of 1 past it: the straight link)
+        let mut g = graph();
+        g.nodes[two as usize].at = Vec3::new(0.0, 0.0, -5.0);
+        g.round_pads(corner(&|_| true), |n| 0xC0 + n as u32, past);
+        assert_eq!((path(&g, one, two), g.nodes.len()), (Some(vec![one, two]), 7));
     }
 
     /// #858's review: a goal that plans again while its character waits on a pad's plate keeps the
     /// wait (`Walker::pad_kept`, `keep_pad`, as bf_play's play_routes.rs `plan_within` and `start`
-    /// use them): a new walk at the same entry steps off PAD_WAIT after the first walk's first step
-    /// on the plate, one without the kept wait PAD_WAIT after its own; a walk at another entry
+    /// use them): a new walk at the same entry steps off PAD_WAIT after the first walk came onto the
+    /// plate, one without the kept wait PAD_HERE after its own first step (#944); a walk at another entry
     /// doesn't take it.
     #[test]
     fn a_new_walk_at_the_pad_s_entry_keeps_its_wait() {
@@ -3749,8 +4193,9 @@ mod tests {
         let route = g.plan(Vec3::new(-6.0, 0.0, 0.0), g.find(1), Dest::Point(g.find(4).unwrap()), None, &open).unwrap().0;
         let own = g.find(1);
         let on = Vec3::new(-0.3, 0.0, 0.0);
-        // (the first walk on the plate from 0.1 s to 0.5 s, a step every 0.1 s)
+        // (the first walk comes up to the plate and is on it from 0.1 s to 0.5 s, a step every 0.1 s)
         let mut w = Walker::start(&mut g, &route, false, own);
+        w.step(&mut g, Vec3::new(-3.0, 0.0, 0.0), on, false, ARRIVE, 0.0, &open);
         for k in 1..=5 {
             assert_eq!(w.step(&mut g, on, on, false, ARRIVE, k as f32 * 0.1, &open).pad, None);
         }
@@ -3766,7 +4211,7 @@ mod tests {
         assert!((t - 0.1 - PAD_WAIT).abs() < 0.15, "kept: off at {t} s");
         let mut fresh = Walker::start(&mut g, &route, false, own);
         let t = off(&mut fresh, &mut g).unwrap();
-        assert!((t - 0.6 - PAD_WAIT).abs() < 0.15, "not kept: off at {t} s");
+        assert!((t - 0.6 - PAD_HERE).abs() < 0.15, "not kept: off at {t} s");
         // (a walk whose entry is another, 1 before the pad's: the wait isn't its)
         let other = Route { entries: [g.find(1).unwrap(), ea, b].iter().map(|&p| Entry { at: g.nodes[p as usize].at, point: Some(p) }).collect(), dropped: None };
         let mut elsewhere = Walker::start(&mut g, &other, false, own);

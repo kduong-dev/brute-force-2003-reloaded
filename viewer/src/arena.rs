@@ -670,6 +670,10 @@ const INNER_PROBES: [[f32; 3]; 3] = [[1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0], [0.6, 0.
 /// climb was refused at each step (#285's test, sdm_e34's outcrop h_f5270370 at (31.0, 45.4): held
 /// at a 2 cm rise). The next frame's sweep pushes the overlap out (`move_body`).
 const CLIMB_SLACK: f32 = 0.05;
+/// How much nearer (m) the walls must be after a step up than before it for the step to have brought them nearer
+/// (`Arena::rises_into`, #986): float noise on the distance to a wall the step leaves where it was, not a size of the game's.
+/// Reloaded's own.
+const RISE_NEARER: f32 = 1e-4;
 /// How many ways out of a rock `Arena::escape` tries, evenly round: the demo's.
 const ESCAPE_WAYS: usize = 32;
 /// How far (m) beyond its radius past a rock's surface `Arena::escape` puts a body: the demo's.
@@ -1806,8 +1810,9 @@ impl Arena {
     }
 
     /// This arena with `pools` added (`set_pools`): each one's liquid type at the end of `liquids`,
-    /// its faces (`PoolVolume::faces`) a body of their own, liquid, not terrain. Public for the tests of
-    /// what a pool does with `ending_at_ground`'s arena (bf_play's play_made_nav.rs, #720).
+    /// its faces (`PoolVolume::faces`) a body of their own, liquid, not terrain. Public for bf_play's tests
+    /// of what a pool does: play.rs's of a slide into one (#942), play_made_nav.rs's with `ending_at_ground`'s
+    /// arena (#720).
     pub fn with_pools(mut self, pools: &[PoolVolume]) -> Arena {
         if pools.is_empty() {
             return self;
@@ -2910,6 +2915,23 @@ impl Arena {
         self.floor_tri_except(x, z, top, body, own).map(|(y, t)| t.map_or((y, Vec3::Y), |t| (y, t.n)))
     }
 
+    /// The highest floor at (x, z) no higher than `top` for `body` that stands still: `floor_below`'s
+    /// without those of the movable objects (`Moving`, #553) that moved this frame or the last
+    /// (`move_object`, `settle_moves`). What says whether someone over the void of the map editor's
+    /// ground (`over_void`) stands on something there (#1022, bf_play's play_editor_edge.rs
+    /// `over_nothing`): the hummer that goes over the edge is no floor to those falling with it, and a
+    /// piece the editor has moved is one again two frames after its last move. Nothing at or under
+    /// `under` (bf_play's world floor, `driving::OUT_OF_WORLD`) counts either, nor any floor of an object
+    /// whose origin is under it: a hummer that fell out of the world stops just under it, its roof maybe
+    /// over it, and keeps its collision (#1045).
+    pub fn still_floor_below(&self, x: f32, z: f32, top: f32, body: Body, under: f32) -> Option<f32> {
+        // (the numbers first: the query below reads the moving objects itself)
+        let gone: Vec<u32> = self.movers().map_or(vec![], |m| {
+            m.iter().filter(|o| o.moved || o.old != o.at.w_axis.truncate() || o.at.w_axis.y < under).map(|o| o.object).collect()
+        });
+        self.floor_below_except(x, z, top, body, &gone).map(|f| f.0).filter(|&y| y > under)
+    }
+
     /// The breakable object (its index, see `breakable`) whose surface is the floor a thing finds
     /// at (x, z) no higher than `top` (`floor_below` for `Body::Thing`), while it's whole (its own
     /// triangles, not what it leaves behind): what a decal laid on the ground there lies on
@@ -3410,6 +3432,31 @@ impl Arena {
             }
         });
         !deeper
+    }
+
+    /// Whether the step from `from` (where the body stood and its feet's height) up to `to` brings the walls nearer than they
+    /// were and within `radius`, the body's whole radius, none of the CLIMB_SLACK that `clear` lets it in (#986). The movement
+    /// sweeps the step level at the feet it starts from (`move_body`) and, where `clear` refuses the raise, takes the whole step
+    /// back: a face that only the raised body meets (an overhang, or one slanting down over a slope) stops it once it is more
+    /// than the slack into it, with nothing to slide along, as long as it steps that way. For the deathmatch arenas' link test
+    /// (bf_play's play_nav.rs `body_walk`), not the movement, which asks `clear`. A wall left no nearer by the step, as one
+    /// beside the way or the one a walk out of a wall at its start point leaves (#919), isn't one. `height` the body's, `step`
+    /// and `who` as `clear` takes them.
+    pub fn rises_into(&self, (from, feet): (Vec2, f32), (to, raised): (Vec2, f32), radius: f32, height: f32, step: f32, who: Mover) -> bool {
+        // (the nearest wall in the way of a body standing at `at` with its feet at `feet`, or `radius` where none is within it)
+        let nearest = |at: Vec2, feet: f32| {
+            let mut near = radius;
+            self.each_wall(at, at, radius, None, who, |t| {
+                let cut = WallSection::of(t, feet + step, feet + height, feet, feet + height * 0.5);
+                if let Some(d) = cut.and_then(|w| w.in_way(at, radius + CLIMB_SLACK)) {
+                    near = near.min(d);
+                }
+            });
+            near
+        };
+        // (most steps end clear of the whole radius, and then what was round the body before isn't asked)
+        let after = nearest(to, raised);
+        after < radius - RISE_NEARER && after < nearest(from, feet) - RISE_NEARER
     }
 
     /// The bodies (`Tri::body`) whose walls hold a body standing at `at` (as `move_body` meets
@@ -4787,6 +4834,24 @@ mod tests {
         let beam = arena_with(&box_tris(Vec3::new(-0.3, 1.95, -2.0), Vec3::new(0.3, 2.5, 2.0)), false);
         assert_eq!(asked(&beam, (-0.5, 0.0), (-0.55, 0.0)), (true, true), "under the beam's height");
         assert_eq!(asked(&beam, (-0.5, 0.0), (-0.55, 0.1)), (false, false), "up beside it, away from it or not");
+    }
+
+    /// #986: `rises_into`, a step up that brings a wall within a body's whole radius, nearer than it was before the step: a
+    /// face whose foot is 2.0 m up, just over the head (1.9 m) of a body standing at feet 0, 0.36 m off its middle, where
+    /// `clear` lets a body in it by the CLIMB_SLACK. Not one farther than the radius, not one there as near before as after
+    /// (a wall beside the way) and not one the step leaves.
+    #[test]
+    fn a_step_up_under_a_face_brings_it_within_the_radius() {
+        let face = |x: f32| arena_with(&box_tris(Vec3::new(x, 2.0, -1.0), Vec3::new(x + 1.0, 3.0, 1.0)), false);
+        let rises = |a: &Arena, from: f32| a.rises_into((Vec2::new(from, 0.0), 0.0), (Vec2::ZERO, 0.2), 0.4, 1.9, 0.5, Mover::Ai);
+        let near = face(0.36);
+        assert!(near.clear(Vec2::ZERO, 0.4, 0.2, 2.1, 0.5, Mover::Ai), "clear lets it, within CLIMB_SLACK");
+        assert!(rises(&near, -0.2), "the raised head meets the face's foot, 0.36 m off");
+        assert!(rises(&near, 0.0), "stepping up where it stands, under nothing before");
+        assert!(!rises(&face(0.41), -0.2), "farther than the radius");
+        let beside = arena_with(&box_tris(Vec3::new(0.36, 0.0, -1.0), Vec3::new(1.36, 3.0, 1.0)), false);
+        assert!(!rises(&beside, 0.0), "as near before the step as after it");
+        assert!(!rises(&beside, 0.02), "walking away from a wall it was nearer to");
     }
 
     /// A twinned slope rising along x over z -2..2 from x 0 at the ground, in parts: each part's

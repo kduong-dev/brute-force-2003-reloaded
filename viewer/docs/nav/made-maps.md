@@ -152,8 +152,9 @@ carry the no-skip bit mp4's grid has, so the walk's look-ahead skip may pass one
   the body, `walk_held`'s way out of a hold, [brain/bots.md](../brain/bots.md#stuck-at-ledges-and-deck-edges-915)).
 * **A crack is no drop** (play.rs `goes_on`, `held_up`): the AI's drop probe is three thin rays, and one that went down
   a crack between two slabs stopped the walker there for good, though the ledge grace carries its body over. On a made
-  map the probe goes on over a crack up to 0.55 m wide ([ledge-stop.md](ledge-stop.md)).
-* **Down a steep ramp in a slow frame** (play.rs `bot_down`). A dash covers 0.57 m in a frame of 15 a second, and a ramp of 45
+  map the probe goes on over a crack up to 0.42 m wide, what the narrowest character's grace (#870) reaches over
+  ([ledge-stop.md](ledge-stop.md)).
+* **Down a steep ramp in a slow frame** (play.rs `bot_descend`, the bots' of #942). A dash covers 0.57 m in a frame of 15 a second, and a ramp of 45
   degrees falls as much: more than a step, so the followers flew 2 to 3 m down such ramps (Deep Relay, Blackout), once over the
   shore at the foot into the lava. Their feet follow the move down in steps of 0.12 m, as the player's do.
 * **A Move To goes to its place** (`routes::move_out`), not to the point nearest it: to the place itself where that is on the

@@ -100,7 +100,8 @@
 //! SETTINGS). The open, B, a box's answer and the close have none.
 //!
 //! **Keys** (the pad's START and BACK stand for START and BACK; the keyboard is the demo's): Escape
-//! or the pad's START opens it. Open: Up / Down / W / S or the d-pad move (wrapping), Enter / Space
+//! or the pad's START opens it. Open: Up / Down / W / S or the d-pad move (wrapping), held on again and
+//! again (below), Enter / Space
 //! or the pad's A act on the item (so does the pad's START, the game's second START), Escape /
 //! Backspace or the pad's B or BACK close it. Nothing else reaches the game while it is up: the
 //! frame's presses are taken (so Backspace doesn't reach `back_to_menu`, Tab doesn't step the item
@@ -109,6 +110,16 @@
 //! mode nor in a test session (`--test`, the map editor: Escape frees the mouse there, as it did).
 //! The settings screen has the front end's OPTIONS keys and mouse, the pad's START as A and BACK as
 //! B (play_pause_settings.rs), and its presses are taken off the game the same way (`input`).
+//!
+//! **A held direction** (#950): the game's pause menu is a menu of the front end's class (vtable 0x39e3d8),
+//! so Up or Down held steps the rows on the same repeat timer (0x100510, FUN_000fff00, FUN_000ffeb0): in the
+//! press's own frame, then after 0.25 s, each wait 0.025 s shorter, down to 0.05 s for good, wrapping, the
+//! move sound a step (play_menu_repeat.rs `HeldRows`, kept with the open menu: a new menu's timer is at
+//! zero). Under a box the timer stands, as the game's does while its menu isn't active, and goes on from
+//! there when B brings the menu back. Two rules of Reloaded's own, the front end's (#882): a key counts as
+//! held only once the open menu has seen it pressed, so W or S held from walking as Escape opens it doesn't
+//! step it; and a press, a click or the mouse on a repeat's frame takes it alone (`steps_held`; the game's
+//! gives A the frame too: the selected item is handed the buttons before the menu moves its focus).
 //!
 //! **The mouse** (#760, Reloaded's own: the game's menu has none; the settings screen's,
 //! play_settings_menu.rs `mouse`, is its model): the cursor is read where the menu's root lays the
@@ -150,7 +161,8 @@
 //!    the hook's cursor is the menu's own (`PauseMenu::cursor`: the window's, which a hook mustn't
 //!    move, is the player's real one), the only one under BF_BACKGROUND. A key or a button with a
 //!    time held (`right@6:1.5`) stays down that long, which the settings screen repeats as a held key
-//!    (its sliders), and is let go when the map ends before that (`end`); `start` and `back` are the
+//!    (its sliders) and the menu too (`down@4:1.5`, its rows: #950), and is let go when the map ends
+//!    before that (`end`); `start` and `back` are the
 //!    pad's, which has no entity under BF_BACKGROUND. The settings screen reads no mouse under
 //!    BF_BACKGROUND (play_settings_menu.rs `input`), so there the hook's mouse is the menu's and its
 //!    boxes' only.
@@ -160,8 +172,9 @@
 //!    pause can be seen under BF_MUTE, which starts none of the world's. A world voice (`5`) that
 //!    starts while the menu is up is held as it appears and resumed at the close; one of the menu's
 //!    own kind (`5m`, a `MenuVoice`) keeps playing. First map of the run only, as the presses.
-//!  * `BF_PAUSE_LOG=1`: the menu's events (open, each press and what it did, with the mouse's said as
-//!    such, `Up (the wheel)`, `A (a left click)`; a row the mouse selects; the close, the clock it
+//!  * `BF_PAUSE_LOG=1`: the menu's events (open, each press and what it did, with the mouse's and a held
+//!    direction's said as such, `Up (the wheel)`, `A (a left click)`, `Down (held)`; a row the mouse
+//!    selects; the close, the clock it
 //!    holds, the voices paused and resumed; the settings screen's opening, each press it takes with
 //!    the page it leaves it on, and its Back) with the run's clock. BF_SOUND_LOG shows the sounds
 //!    it plays and every sound the world starts: while it is up, its own and a sound the first
@@ -172,8 +185,8 @@
 //!
 //! Not done: the menu isn't placed in a split-screen viewport (the demo has one: the game's two
 //! players put it in the presser's half and leave the game running, 0x1012e0, 0x100a90), System
-//! Link's refusals (RESTART's items disabled for a client: no network), the stick as a menu axis
-//! and the held d-pad's repeat, the objectives menu's, the tutorial
+//! Link's refusals (RESTART's items disabled for a client: no network), the stick as a menu axis,
+//! the objectives menu's, the tutorial
 //! panels', the item list's and the Squad Command menu's own sound pause (they pause sfx and
 //! speech only: todo/40 leads 1.5), the restored campaign state of a restart, and the 0.58 s the
 //! campaign's restart takes to start saving (take02).
@@ -619,11 +632,12 @@ pub(crate) struct MouseFrame {
     pub wheel: i32,
 }
 
-/// What made a step of the frame: the keys (the pad's buttons and the hook's keys too), the hook's
-/// `row:<name>`, the cursor moved onto a row, a left or a right click, the wheel.
+/// What made a step of the frame: the keys (the pad's buttons and the hook's keys too), a direction held
+/// down (#950), the hook's `row:<name>`, the cursor moved onto a row, a left or a right click, the wheel.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum By {
     Keys,
+    Held,
     Hook,
     Pointer,
     LeftClick,
@@ -647,6 +661,7 @@ impl By {
     fn said(self) -> &'static str {
         match self {
             By::Keys | By::Hook | By::Pointer => "",
+            By::Held => " (held)",
             By::LeftClick => " (a left click)",
             By::RightClick => " (a right click)",
             By::Wheel => " (the wheel)",
@@ -707,6 +722,27 @@ pub(crate) fn steps(p: &Pressed, hook_row: Option<Row>, mouse: &MouseFrame, area
         out.push(Do::Press(Button::B, By::RightClick));
     } else if clicked == Some(Spot::Back) {
         out.push(Do::Press(Button::B, By::LeftClick));
+    }
+    out
+}
+
+/// The frame's steps with a held Up's or Down's (#950): `steps`', or in a frame that asks nothing else the row
+/// a direction held on steps to, on the menu's repeat timer (`menu::HeldRows`; `dt`, the frame's time). In any
+/// other frame the repeat is dropped, the timer keeping its time, as on the front end's screens. In a box
+/// (`asking`) the timer stands: the game's menu under one isn't active, and its input returns before it counts
+/// the timer (0x100531-0x100539).
+fn steps_held(held: &mut menu::HeldRows, p: &Pressed, hook_row: Option<Row>, mouse: &MouseFrame, areas: &Areas, asking: bool, dt: f32) -> Vec<Do> {
+    let mut out = steps(p, hook_row, mouse, areas);
+    if asking {
+        return out;
+    }
+    let step = held.step(menu::UpDown { up: p.up, down: p.down }, dt);
+    if out.is_empty() {
+        for (on, button) in [(step.up, Button::Up), (step.down, Button::Down)] {
+            if on {
+                out.push(Do::Press(button, By::Held));
+            }
+        }
     }
     out
 }
@@ -927,6 +963,8 @@ struct Open {
     /// the frame it opens in doesn't step its clocks: the menu's update runs before the world's,
     /// which opens it (FUN_000d9a20), so its first frame is drawn at the peak
     fresh: bool,
+    /// Up or Down held on: its repeat timer (#950)
+    held: menu::HeldRows,
     /// the menu's rows and legends on the screen (`build`) and a box's legends (the message box's,
     /// at the same place whatever it asks: `open`), for the mouse (#760)
     areas: Areas,
@@ -945,8 +983,10 @@ pub struct PauseMenu {
     holding: bool,
     /// the sound voices (entities with an AudioSink) the pause stopped, to resume
     voices: Vec<Entity>,
-    /// seconds of the run since the LOADING cover went (real time; the capture's steps)
+    /// seconds of the run since the LOADING cover went (real time; the capture's steps), and this frame's
+    /// share of them (`real_dt`), which the rows' repeat timer counts (#950)
     clock: f32,
+    dt: f32,
     /// the hook's presses still to come, and the keys and the mouse buttons it holds down, each with
     /// the clock it is let go at (a press's own time for a tap: the next frame)
     presses: Vec<Press>,
@@ -1054,6 +1094,10 @@ pub(crate) struct Pressed {
     pub start: bool,
 }
 
+/// The directions' keys: the arrows up and down, W and S (`pressed`, `held`).
+const UP_KEYS: [KeyCode; 2] = [KeyCode::ArrowUp, KeyCode::KeyW];
+const DOWN_KEYS: [KeyCode; 2] = [KeyCode::ArrowDown, KeyCode::KeyS];
+
 /// The frame's presses (`Pressed`) from the keys and the pads (`start` and `back` are the hook's
 /// pad presses): Reloaded's keys are the end screen's (play_endmenu.rs) with W and S and the arrows
 /// up and down for the directions, the d-pad for the pad's.
@@ -1061,12 +1105,19 @@ pub(crate) fn pressed(keys: &ButtonInput<KeyCode>, pads: &[&Gamepad], start: boo
     let key = |ks: &[KeyCode]| keys.any_just_pressed(ks.iter().copied());
     let pad = |bs: &[GamepadButton]| pads.iter().any(|g| bs.iter().any(|b| g.just_pressed(*b)));
     Pressed {
-        up: key(&[KeyCode::ArrowUp, KeyCode::KeyW]) || pad(&[GamepadButton::DPadUp]),
-        down: key(&[KeyCode::ArrowDown, KeyCode::KeyS]) || pad(&[GamepadButton::DPadDown]),
+        up: key(&UP_KEYS) || pad(&[GamepadButton::DPadUp]),
+        down: key(&DOWN_KEYS) || pad(&[GamepadButton::DPadDown]),
         a: key(&[KeyCode::Enter, KeyCode::NumpadEnter, KeyCode::Space]) || pad(&[GamepadButton::South, GamepadButton::Start]) || start,
         b: key(&[KeyCode::Escape, KeyCode::Backspace]) || pad(&[GamepadButton::East, GamepadButton::Select]) || back,
         start: key(&[KeyCode::Escape]) || pad(&[GamepadButton::Start]),
     }
+}
+
+/// Up and Down held down this frame, on the keys `pressed` reads and the d-pads (#950: a held one steps the
+/// rows on, `menu::HeldRows`). Taking the presses off the game (`clear_presses`) leaves a key down.
+fn held(keys: &ButtonInput<KeyCode>, pads: &[&Gamepad]) -> menu::UpDown {
+    let pad = |b: GamepadButton| pads.iter().any(|g| g.pressed(b));
+    menu::UpDown { up: keys.any_pressed(UP_KEYS) || pad(GamepadButton::DPadUp), down: keys.any_pressed(DOWN_KEYS) || pad(GamepadButton::DPadDown) }
 }
 
 /// The plugin: the open menu's input, its pulses, the game's pause and sound pause, the hook.
@@ -1226,7 +1277,8 @@ pub fn real_dt(time: &Time<Real>) -> f32 {
 /// cursor or as the pad's presses `input` reads.
 fn inject(time: Res<Time<Real>>, mut menu: ResMut<PauseMenu>, mut look: ResMut<TestLook>, mut writer: EventWriter<KeyboardInput>,
           mut buttons: EventWriter<MouseButtonInput>, mut wheel: EventWriter<MouseWheel>, windows: Query<Entity, With<PrimaryWindow>>) {
-    menu.clock += real_dt(&time);
+    menu.dt = real_dt(&time);
+    menu.clock += menu.dt;
     (menu.start, menu.back) = (false, false);
     let Ok(window) = windows.single() else { return };
     let event = |code: KeyCode, state: ButtonState| key_event(code, state, window);
@@ -1571,7 +1623,7 @@ fn open(menu: &mut PauseMenu, env: &mut Env) {
     if menu.log {
         println!("t {:.2}: pause menu: opened on {:?} ({} rows: {:?})", menu.clock, state.row(), state.rows.len(), state.rows);
     }
-    menu.open = Some(Open { menu: state, root, nodes, boxed: None, fresh: true, areas, box_areas });
+    menu.open = Some(Open { menu: state, root, nodes, boxed: None, fresh: true, held: default(), areas, box_areas });
     menu.hold = Some(true);
     let done = mouse(&mut env.windows, false);
     if menu.log {
@@ -1640,7 +1692,8 @@ fn accept(menu: &mut PauseMenu, env: &mut Env, ask: Ask) {
 /// presses and the mouse's are its own (taken from the game's) and go to the menu one at a time in
 /// `steps`' order: the hook's row, the directions and the wheel, the row the mouse points at or
 /// clicks, then A, then B; the first that opens a box, closes it, goes back, accepts or opens the
-/// settings screen ends the frame's. A click that closes the menu or accepts a box is the menu's until
+/// settings screen ends the frame's; with none of them a direction held on steps a row (`steps_held`,
+/// #950). A click that closes the menu or accepts a box is the menu's until
 /// it is let go (`ButtonInput::reset`, #760). While the settings screen is up the presses are its own
 /// (it reads them first, `menu::PauseSettings::input`), and its Back brings the menu back (#514); the
 /// HUD is hidden under it (`hud::HudHidden::settings`). The screen's input is a call from here, not a
@@ -1668,9 +1721,9 @@ fn input(mut menu: ResMut<PauseMenu>, mut set: ParamSet<(menu::ScreenInput, (Env
         close(&mut menu, &mut env);
         return;
     }
-    let p = {
+    let (p, down) = {
         let list: Vec<&Gamepad> = pads.iter().collect();
-        pressed(&keys, &list, menu.start, menu.back)
+        (pressed(&keys, &list, menu.start, menu.back), held(&keys, &list))
     };
     // (the hook's `row:<name>` of this frame is taken now: it acts in this frame, where the menu takes
     // presses, or not at all, as a press of a key would; #514's review)
@@ -1691,6 +1744,10 @@ fn input(mut menu: ResMut<PauseMenu>, mut set: ParamSet<(menu::ScreenInput, (Env
         return;
     }
     clear_presses(&mut keys, &mut clicks, &mut pads);
+    // (a direction counts as held once the open menu has seen it pressed, whatever is over it: #950)
+    if let Some(open) = menu.open.as_mut() {
+        open.held.arm(menu::UpDown { up: p.up, down: p.down }, down);
+    }
     // (the picture has cut to black for the front end: nothing more is asked of the menu)
     if menu.leaving.is_some() {
         menu.drop_wheel();
@@ -1724,7 +1781,9 @@ fn input(mut menu: ResMut<PauseMenu>, mut set: ParamSet<(menu::ScreenInput, (Env
     menu.wheel_queue -= wheel;
     let at = cursor_at(menu.cursor, env.windows.single().ok(), background::on());
     let mouse = MouseFrame { at, moved, left, right, wheel };
-    for todo in steps(&p, hook_row, &mouse, &areas) {
+    let dt = menu.dt;
+    let Some(open) = menu.open.as_mut() else { return };
+    for todo in steps_held(&mut open.held, &p, hook_row, &mouse, &areas, asking, dt) {
         let Some(open) = menu.open.as_mut() else { break };
         let (step, by) = match todo {
             Do::Select(row, by) => (open.menu.select(row), by),
@@ -2078,7 +2137,7 @@ mod tests {
         let node = |row: Row, label: Entity| RowNodes { row, label, normal, selected, pulses: true };
         // (the rows: only these two have nodes here, the menu's other rows none)
         app.world_mut().resource_mut::<PauseMenu>().open = Some(Open { menu: Menu::new(false), root, nodes: vec![node(Row::Resume, resume), node(Row::Restart, restart)],
-                                                                       boxed: None, fresh: true, areas: Areas::default(), box_areas: Areas::default() });
+                                                                       boxed: None, fresh: true, held: default(), areas: Areas::default(), box_areas: Areas::default() });
         let colours = |app: &App| [resume, restart].map(|e| app.world().get::<RecordText>(e).unwrap().colours.first().copied());
         app.update();
         assert_eq!(colours(&app), [Some(rgba(selected)), Some(rgba(normal))]);
@@ -2319,9 +2378,160 @@ mod tests {
     /// how the log says the mouse's.
     #[test]
     fn a_click_is_said_and_kept() {
-        assert_eq!([By::Keys, By::Hook, By::Pointer, By::LeftClick, By::RightClick, By::Wheel].map(By::button),
-                   [None, None, None, Some(MouseButton::Left), Some(MouseButton::Right), None]);
-        assert_eq!([By::Keys, By::LeftClick, By::RightClick, By::Wheel].map(By::said), ["", " (a left click)", " (a right click)", " (the wheel)"]);
+        assert_eq!([By::Keys, By::Held, By::Hook, By::Pointer, By::LeftClick, By::RightClick, By::Wheel].map(By::button),
+                   [None, None, None, None, Some(MouseButton::Left), Some(MouseButton::Right), None]);
+        assert_eq!([By::Keys, By::Held, By::LeftClick, By::RightClick, By::Wheel].map(By::said),
+                   ["", " (held)", " (a left click)", " (a right click)", " (the wheel)"]);
+    }
+
+    /// The open menu's frames as `input` takes them, one a 29.97th of a second apart (#950): a frame's keys and
+    /// pads read, the directions armed, the frame's steps made on the menu, the settings screen taking the frame
+    /// while it is up.
+    struct Frames {
+        menu: Menu,
+        held: menu::HeldRows,
+        frame: usize,
+    }
+
+    impl Frames {
+        /// A menu just opened, RESTART CHAPTER hidden: RESUME GAME, RESTART MISSION, SETTINGS, QUIT.
+        fn new() -> Frames {
+            Frames { menu: Menu::new(false), held: default(), frame: 0 }
+        }
+
+        /// One frame of the presses `p`, the directions `down` held and the mouse: the steps it made.
+        fn take(&mut self, p: Pressed, down: menu::UpDown, mouse: &MouseFrame) -> Vec<Do> {
+            self.frame += 1;
+            self.held.arm(menu::UpDown { up: p.up, down: p.down }, down);
+            if self.menu.settings {
+                return vec![];
+            }
+            let areas = areas_of(&self.menu.rows);
+            let list = steps_held(&mut self.held, &p, None, mouse, &areas, self.menu.asking.is_some(), 1001.0 / 30000.0);
+            for d in &list {
+                match *d {
+                    Do::Select(r, _) => self.menu.select(r),
+                    Do::Press(b, _) => self.menu.press(b),
+                };
+            }
+            list
+        }
+
+        /// `n` frames with Down held and nothing pressed: the frames (from 0) that stepped, with the row after each.
+        fn hold(&mut self, n: usize) -> Vec<(usize, Row)> {
+            let from = self.frame;
+            (0..n).filter_map(|_| {
+                let f = self.frame - from;
+                let list = self.take(Pressed::default(), DOWN, &MouseFrame::default());
+                assert!(list.iter().all(|d| *d == Do::Press(Button::Down, By::Held)) && list.len() < 2, "{list:?}");
+                (!list.is_empty()).then(|| (f, self.menu.row()))
+            }).collect()
+        }
+
+        /// The press of Down, held on.
+        fn press_down(&mut self) {
+            let list = self.take(Pressed { down: true, ..default() }, DOWN, &MouseFrame::default());
+            assert_eq!(list, [Do::Press(Button::Down, By::Keys)], "a press passes as it is");
+        }
+    }
+
+    /// Down held down.
+    const DOWN: menu::UpDown = menu::UpDown { up: false, down: true };
+
+    /// Down held in the pause menu (#950) steps on the game's ramp: the press's frame, then 8, 7, 6, 6, 5, 4, 3,
+    /// 3 frames and 2 for good at the console's 29.97 a second, round at the end as a press does; Up and Down
+    /// at once step neither; let go, the next press steps at once and starts the ramp again.
+    #[test]
+    fn a_held_direction_steps_the_rows_on_the_menus_ramp() {
+        let mut m = Frames::new();
+        m.press_down();
+        assert_eq!(m.menu.row(), Row::Restart);
+        let got = m.hold(60);
+        assert_eq!(got[..4], [(7, Row::Settings), (14, Row::Quit), (20, Row::Resume), (26, Row::Restart)], "round past QUIT");
+        let gaps: Vec<usize> = got.windows(2).map(|w| w[1].0 - w[0].0).collect();
+        assert_eq!(gaps[..10], [7, 6, 6, 5, 4, 3, 3, 2, 2, 2], "{got:?}");
+        let both = menu::UpDown { up: true, down: true };
+        assert_eq!(m.take(Pressed { up: true, ..default() }, both, &MouseFrame::default()), [Do::Press(Button::Up, By::Keys)], "Up pressed as well");
+        for _ in 0..30 {
+            assert_eq!(m.take(Pressed::default(), both, &MouseFrame::default()), [], "both ways at once");
+        }
+        m.take(Pressed::default(), menu::UpDown::default(), &MouseFrame::default());
+        m.press_down();
+        assert_eq!(m.hold(9).iter().map(|s| s.0).collect::<Vec<usize>>(), [7], "the ramp from its start");
+    }
+
+    /// A key already down as the menu opens (S held from walking backwards) doesn't step it (#950, Reloaded's own rule,
+    /// the front end's); let go and pressed again it does, and one pressed under a box or the settings screen counts.
+    #[test]
+    fn a_key_held_from_play_doesnt_step_the_rows() {
+        let mut m = Frames::new();
+        assert_eq!(m.hold(40), [], "S held as Escape opened it");
+        assert_eq!(m.menu.row(), Row::Resume);
+        m.take(Pressed::default(), menu::UpDown::default(), &MouseFrame::default());
+        m.press_down();
+        assert_eq!(m.hold(9).len(), 1, "pressed again");
+        let mut m = Frames::new();
+        m.menu.settings = true;
+        assert_eq!(m.take(Pressed { down: true, ..default() }, DOWN, &MouseFrame::default()), [], "the settings screen's press");
+        assert_eq!(m.hold(20), [], "and its frames");
+        m.menu.settings_closed();
+        assert_eq!(m.hold(9).iter().map(|s| s.0).collect::<Vec<usize>>(), [0, 8], "held on as it closes: at once, the menu's timer at zero");
+    }
+
+    /// Under a box the menu's timer stands (#950: the game's menu isn't active there, and its input returns before
+    /// it counts the timer) and goes on from there when B brings the menu back, the direction still held.
+    #[test]
+    fn the_ramp_stands_under_a_box() {
+        let mut m = Frames::new();
+        m.press_down();
+        assert_eq!(m.hold(4), [], "4 of the first wait's 8 frames");
+        assert_eq!(m.take(Pressed { a: true, ..default() }, DOWN, &MouseFrame::default()), [Do::Press(Button::A, By::Keys)]);
+        assert_eq!(m.menu.asking, Some(Ask::Restart));
+        assert_eq!(m.hold(30), [], "nothing steps in the box");
+        assert_eq!(m.take(Pressed { b: true, ..default() }, DOWN, &MouseFrame::default()), [Do::Press(Button::B, By::Keys)]);
+        assert_eq!((m.menu.asking, m.menu.row()), (None, Row::Restart));
+        assert_eq!(m.hold(9), [(2, Row::Settings)], "the 3 frames left of the wait, the A's among the 8");
+    }
+
+    /// A press or the mouse on a repeat's frame takes it alone (#950), the repeat dropped and the ramp keeping its
+    /// time: A opens the box of the row it is on, a moved cursor picks its row, and a still one leaves the frame
+    /// to the repeat.
+    #[test]
+    fn a_press_takes_a_repeats_frame() {
+        let mut m = Frames::new();
+        m.press_down();
+        m.hold(7);
+        assert_eq!(m.take(Pressed { a: true, ..default() }, DOWN, &MouseFrame::default()), [Do::Press(Button::A, By::Keys)], "the repeat's frame");
+        assert_eq!((m.menu.asking, m.menu.row()), (Some(Ask::Restart), Row::Restart), "RESTART MISSION's box, not SETTINGS'");
+        let mut m = Frames::new();
+        let over_quit = MouseFrame { at: Some(Vec2::new(320.0, 258.0)), ..default() };
+        m.press_down();
+        m.hold(7);
+        assert_eq!(m.take(Pressed::default(), DOWN, &MouseFrame { moved: true, ..over_quit }), [Do::Select(Row::Quit, By::Pointer)]);
+        assert_eq!(m.hold(9), [(6, Row::Resume)], "the next wait's 7 frames on, from the mouse's row");
+        let mut m = Frames::new();
+        m.press_down();
+        m.hold(7);
+        assert_eq!(m.take(Pressed::default(), DOWN, &over_quit), [Do::Press(Button::Down, By::Held)], "a still cursor");
+    }
+
+    /// Up and Down held down: the arrows, W and S and the pads' d-pad, whether pressed this frame or not (#950).
+    #[test]
+    fn the_directions_held_are_read() {
+        let mut keys = ButtonInput::<KeyCode>::default();
+        assert_eq!(held(&keys, &[]), menu::UpDown::default());
+        for (key, up) in [(KeyCode::ArrowUp, true), (KeyCode::KeyW, true), (KeyCode::ArrowDown, false), (KeyCode::KeyS, false)] {
+            keys.press(key);
+            keys.clear();
+            assert_eq!(held(&keys, &[]), menu::UpDown { up, down: !up }, "{key:?}, a frame after its press");
+            keys.release(key);
+        }
+        keys.press(KeyCode::KeyD);
+        assert_eq!(held(&keys, &[]), menu::UpDown::default(), "D isn't the menu's");
+        let mut pad = Gamepad::default();
+        pad.digital_mut().press(GamepadButton::DPadDown);
+        pad.digital_mut().clear_just_pressed(GamepadButton::DPadDown);
+        assert_eq!(held(&keys, &[&pad]), DOWN);
     }
 
     /// The cursor on the 640 x 480 screen (#760): the hook's once it has put one, else the window's, read for

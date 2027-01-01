@@ -580,14 +580,14 @@ mod tests {
     }
 
     /// A dash down a ramp of 44 degrees in a frame of 15 a second, 0.57 m, ends more than a step under the feet: they are brought
-    /// down along it (#720, play.rs `bot_down`). Off a wall 3 m high they are left as they are, for the fall; on level ground too.
+    /// down along it (#720, play.rs `bot_descend`). Off a wall 3 m high they are left as they are, for the fall; on level ground too.
     #[test]
     fn a_ramp_is_no_ledge_in_a_slow_frame() {
         let a = map(|x, _| -x.clamp(0.0, 8.0) * 0.96).with_piece(&wall(Vec2::new(-5.0, -4.0), Vec2::new(-5.0, 4.0)), Mat4::IDENTITY).0;
         let feet = |x: f32, y: f32| {
             let mut m = Player::new(2);
             (m.prev_xz, m.position) = (Vec2::new(x, 0.0), Vec3::new(x + 0.57, y - GROUND, 0.0));
-            bot_down(&a, &m, y)
+            bot_descend(&a, &m, y)
         };
         assert!((feet(2.0, -1.92) - -2.57 * 0.96).abs() < 0.01, "down the ramp: {}", feet(2.0, -1.92));
         assert_eq!([feet(-5.0, 3.0), feet(-3.0, 0.0)], [3.0, 0.0]);

@@ -340,6 +340,14 @@ impl Plan {
     }
 }
 
+/// Whether the disc's path `path` is one of the movies the import converts (a `.bik` file in
+/// `DISC_MOVIES`, in any case): what `plan` takes of the disc, and what `import::check` counts to say
+/// whether a source has any (#840: a copy Reloaded made has none).
+pub fn is_disc_movie(path: &str) -> bool {
+    let (folder, file) = path.rsplit_once('/').unwrap_or(("", path));
+    folder.eq_ignore_ascii_case(DISC_MOVIES) && stem_of(file).len() < file.len()
+}
+
 /// The disc's movies (`DISC_MOVIES`'s `.bik` files) and what to do with each in `<game>\converted\movies`:
 /// a whole folder kept (`complete`), the rest converted, a file whose header isn't Bink 1's, or whose
 /// folder's name can't be one (bf/xdvdfs.rs `safe_name`, #763's rule for anything the import writes),
@@ -350,10 +358,7 @@ pub fn plan(disc: &mut Disc, game: &Path, names: &HashMap<String, String>) -> Pl
     let mut kept = Vec::new();
     let mut left_out = Vec::new();
     let mut seen = HashSet::new();
-    let files: Vec<Item> = disc.tree.iter().filter(|i| {
-        let (folder, file) = i.path.rsplit_once('/').unwrap_or(("", i.path.as_str()));
-        !i.dir && folder.eq_ignore_ascii_case(DISC_MOVIES) && stem_of(file).len() < file.len()
-    }).cloned().collect();
+    let files: Vec<Item> = disc.tree.iter().filter(|i| !i.dir && is_disc_movie(&i.path)).cloned().collect();
     for item in files {
         let file = item.path.rsplit_once('/').map_or(item.path.as_str(), |(_, f)| f);
         let stem = stem_of(file).to_string();

@@ -80,9 +80,10 @@ const STEP: f32 = 0.5;
 const BODY: f32 = 0.4;
 /// A floor's edge may miss a column's middle by this much (m) and the column still have the floor: two
 /// placed pieces laid edge to edge leave a crack, which the movement's ledge grace (play.rs
-/// LEDGE_GRACE: the floors within 0.32 m of a character's middle) carries it over. One wholly between two
-/// columns' middles isn't seen at all, so the widest a way goes over is a column and twice this, 0.6 m,
-/// what the grace and the drop probe's rule for cracks do (play.rs CRACK). Reloaded's own.
+/// LEDGE_GRACE: the floors within 0.24 to 0.4 m of a character's middle, by its type, #870) carries it over. One wholly
+/// between two columns' middles isn't seen at all, so the widest a way goes over is a column and twice this, 0.6 m. The
+/// narrowest's grace and the drop probe's rule for cracks go over 0.44 m (play.rs CRACK): at a wider one that isn't seen
+/// here the probe stops the walk. Reloaded's own.
 const SEAM: f32 = 0.05;
 /// A floor whose edge only comes near a column's middle (SEAM) isn't the column's where a steep face
 /// meets it within this height of the floor (m): it's the foot or the top of a bank. Reloaded's own.
