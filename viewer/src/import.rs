@@ -18,8 +18,10 @@
 //! **The check** (`check`, leads.md §1.5): `default.xbe`'s certificate is Brute Force's (title id
 //! 0x4D53001E, "Brute Force"). Its region is the disc's when it allows one; when it allows more (a
 //! region-free copy: the PAL image here allows all three) the disc's own executable's, kept beside it
-//! as `default.xbe_orig`; without that, the disc's languages say it (`region_of`). A disc Reloaded
-//! knows (`KNOWN`) is told by its `common.tgz`'s SHA-1. The product owner's policy (#763): the
+//! as `default.xbe_orig`; without that, a disc Reloaded knows (`KNOWN`, told by its `common.tgz`'s
+//! SHA-1) is in its region, and a copy Reloaded made (its `import.toml` describes these files) in the
+//! one it records (`region_with`, #840: the copy keeps neither the `_orig` nor the movies that told the
+//! region, so it was taken for a US disc), else the disc's languages say it (`region_of`). The product owner's policy (#763): the
 //! European (PAL) disc is the one Reloaded is made with, supported and tested; a US disc is imported
 //! and said to be untested; a Japan/Asia disc is imported with a warning.
 //!
@@ -49,6 +51,7 @@ use std::time::Instant;
 use crate::bf::xbe::{self, Certificate};
 use crate::bf::xdvdfs::{self, Layout, Volume};
 use crate::game_dir::{self, Kind};
+use crate::{demos, movies};
 use crate::sha1::{self, Sha1};
 
 /// Brute Force's title id in its XBE's certificate ("MS-030": leads.md §1.1, both discs).
@@ -98,6 +101,11 @@ impl Region {
         }
     }
 
+    /// The region whose `key` is `key` (a manifest's `region`).
+    pub fn from_key(key: &str) -> Option<Region> {
+        [Region::Usa, Region::Japan, Region::Europe].into_iter().find(|r| r.key() == key)
+    }
+
     /// The region's name in the manifest.
     pub fn key(self) -> &'static str {
         match self {
@@ -127,6 +135,12 @@ pub enum RegionFrom {
     Original,
     /// the disc's languages: `default.xbe` allows more than one region and the disc's own isn't there
     Languages,
+    /// a disc Reloaded knows (`KNOWN`, by its `common.tgz`), `default.xbe` allowing more than one region
+    /// and the disc's own not there (#840)
+    Known,
+    /// the `import.toml` of a copy Reloaded made, `default.xbe` allowing more than one region and the
+    /// disc's own not there, and the disc not one Reloaded knows (#840)
+    Record,
 }
 
 impl RegionFrom {
@@ -136,6 +150,8 @@ impl RegionFrom {
             RegionFrom::Certificate => "default.xbe",
             RegionFrom::Original => "default.xbe_orig",
             RegionFrom::Languages => "languages",
+            RegionFrom::Known => "common.tgz",
+            RegionFrom::Record => "import.toml",
         }
     }
 }
@@ -456,6 +472,18 @@ pub fn region_of(cert: &Certificate, original: Option<&Certificate>, has: &dyn F
     (region, RegionFrom::Languages)
 }
 
+/// `region_of`'s answer, but where that would be the languages' guess: a disc Reloaded knows (`known`,
+/// by its `common.tgz`) is in its region, and else a copy Reloaded made (`record`, its `import.toml`'s
+/// `region`) in the one it records (#840).
+fn region_with(cert: &Certificate, original: Option<&Certificate>, known: Option<&Known>, record: Option<Region>,
+               has: &dyn Fn(&str) -> bool) -> (Region, RegionFrom) {
+    let found = region_of(cert, original, has);
+    if found.1 != RegionFrom::Languages {
+        return found;
+    }
+    known.map(|k| (k.region, RegionFrom::Known)).or_else(|| record.map(|r| (r, RegionFrom::Record))).unwrap_or(found)
+}
+
 /// What the check found (`check`): the disc, its region and version, whether Reloaded knows it, and
 /// the files to take.
 #[derive(Clone, Debug)]
@@ -487,6 +515,14 @@ pub struct Report {
     pub xbe_sha1: String,
     /// the SHA-1 of its `data/common.tgz`: the other half
     pub common_sha1: String,
+    /// whether the source is a copy Reloaded made: its `import.toml` describes these files (#840)
+    pub reloaded_copy: bool,
+    /// how many of the disc's movies (`data\movies\*.bik`, movies.rs `is_disc_movie`) the source has: a
+    /// copy Reloaded made has none, so no movie of a copy's import comes from it (#840)
+    pub movies: usize,
+    /// whether the source has the Game Demos launcher (`cdxmedia\cdx.inx`), which a copy Reloaded made
+    /// hasn't either
+    pub launcher: bool,
 }
 
 /// A size in decimal gigabytes, two places ("1.17 GB"), as the leads give the import's size.
@@ -537,6 +573,7 @@ impl Report {
         let mut out = Vec::new();
         out.push((Kind::Text, match self.media {
             Media::Image(layout) => format!("The image: {}{}.", layout.says(), self.date.as_ref().map_or(String::new(), |d| format!(", its volume written {d}"))),
+            Media::Folder if self.reloaded_copy => "The folder: a copy Reloaded made of the disc's files.".to_string(),
             Media::Folder => "The folder: a copy of the disc's files.".to_string(),
         }));
         out.push((Kind::Text, format!("The disc: {} (title id {:08X}), version {}, built {}, {}.", self.cert.title, self.cert.title_id, self.cert.version,
@@ -547,6 +584,10 @@ impl Report {
                 executable's, kept beside it as default.xbe_orig ({}).", self.region.says()))),
             RegionFrom::Languages => out.push((Kind::Note, format!("Its default.xbe runs in every region and the disc's own isn't kept, so the region is \
                 guessed from the disc's languages: {}.", self.region.says()))),
+            RegionFrom::Known => out.push((Kind::Note, format!("A region-free copy without the disc's own executable: its region is that of the disc its \
+                files are from ({}).", self.region.says()))),
+            RegionFrom::Record => out.push((Kind::Note, format!("A region-free copy without the disc's own executable: its region is the one its import.toml \
+                records ({}).", self.region.says()))),
         }
         let tested = KNOWN.iter().find(|k| k.tested).copied();
         match (self.known, self.region) {
@@ -588,7 +629,6 @@ pub fn check(disc: &mut Disc) -> Result<Report, Failure> {
     }
     let original = disc.file("default.xbe_orig").and_then(|o| disc.read(&o).ok())
         .and_then(|b| xbe::certificate(&b).ok()).filter(|c| c.title_id == BRUTE_FORCE);
-    let (region, from) = region_of(&cert, original.as_ref(), &|p| disc.has_dir(p));
     let version_bin = disc.file("version.bin").filter(|v| v.size <= 64).and_then(|v| disc.read(&v).ok())
         .map(|b| String::from_utf8_lossy(&b).trim().to_string()).filter(|t| !t.is_empty() && t.chars().all(|c| c.is_ascii_graphic() || c == ' '));
     let mut files: Vec<DiscFile> = Vec::new();
@@ -609,9 +649,17 @@ pub fn check(disc: &mut Disc) -> Result<Report, Failure> {
     let common = disc.read(&key)?;
     let common_sha1 = sha1::of(&common);
     let known = KNOWN.iter().find(|k| k.common_sha1 == common_sha1).copied();
+    let xbe_sha1 = sha1::of(&xbe_bytes);
+    // (a copy Reloaded made: its import.toml describes these very files, by their two SHA-1s; one that
+    // doesn't is another disc's, or the files were changed by hand since)
+    let record = disc.file(MANIFEST).and_then(|m| disc.read(&m).ok()).and_then(|b| parse_manifest(&String::from_utf8_lossy(&b)))
+        .filter(|m| m.xbe_sha1 == xbe_sha1 && m.common_sha1 == common_sha1);
+    let (region, from) = region_with(&cert, original.as_ref(), known.as_ref(), record.as_ref().and_then(|m| m.region), &|p| disc.has_dir(p));
+    let movies = disc.tree.iter().filter(|i| !i.dir && movies::is_disc_movie(&i.path)).count();
+    let launcher = disc.file(demos::DISC_INX).is_some();
     let bytes = files.iter().map(|f| f.item.size).sum();
-    Ok(Report { source, media: disc.media, date: disc.date.clone(), xbe_sha1: sha1::of(&xbe_bytes), cert, original, region, from, version_bin, known,
-                files, bytes, common_sha1 })
+    Ok(Report { source, media: disc.media, date: disc.date.clone(), xbe_sha1, cert, original, region, from, version_bin, known,
+                files, bytes, common_sha1, reloaded_copy: record.is_some(), movies, launcher })
 }
 
 /// A file the import has written (or found as an earlier import of the same disc left it): its path
@@ -634,6 +682,9 @@ pub struct Manifest {
     /// the image or folder it was imported from (`source`), if the file says: the first-run setup offers it
     /// again when the player copies the files into another folder (#801, OPTIONS' Game Folder)
     pub source: Option<String>,
+    /// the disc's region as it was imported (`region`), if the file says: a copy's own record of it,
+    /// which `check` takes for a region-free copy (#840)
+    pub region: Option<Region>,
     /// the disc's identity: its `default.xbe`'s SHA-1 and its `common.tgz`'s
     pub xbe_sha1: String,
     /// see `xbe_sha1`
@@ -1157,6 +1208,7 @@ pub fn parse_manifest(text: &str) -> Option<Manifest> {
         match k.trim() {
             "complete" => m.complete = v.trim() == "true",
             "source" => m.source = unquote(v.trim()).map(|(s, _)| s).filter(|s| !s.is_empty()),
+            "region" => m.region = unquote(v.trim()).and_then(|(s, _)| Region::from_key(&s)),
             "xbe_sha1" => m.xbe_sha1 = unquote(v.trim())?.0,
             "common_sha1" => m.common_sha1 = unquote(v.trim())?.0,
             _ => {}
@@ -1449,6 +1501,7 @@ mod tests {
         let r = check(&mut d).unwrap();
         assert_eq!(r.media, Media::Image(Layout::Xiso));
         assert_eq!((r.region, r.from, r.region_free(), r.cert.version), (Region::Europe, RegionFrom::Original, true, 7));
+        assert_eq!((r.movies, r.launcher, r.reloaded_copy), (1, false, false), "the made disc's one movie, no launcher, no manifest");
         assert_eq!(r.version_bin.as_deref(), Some("2092"));
         assert_eq!(r.known, None, "a made disc isn't a known one");
         assert_eq!(r.files.len(), 6);
@@ -1609,17 +1662,62 @@ mod tests {
         assert_eq!(fs::metadata(target.join("data/common.tgz")).unwrap().modified().unwrap(), before);
         assert_eq!(files_under(&target), want);
         // (a folder source, its data folder given: the import's own result taken as a copy of the disc,
-        // the same files out of it; its region from the languages, which it hasn't: a guess of the US)
+        // the same files out of it. It keeps neither the _orig nor the movies that told its region, and its
+        // import.toml says it: #840, where it was taken for a US disc)
         let mut folder = open(&target.join("data")).unwrap();
         assert_eq!(folder.media, Media::Folder);
         assert_eq!(folder.source, target);
         let other = s.0.join("other/game");
         let (sum, rep) = run(&mut folder, &other).unwrap();
-        assert_eq!((sum.copied, rep.media, rep.from, rep.region), (6, Media::Folder, RegionFrom::Languages, Region::Usa));
+        assert_eq!((sum.copied, rep.media, rep.from, rep.region), (6, Media::Folder, RegionFrom::Record, Region::Europe));
+        assert!(rep.reloaded_copy && rep.movies == 0 && !rep.launcher, "{rep:?}");
         assert_eq!(files_under(&other), want);
         for f in TAKEN {
             assert_eq!(fs::read(other.join(f)).unwrap(), fs::read(target.join(f)).unwrap(), "{f}");
         }
+    }
+
+    /// A copy Reloaded made (its import.toml describes the files) is said to be one, and has the region
+    /// recorded there (#840), where neither the disc's own executable nor its languages are in it; a disc
+    /// Reloaded knows has its own region before that, the disc's own executable before both and a
+    /// certificate of one region before all; a manifest of other files counts for nothing.
+    #[test]
+    fn a_copy_reloaded_made() {
+        let cert = |region| xbe::certificate(&bf(region, 7)).unwrap();
+        let none = |_: &str| false;
+        let pal = &KNOWN[0];
+        assert_eq!(region_with(&cert(7), None, Some(pal), Some(Region::Japan), &none), (Region::Europe, RegionFrom::Known));
+        assert_eq!(region_with(&cert(7), None, None, Some(Region::Japan), &none), (Region::Japan, RegionFrom::Record));
+        assert_eq!(region_with(&cert(7), None, None, None, &none), (Region::Usa, RegionFrom::Languages), "as before without either");
+        assert_eq!(region_with(&cert(1), None, Some(pal), Some(Region::Japan), &none), (Region::Usa, RegionFrom::Certificate));
+        assert_eq!(region_with(&cert(7), Some(&cert(2)), Some(pal), None, &none), (Region::Japan, RegionFrom::Original), "the disc's own first");
+
+        let s = scratch("copy");
+        let img = image(&disc(bf(7, 7), Some(bf(4, 7)), true, 10), false);
+        let iso = s.0.join("Brute Force.iso");
+        fs::write(&iso, &img).unwrap();
+        let target = s.0.join("rel/game");
+        let mut d = open(&iso).unwrap();
+        run(&mut d, &target).unwrap();
+        let manifest = target.join(MANIFEST);
+        let text = fs::read_to_string(&manifest).unwrap();
+        let checked = || check(&mut open(&target).unwrap()).unwrap();
+        let copy = checked();
+        assert_eq!((copy.reloaded_copy, copy.region, copy.from, copy.movies, copy.launcher), (true, Region::Europe, RegionFrom::Record, 0, false));
+        assert!(copy.region_free());
+        assert!(copy.lines().iter().any(|(k, t)| *k == Kind::Text && t == "The folder: a copy Reloaded made of the disc's files."), "{:?}", copy.lines());
+        assert!(copy.lines().iter().any(|(k, t)| *k == Kind::Note && t.contains("its import.toml records (Europe (PAL))")), "{:?}", copy.lines());
+        // (the record is what says it, as the manifest has it)
+        fs::write(&manifest, text.replace("region = \"pal\"", "region = \"japan-asia\"")).unwrap();
+        assert_eq!((checked().region, checked().from), (Region::Japan, RegionFrom::Record));
+        // (a manifest of other files is none of this copy's)
+        fs::write(&manifest, text.replace("xbe_sha1 = \"", "xbe_sha1 = \"0")).unwrap();
+        let other = checked();
+        assert_eq!((other.reloaded_copy, other.region, other.from), (false, Region::Usa, RegionFrom::Languages));
+        // (a copy whose manifest says no region: the languages)
+        fs::write(&manifest, text.lines().filter(|l| !l.starts_with("region = ")).collect::<Vec<_>>().join("\n")).unwrap();
+        let unsaid = checked();
+        assert_eq!((unsaid.reloaded_copy, unsaid.from), (true, RegionFrom::Languages));
     }
 
     /// An import that stops part way (`stop` set after the second file) leaves no common.tgz, so the
