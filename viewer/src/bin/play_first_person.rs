@@ -3754,7 +3754,7 @@ mod tests {
     fn standing(character: usize, yaw: f32) -> Player {
         let model = Character { bones: vec![], parent: vec![], bind_rows: vec![], bind_pos: vec![], parent_point: vec![], child_point: vec![],
                                 inverse_bind: vec![], geosets: vec![], anims: vec![], face_anims: vec![], default_face: None, face: None,
-                                hardpoints: default(), part_collision: vec![], part_mass_centre: vec![], part_spheres: vec![], bounds: None };
+                                hardpoints: default(), part_collision: default(), part_mass_centre: vec![], part_spheres: vec![], bounds: None };
         let seated = vehicle_seated::Body::new(&model, &Game::empty(default()), None, None, None, None);
         let body = Loaded { index: 0, kind: 0, flesh: 0, root: Entity::PLACEHOLDER, joints: vec![], model, clips: default(), aim_chain: vec![], arm_chain: vec![],
                             arm_aim: None, mirror_arm: None, holsters: None, reach: None, feet: [0, 0], lift: 0.0, weapon_dropped: false, crouch_lift: default(),
@@ -3769,7 +3769,7 @@ mod tests {
     fn hummer(heading: f32) -> vehicles::Vehicle {
         let hull = vehicles::Hull { lo: Vec3::new(-1.72, 0.01, -2.88), hi: Vec3::new(1.73, 2.27, 2.97) };
         vehicles::Vehicle { name: 0, object: u32::MAX as usize, arch: vehicles::HUMMER, rest: Mat4::from_rotation_translation(Quat::from_rotation_y(heading), Vec3::new(20.0, 16.9, -23.0)),
-                            hull, drawn: hull, door_z: -0.42, rig: None, wreck: None }
+                            hull, drawn: hull, solid: [].into(), door_z: -0.42, rig: None, wreck: None }
     }
 
     /// **One who shoots from its seat keeps the view of its aim while its orders are blocked** (#1002: a squad deathmatch's round-end banner,
