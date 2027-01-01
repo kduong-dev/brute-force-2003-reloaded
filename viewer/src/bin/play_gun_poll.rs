@@ -29,7 +29,7 @@
 //!    toggle is, and 127 is refused over 45 (a class 0x20 goal, 0x24598). So nothing is toggled here either and the bit is
 //!    cleared, as at 0x1ab18. **Left out**: the 1.5 s the member stands in goal 45 (its update 0x35880 zeroes the move).
 //!
-//! **Reloaded's own**: the campaign squad and the squad deathmatch's other team have no brain, so their target is the nearest
+//! **Reloaded's own**: the campaign squad has no brain (nor a squad deathmatch's player's squad), so its target is the nearest
 //! contact whose sight ray is clear (`target`), where the game's is the most threatening one identified (0x49a70). The
 //! deathmatch bots poll too (the product owner, 2026-12-23), and their dry guns ask for a switch, where the game's message
 //! handler leaves at once in a deathmatch of slots (0x3dcf9), which has no AI; and the range doesn't bring a bot's recharging gun
@@ -62,7 +62,8 @@ const SWITCHING_MODES: std::ops::RangeInclusive<i64> = 1..=3;
 /// (`has_rounds`), and a stowed gun recharges (the takes, play_ammo.rs `recharge`: the LZR-23 a round every 1.25 s). So a bot that
 /// had fired its LZR-23 dry at a target beyond its other gun's reach had it back at the next poll with a round or two, dry again,
 /// and away at the one after (mp1's Brutus: four switches in 8.3 s). Half is a choice: the LZR-23's 25 rounds, 31 s to
-/// recharge, 10 s of fire at its 2.5 rounds a second. The squad and the squad deathmatch's teams keep the game's rule.
+/// recharge, 10 s of fire at its 2.5 rounds a second. The squad keeps the game's rule, in a squad deathmatch too, whose other
+/// squads have a bot's brain since #936 and hold as the bots do.
 const RECHARGED: f32 = 0.5;
 /// The MOTION types under which FUN_00117210 says a character isn't free, of those one driven by its type's motions plays here
 /// (play_enemies.rs). The posture changes 46 it names itself (MT_TRANSITION, 0x2e): their own block-overlay flag is off in Tex's, the
@@ -194,8 +195,8 @@ fn log_level() -> u8 {
     *LEVEL.get_or_init(|| std::env::var("BF_WEAPON_LOG").map_or(0, |v| v.trim().parse::<u8>().unwrap_or(1)))
 }
 
-/// A log line of `m`'s at `level`, at its clock, under its brain's name (a deathmatch bot's has its number) or its own, a test
-/// map's or the squad deathmatch's NPC's with its number.
+/// A log line of `m`'s at `level`, at its clock, under its brain's name (a bot's has its number) or its own, a brainless
+/// NPC's with its number.
 fn log(m: &Player, level: u8, what: std::fmt::Arguments) {
     if log_level() >= level {
         let own = || format!("{}{}", unit_name(m), m.npc.map_or(String::new(), |n| format!(" (NPC {})", n.id)));

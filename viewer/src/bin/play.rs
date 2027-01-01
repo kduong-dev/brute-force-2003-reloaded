@@ -1166,6 +1166,7 @@ pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::R
             }
         }
     }
+    let squad_map = map.clone();
     commands.insert_resource(CurrentMap(map));
     // a level whose squad its spawn-triggers spawn starts each member at its own (#102,
     // play_triggers.rs), led by BF_CHARACTER's if the level has them
@@ -1223,6 +1224,9 @@ pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::R
     } else {
         play_bots::start_match(&mut player, &mut squad, side.as_deref(), rules.team, added)
     };
+    // (a squad deathmatch's other squads hunt, each character with a bot's brain, #936: temporary until #856;
+    // before their bodies load)
+    play_bots::give_squad_brains(&game, &mut squad, &start, &squad_map);
     commands.insert_resource(start);
     // the test map starts with the player's character alone, or the squad its hooks ask for
     // (#302, play_testsquad.rs); any other map with its own squad
@@ -6521,10 +6525,14 @@ fn spawn_unit(commands: &mut Commands, p: &mut Player, game: &mut Game, assets: 
     faces::spawned(p, &label, &model, game);
     let mut clips = pick_clips(&model, game);
     // its type's MOTION table resolved to its clips; an enemy's gait clips come from it (#129,
-    // play_enemies.rs), the squad keeps the clips by name
+    // play_enemies.rs), the squad keeps the clips by name. A bot of a squad type (#936) has the table
+    // too, for its drive's walk, run and dodge clips (`enemies::driven`): its brain is given before its
+    // body (play_bots.rs `give_squad_brains`), and it keeps the squad's clips for the rest
     let mut motions = enemies::Motions::default();
-    if let (true, Some(t)) = (p.own_type(), ty.as_ref()) {
+    if let (true, Some(t)) = (enemies::driven(p), ty.as_ref()) {
         motions = enemies::motions(&model, game, t);
+    }
+    if let (true, Some(t)) = (p.own_type(), ty.as_ref()) {
         enemies::table_clips(&mut clips, &model, &motions, game, t);
         clips.root_stand_in = root_stand_ins(&model, &clips.slots, clips.special.as_ref());
     }
@@ -10044,11 +10052,12 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
         p.on_all_fours = p.gait == Gait::Sprint;
     } else if p.action.airborne() && moving {
         turn_to(&mut p.yaw, dir_yaw, TURN_RATE * 0.3);      // a little air steering
-    } else if matches!(p.action, Action::Crouching | Action::Crouched) && enemies::enemy(p) {
+    } else if matches!(p.action, Action::Crouching | Action::Crouched) && enemies::driven(p) {
         // (#384) an enemy crouching or crouched with no crouch walk of its own turns to its view,
         // as the AI's body follows its view at a stand (FUN_00119fa0): ATTACK_COVER's look at its
         // point (play_cover.rs). take06's Ugly turned 20 degrees in its crouch's transition at
-        // h_157fd721 (todo/132 watch, 8.22-8.59 s). The squad's own kneel keeps its heading
+        // h_157fd721 (todo/132 watch, 8.22-8.59 s). The squad's own kneel keeps its heading; a bot of
+        // a squad type turns as the enemies do (#936, `enemies::driven`)
         if let Some(f) = settle_heading(p) {
             turn_to(&mut p.yaw, f, TURN_RATE);
         }

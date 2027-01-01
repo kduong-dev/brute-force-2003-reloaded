@@ -53,8 +53,8 @@ set (`Sensor::scan_by`), and its contacts' ray and muzzle bits are its pair's bi
 reach (`Sensor::lines_by`), so they change only on a frame where the pair was tested or the contact went in or
 out of reach, and the target pick that reads them (`pick`, FUN_0004a860) with them. The table holds the pairs
 with a bot at one end or both: the player's character and a bot, two bots. Every other brain (the campaign's,
-the squad's AI, a squad deathmatch's bot squads) casts its ray and its corridors each frame, as before (#564
-would put them on the table too).
+the squad's AI) casts its ray and its corridors each frame, as before (#564 would put them on the table too).
+Since #936 a squad deathmatch's other squads have a bot's brain and read the table too.
 
 * **The pass** (`PairTable::pass`) runs on 30 Hz ticks (`shots::TICK`) in `update_player` after the frame's
   sight list and before the brains' loop: two passes in a captured frame of 1/15 s, one in every other frame
@@ -222,7 +222,7 @@ BF_MAP=mp1 BF_DEATHMATCH=1 BF_MATCH=2,-,7 BF_VIEW_AT=-5,46,52,0,-38 BF_CAPTURE=c
   but for the route search's microseconds: e34's guards with the squad (`BF_MAP=e34 BF_TEST_WARP=25,me,-6,-61,42
   BF_TEST_HEALTH=5000 BF_BRAIN_LOG=1 BF_SHOT_LOG=1 BF_COMBAT_LOG=1`, 750 frames: 75 pictures, 773 state lines),
   the tutorial's first patrol (`BF_MAP=tutorial BF_TEST_GOTO=44,91,32.67,93.7 BF_TEST_PANEL=a,1 BF_BRAIN_LOG=1
-  BF_COMBAT_LOG=1 BF_SHOT_LOG=1`, 645 frames: 65 and 654), sdm_e34's bot squads, which aren't on the table
+  BF_COMBAT_LOG=1 BF_SHOT_LOG=1`, 645 frames: 65 and 654), sdm_e34's bot squads, which weren't on the table (till #936)
   ([bots.md](bots.md)'s recipe, 900 frames: 90 and 923) and e05's turret from take20's place
   ([play/turrets.md](../play/turrets.md)'s recipe with `BF_TURRET_LOG=3`, 600 frames: 60 and 623, the state
   lines' entity ids aside). On a map with no bot the table stays empty and its pass returns at once.

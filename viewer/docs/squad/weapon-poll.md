@@ -69,7 +69,7 @@ Whether the game shows either isn't filmed. Reloaded's squad does the first (Ver
 * The rounds to load are `ammo::carried`: the squad's reserve for a member, a bottomless one of its own for a squad deathmatch's other
   team, a bot and a test map's NPC, whose guns therefore run dry only where they recharge (the LZRs).
 * **Reloaded's own**:
-  * the target of a member with no brain, the campaign's four and a squad deathmatch's: the nearest contact whose sight ray is clear.
+  * the target of a member with no brain, the campaign's four and a squad deathmatch's player's squad: the nearest contact whose sight ray is clear.
     The game's is the most threatening one it has identified (0x49a70);
   * with a skill on that is switched off first, nothing is toggled and the bit is cleared, as the code comes out; the 1.5 s stand in goal 45
     is left out;

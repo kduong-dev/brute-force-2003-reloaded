@@ -34,8 +34,9 @@ there's no one to hunt; since #951 it stands at a point that sees him till it kn
 fights him or goes after him, and passes over the noises of whom it hunts; since #928 a bot sees, and finds its
 lines of fire, through the world's pair table on the game's schedule ([pair-table.md](pair-table.md)); and since #914 a
 bot that has stood 5 s in a fight with a target it can't fire at closes in on it, on a route with no budget; since #931 it
-switches between its two guns by the squad's weapon poll. The squad's
-own AI (`squad_ai`, [squad.md](../squad/README.md)) and the
+switches between its two guns by the squad's weapon poll. Since #936 a squad deathmatch's other team has a
+bot's brain too, and hunts you (Reloaded's own, **temporary until #856**: [bots.md](bots.md#the-other-team-hunts-in-squad-deathmatch-936-temporary-until-856)).
+The squad's own AI (`squad_ai`, [squad.md](../squad/README.md)) and the
 test map's NPCs ([testtools.md](../testtools/npcs.md)) keep their own moves (since #569 their fire goes through the
 burst gate as the brains' does); the hit reactions, death and blood
 are [enemies.md](../enemies.md)'s.
@@ -82,7 +83,7 @@ spawn with; the marines' mode isn't read yet.
 * [A deathmatch bot's brain (#854)](bots.md), its name (#887), its hunt and roam (#810), its way round a wall its
   target is behind (#939), what a hit makes it do and what it passes over (#951), its difficulty (#809), its way out of a
   hold at an edge (#869) or a wall (#933), its routes' ground at ledges and deck edges (#915), its close-in on a target it
-  can't fire at (#914), and its guns (#931)
+  can't fire at (#914), its guns (#931), and the other team's hunt in squad deathmatch (#936, temporary until #856)
 * [The world's pair table: a deathmatch bot's sight on the game's schedule (#928)](pair-table.md)
 * [Held by a script](held-by-a-script.md)
 * [Test hooks](test-hooks.md)

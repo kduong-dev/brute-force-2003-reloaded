@@ -122,7 +122,7 @@ of its own that isn't a frozen dummy, and `tick` counts the cautious timer down 
 its own test (`calm_crouch`: a brain that doesn't follow), so no kneel changes. The pick draws no random number, so the draws of
 a run are the same.
 
-A character with no brain has char+0x578 set from two places. A test map NPC set to fight (the squad deathmatch's other team
+A character with no brain has char+0x578 set from two places. A test map NPC set to fight (a multiplayer map's brainless squads
 among them) gets it by the alert state `brain::glance` runs for it (states 1 to 3 give 20 s): it looks around once its target
 is lost and its gun is down. Any character of a type of its own that nobody controls, a squad deathmatch mate among them, gets
 it after a heavy hit from an enemy it knows: `enemies::damaged` posts EVT_DAMAGE_HEAVY, whose `default` entry carries
@@ -340,7 +340,7 @@ only, and ran the e05 guard, the marines' kneel, terrorist 31 and the regression
 * **The sample cadence.** Enemy poses use the demo's 15 fps captures; the first row of a clip is a frame later than the game's 10 Hz reads.
 * **A crouch only for brain enemies with the gun down, and not followers** (`idle_pick::calm_crouch`: `applies`, a brain that doesn't follow,
   and not `upper_aim`): an enemy raised to fire still plays the ready crouch, a follower's kneel is main's (next bullet), and a character with
-  no brain (the deathmatch player, both squad deathmatch teams, the test map's) kneels as before #932.
+  no brain (the deathmatch player, a squad deathmatch's player's squad, the test map's) kneels as before #932.
 * **Followers take the standing idle pick, and keep main's kneel until there is footage** (`idle_pick::applies` is an own type, not a
   dummy): the tutorial's Confed marines (Corporal Stout, Private Cogburn) stand in `idle_general` after the default motion ("the idle
   pick takes general-idle" at 8.40 and 8.73 s), as the game's MOTION pick has any character, where main had the default motion's loop. **Their

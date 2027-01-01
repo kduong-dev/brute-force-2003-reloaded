@@ -127,7 +127,10 @@
 //!    to fight: a squad stands where it starts until one of them sees an enemy. Since #854 the route
 //!    the approach or pursuit of one of a type of its own plans lasts from frame to frame
 //!    (play_follow.rs `let_go_followed`); one of the squad's four types, which no drive walks, drops
-//!    it each frame as before, and stands and fires.
+//!    it each frame as before, and stands and fires. Not on a squad deathmatch map since #936: every
+//!    character of these squads has a deathmatch bot's brain there and hunts (`give_squad_brains`,
+//!    Reloaded's own, temporary until #856), and the drive walks a squad type's too (play_enemies.rs
+//!    `driven`).
 //!
 //! The squads are the game's own (game-options' `<squad>` list, the five the front end's squad
 //! page offers first: Brute Force, Feral Hunting Pack, Shrike Raiders, Seer Coven, Ferguson
@@ -568,6 +571,38 @@ pub fn give_brain(game: &Game, p: &mut Player, b: &SlotBot) {
         let by = if how == brain::BY_HOOK { "" } else { " (FUN_00018390)" };
         println!("bots: {}: its type's FREEWILL personality h_{:08x} isn't in personality.xml: {how} (h_{:08x}) in its place{by}",
                  b.label(), ty.ai.personalities[brain::Mode::Freewill.index()], p.enemy.personality);
+    }
+}
+
+/// A squad deathmatch's other squads hunt (#936). **Temporary, until #856 makes the other team a squad with a leader
+/// and followers**, and Reloaded's own rule: every team in the game has a human, whom its AI members follow (#856),
+/// so no AI team moves on its own there. Each character that `start`'s squads put in (the other team's, and a test
+/// hook's bot squads) gets a deathmatch bot's brain (play_brain.rs `bot`, #854): it fights what it sees with the
+/// campaign brain's combat, and after 3 s of calm it hunts the nearest hostile or, with none alive, roams to a
+/// start point (#810, play_bot_hunt.rs). There is no formation and no leader. Only on a squad deathmatch map
+/// (`throw::squad_deathmatch_map` of `map`); elsewhere they stand as before, fighting on sight.
+///
+/// Called where the squads are made (`begin_play`, once `start_match` has placed them) and again after a round
+/// makes them anew (play_match.rs `rounds`), before their bodies load: a character of a campaign squad type (a
+/// hook's bot squads) needs its brain then for its drive's motions (play_enemies.rs `driven`). Each is named
+/// "squad bot <n> (<type>)", n its place in the squad's list, as BF_TEST_SQUAD_BRAINS names them (#855).
+/// A character that has a brain keeps it (the hook's squads a round doesn't bring back).
+pub fn give_squad_brains(game: &Game, squad: &mut Squad, start: &MatchStart, map: &str) {
+    if !throw::squad_deathmatch_map(game, map) {
+        return;
+    }
+    let mut given = 0;
+    for i in start.added.iter().flat_map(|a| a.at.clone()) {
+        let m = &mut squad.0[i];
+        if m.brain.is_some() || !m.npc.is_some_and(|n| n.fight) {
+            continue;
+        }
+        let Some(ty) = game.character_type(m.kind) else { continue };
+        brain::bot(m, game, ty, format!("squad bot {i} ({})", game.type_label(m.kind)));
+        given += 1;
+    }
+    if given > 0 {
+        println!("bots: squad deathmatch: {given} characters of the other squads given a bot's brain, which hunts (#936, until #856)");
     }
 }
 
@@ -2129,6 +2164,61 @@ mod tests {
         assert_eq!(squad.0[1].brain.as_deref().map(|b| b.personality()), Some(brain::DEFAULT_PERSONALITY), "`default` for one missing");
         assert!(squad.0[2].brain.is_none(), "no type, no brain");
         assert!(squad.0.iter().all(|p| p.npc.is_some_and(|n| n.fight && !n.follow)), "still fighting NPCs, as play.rs dispatches them");
+    }
+
+    /// #936: on a squad deathmatch map every character of the match's other squads gets a bot's brain, which hunts,
+    /// and one of a squad type is moved by the drive as an enemy's type is (`enemies::driven`). On any other map none
+    /// does, nor does anyone who isn't set to fight, who has a brain already or whose type isn't loaded, and the
+    /// player's own squad stays as it was.
+    #[test]
+    fn a_squad_deathmatchs_other_squads_get_hunting_brains() {
+        use bf_viewer::bf::character::{CampaignLevel, LEVEL_SQUAD_DEATHMATCH};
+        use bf_viewer::bf::character_type::{CharacterType, TypeAi};
+        use bf_viewer::bf::personality::Personality;
+        let mut game = Game::empty(bf_viewer::bf::bxml::SchemaSet::default());
+        let level = |file: &str, kind: u32| CampaignLevel { file: file.into(), zones: vec![file.into()], name: 0, description: 0,
+                                                            preview: 0, planet: 0, kind, players: (0, 0), id: 0, movies: vec![] };
+        game.campaign = vec![level("sdm_e34", LEVEL_SQUAD_DEATHMATCH), level("mp1", 0)];
+        let freewill = 0xee0b_b6d4;
+        let of = || CharacterType {
+            player_type: true,
+            ai: TypeAi { personalities: [freewill, 0x169b_2725, 0, 0, 0, 0], vision_range: 50.0, half_fov: 90.0, accuracy: 50.0, ..Default::default() },
+            ..Default::default()
+        };
+        let feral = h("feral_hunter");
+        for kind in (0..SQUAD).map(squad_type).chain([feral]) {
+            game.character_types.insert(kind, of());
+        }
+        game.personalities.insert(freewill, Personality { parent: 0, events: vec![] });
+        // (the player's own squadmate, then the other team: its own slot's type, a feral, a squad type, and one not
+        // loaded; then a bot squad of the four)
+        let mut squad = Squad(vec![Player::new(1)]);
+        let members = TeamSquad { types: [None, Some(feral), Some(squad_type(3)), Some(h("nobody"))], ..default() };
+        let mut added = vec![spawn_enemy(&mut squad, &members, damage::BOT_TEAMS[0], 5)];
+        added.extend(spawn(&mut squad, 1));
+        squad.0[9 - 1].npc = Some(testtools::Npc { id: 99, fight: false, face: 0.0, follow: false });
+        let start = MatchStart { added, ..default() };
+
+        give_squad_brains(&game, &mut squad, &start, "mp1");
+        assert!(squad.0.iter().all(|u| u.brain.is_none()), "not a squad deathmatch: as before");
+
+        give_squad_brains(&game, &mut squad, &start, "SDM_E34");
+        let brained: Vec<bool> = squad.0.iter().map(|u| u.brain.is_some()).collect();
+        assert_eq!(brained, [false, true, true, true, false, true, true, true, false], "not the squadmate, the type not loaded or the dummy");
+        for (i, u) in squad.0.iter().enumerate().filter(|(_, u)| u.brain.is_some()) {
+            let b = u.brain.as_deref().unwrap();
+            assert!(b.is_bot() && !b.follows(), "a bot's brain, which hunts");
+            assert_eq!(b.label(), format!("squad bot {i} ({})", game.type_label(u.kind)));
+            assert!(enemies::driven(u), "{i}: the drive moves it");
+        }
+        assert!(!enemies::enemy(&squad.0[1]) && enemies::enemy(&squad.0[2]), "a squad type and an enemy's type");
+        assert!(!enemies::driven(&squad.0[0]), "a squad type with no brain has no drive");
+
+        // (a brain it has already is kept: a round that doesn't bring a hook's squad back leaves it as it was)
+        let label = "another".to_string();
+        brain::bot(&mut squad.0[1], &game, &of(), label.clone());
+        give_squad_brains(&game, &mut squad, &start, "sdm_e34");
+        assert_eq!(squad.0[1].brain.as_deref().map(|b| b.label()), Some(label.as_str()));
     }
 
     /// An arena's start points as mp1 lists them: start_point0, 1, then 10 to 15, then 2 to 9 (the
