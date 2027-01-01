@@ -71,7 +71,8 @@
 //! `BF_TEST_GRENADIER=<name>[;...]` makes the level character whose brain is named `name` a cover grenadier
 //! (brain+0x464 bit 2), which only e23's ledge Ugly is by its personality, so the pushes of the goal from its
 //! cover goal can be run on open ground; `BF_TEST_SQUAD_BRAINS=1` gives the other squads' characters of a
-//! match a deathmatch bot's brain, so a squad deathmatch's throws can be run (no character there has one).
+//! match a deathmatch bot's brain where they have none, so their throws can be run (a squad deathmatch's have
+//! one from the match's start since #936, but no grenades: `BF_TEST_GRENADES`).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -95,7 +96,7 @@ pub fn plugin(app: &mut App) {
 static SQUAD_DEATHMATCH: AtomicBool = AtomicBool::new(false);
 
 /// `SQUAD_DEATHMATCH`.
-pub(super) fn squad_deathmatch() -> bool {
+fn squad_deathmatch() -> bool {
     SQUAD_DEATHMATCH.load(Ordering::Relaxed)
 }
 

@@ -254,7 +254,7 @@ by #855; no personality has an entry for the event itself) and the dive of the
 thrower's friends from its grenade (the game's scan takes a friend's grenade within 7 m,
 FUN_00043f00); the line 18ca248c; the squad's own throws (their goal tables, #26's squad part);
 the Molotov Mutant's ATTACK_MOLOTOV (#78, #374); any throw of a squad deathmatch's AI outside the
-test hooks (its squads have no brains). **Follow-ups,
+test hooks (its squads' brains hold no grenades). **Follow-ups,
 the tester's:** the demo's flight is ~1.2-1.4 s against take06's ~0.9-1.15 s; its grenades land ~7 m past
 the throw point (the 15-degree pitch is a guess: the release is at 0x117be4, the frame it rotates by at
 0x117d68); and the throwing arm's apex comes ~0.1 s before the take's.

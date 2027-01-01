@@ -550,12 +550,15 @@ pub fn enemy(u: &Player) -> bool {
     u.own_type()
 }
 
-/// Whether the drive moves `u`: an enemy of a type of its own (`enemy`), or a character with a bot's brain of a
-/// squad type (#936: a squad deathmatch's other team, Brute Force's among them, and its bot squads, play_bots.rs
-/// `give_squad_brains`), whose walks would otherwise move nothing (play_goals.rs `go`). It walks, runs and dodges
-/// by its type's MOTION clips and speeds, as a deathmatch bot does, and stands and fights on the squad's own gaits
-/// (`spawn_unit` loads the table for it and leaves its gait clips). What hits do to it is as before: `damaged` is
-/// an enemy's alone. **Temporary** with that hunt, until #856 makes the other team a squad.
+/// Whether the drive moves `u`: an enemy of a type of its own (`enemy`), or a character of a squad type with a
+/// bot's brain (#936: the bot squads a test hook puts in a squad deathmatch, made of the campaign squad's types,
+/// play_bots.rs `spawn`; the other team's members are types of their own, Brute Force's `sdm_bf` ones among them),
+/// whose walks would otherwise move nothing (play_goals.rs `go`). It walks, runs and dodges by its type's MOTION
+/// clips and speeds, as a deathmatch bot does, and stands and fights on the squad's own gaits (`spawn_unit` loads
+/// the table for it and leaves its gait clips). What hits do to it is as before: `damaged` is an enemy's alone.
+/// It reads the brain, which `think` takes out of the Player while it runs: what asks from there (play_goals.rs's
+/// view turn, play_fallback.rs) asks the type alone (`enemy`). **Temporary** with that hunt, until #856 makes the
+/// other team a squad.
 pub fn driven(u: &Player) -> bool {
     enemy(u) || u.brain.as_ref().is_some_and(|b| b.is_bot())
 }

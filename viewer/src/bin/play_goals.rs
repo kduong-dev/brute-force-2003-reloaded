@@ -790,8 +790,9 @@ fn walk(m: &mut Player, g: Option<&Graph>, target: Vec3, mv: Move, aim: Aim, rea
     let size = avoid::move_size(level);
     // (an enemy's own view, FUN_00019ed0: turned toward the steering direction every frame it has one, even held at a
     // stand, where the stick is under the dead zone but the direction isn't zero; marked as the drive's, whose body the
-    // gait leaves, play.rs `step_player`. A gaze point has its own)
-    let view = (enemies::driven(m) && !matches!(aim, Aim::Face(_))).then(|| avoid::drive_view_turn(m, dir, size, dt));
+    // gait leaves, play.rs `step_player`. A gaze point has its own. A squad type's bot (#936) walks without one:
+    // `think` has its brain out of the Player here, so only its type tells)
+    let view = (enemies::enemy(m) && !matches!(aim, Aim::Face(_))).then(|| avoid::drive_view_turn(m, dir, size, dt));
     let way = match (aim, view) {
         (Aim::Along, Some(v)) => avoid::along_view(m, v, dir, size),
         _ => avoid::move_turn(m, dir, size, dt),

@@ -1758,16 +1758,22 @@ own is Reloaded's own rule.
 * **What they do** is a bot's: 3 s after they're calm they hunt the nearest hostile alive (#810, below), they
   fight what they see and hear with the campaign brain's goals, and what else this page gives a bot (the
   close-in, hit-back, the held and edge rules, the recharging gun's hold).
-* **How they move** (`enemies::driven`): the enemies' drive moves any character with a bot's brain, a squad
-  type's too (Brute Force as the other team, a bot squad of theirs), which no drive moved before. It walks and
-  runs by its type's MOTION clips and speeds, as a bot does.
+* **How they move** (`enemies::driven`): the enemies' drive, which moves the other team's members already
+  (types of their own, Brute Force's `sdm_bf` ones among them), now moves a bot of a campaign squad type too (the
+  bot squads a hook adds), which no drive moved before. It walks and runs by its type's MOTION clips and speeds,
+  as a bot does. `think` has the brain out of the Player while it runs, so what asks from there still treats
+  such a bot as one with no drive: its view isn't turned by its walk, and it has no move-back fallback
+  ([fallback.md](fallback.md)).
 * **The walk graph** is the level's, which the player's squad walks too, but a bot's search keeps off its links
   that a character can't walk ([nav/graph.md](../nav/graph.md#a-squad-deathmatchs-bot-links-936-reloadeds-own-temporary-until-856)).
   Every squad deathmatch map's graph joins the two bases (first routes of 160 m on sdm_e34 to 520 m on sdm_e40),
   so no team stands.
-* **Teleporter pads** don't warp them (play_triggers.rs `warps`): sdm_e34's, the only ones on these maps, lead
-  to a platform that the walk graph has no way off, where a bot warped by walking onto one stood for the rest
-  of the round. The plates' events run as before.
+* **Teleporter pads** don't count them (play_triggers.rs `Triggers::pads`, their plates found as the arenas'
+  graphs find theirs, play_nav.rs `pad_plate_names`): sdm_e34's pair, the only pads on these maps, leads to a
+  platform that the walk graph has no way off, where a bot warped by walking onto one stood for the rest of the
+  round. A bot on a plate sets nothing off. Held back from the warp alone, it would still have turned the
+  pair's other plate off, which comes on again only as an occupant of its own leaves, so a player on the
+  platform would have found that pad dead. A player and the squad are counted and warped as ever.
 * **Not**: no formation, leader or follow (#856), and no grenades (a brain's are its placement's).
 
 **Verified** (`BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, a scratch `BF_SAVES_DIR`, 1280 x 720 at 15 fps): the

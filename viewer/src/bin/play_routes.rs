@@ -686,9 +686,9 @@ pub fn keep_point(u: &mut Player, g: &Graph, dt: f32) {
     }
 }
 
-/// Whether `m`'s brain is a deathmatch bot's (`Brain::is_bot`: only a deathmatch on an arena has bots, play_bots.rs
-/// `give_brain`; the squad deathmatch's bot squads have the game's squad brains), whose routes take Reloaded's own
-/// tests of the ground (#915: `keep_skipped`, `plan_within`, `relevel`, `stuck`). The game's AI never walks an arena's
+/// Whether `m`'s brain is a deathmatch bot's (`Brain::is_bot`: a deathmatch's slot bots, play_bots.rs `give_brain`,
+/// and since #936 a squad deathmatch's other squads, `give_squad_brains`), whose routes take Reloaded's own tests
+/// of the ground (#915: `keep_skipped`, `plan_within`, `relevel`, `stuck`). The game's AI never walks an arena's
 /// points, there being none in its deathmatch; the campaign's characters keep the game's rules. Read from
 /// `Router::bot`, which `keep_point` sets from the brain each frame: the goals plan and walk their routes while
 /// play_brain.rs `think` has the brain out of the Player.

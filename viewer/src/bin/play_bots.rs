@@ -127,7 +127,10 @@
 //!    to fight: a squad stands where it starts until one of them sees an enemy. Since #854 the route
 //!    the approach or pursuit of one of a type of its own plans lasts from frame to frame
 //!    (play_follow.rs `let_go_followed`); one of the squad's four types, which no drive walks, drops
-//!    it each frame as before, and stands and fires.
+//!    it each frame as before, and stands and fires. Not on a squad deathmatch map since #936: every
+//!    character of these squads has a deathmatch bot's brain there and hunts (`give_squad_brains`,
+//!    Reloaded's own, temporary until #856), and the drive walks a squad type's too (play_enemies.rs
+//!    `driven`).
 //!
 //! The squads are the game's own (game-options' `<squad>` list, the five the front end's squad
 //! page offers first: Brute Force, Feral Hunting Pack, Shrike Raiders, Seer Coven, Ferguson
@@ -580,9 +583,9 @@ pub fn give_brain(game: &Game, p: &mut Player, b: &SlotBot) {
 /// (`throw::squad_deathmatch_map` of `map`); elsewhere they stand as before, fighting on sight.
 ///
 /// Called where the squads are made (`begin_play`, once `start_match` has placed them) and again after a round
-/// makes them anew (play_match.rs `rounds`), before their bodies load: a character of a squad type (Brute Force as
-/// the other team, a hook's bot squads) needs its brain then for its drive's motions (play_enemies.rs `driven`). Each
-/// is named "squad bot <n> (<type>)", n its place in the squad's list, as BF_TEST_SQUAD_BRAINS names them (#855).
+/// makes them anew (play_match.rs `rounds`), before their bodies load: a character of a campaign squad type (a
+/// hook's bot squads) needs its brain then for its drive's motions (play_enemies.rs `driven`). Each is named
+/// "squad bot <n> (<type>)", n its place in the squad's list, as BF_TEST_SQUAD_BRAINS names them (#855).
 /// A character that has a brain keeps it (the hook's squads a round doesn't bring back).
 pub fn give_squad_brains(game: &Game, squad: &mut Squad, start: &MatchStart, map: &str) {
     if !throw::squad_deathmatch_map(game, map) {

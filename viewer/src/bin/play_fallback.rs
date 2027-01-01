@@ -309,9 +309,11 @@ pub struct Held<'a, 'c> {
 #[allow(clippy::too_many_arguments)]
 pub fn run(m: &mut Player, mut g: Option<&mut Graph>, game: &Game, personality: u32, foe: Option<Foe>, everyone: &[follow::Lead], label: &str,
            mut held: Option<Held>, dt: f32) -> Out {
-    // (the demo moves an enemy type, and a bot, by its drive; a squad type's brain, a test map NPC of one,
-    // has none, so a walk would move nothing: it stands and fires as before, play_goals.rs `go`)
-    if !enemies::driven(m) {
+    // (Reloaded moves an enemy type by its drive; a squad type's brain, a test map NPC of one, has no
+    // fallback: it stands and fires as before, play_goals.rs `go`. So does a squad type's bot (#936, a hook's
+    // bot squads), though the drive moves its other walks: `think` has its brain out of the Player here, so
+    // `enemies::driven` couldn't tell it from a brainless one, and the type alone is asked)
+    if !enemies::enemy(m) {
         return Out::Off;
     }
     let r = radius(m, game);
@@ -585,9 +587,9 @@ fn take(m: &mut Player, mut g: Option<&mut Graph>, game: &Game, personality: u32
 pub fn start(m: &mut Player, g: Option<&mut Graph>, foe: Option<Foe>, goal: i64, label: &str, cover: Option<&mut cover::Cover>) -> bool {
     let log = log_on();
     // (BF_TEST_MOVE_BACK reaches here without `run`'s check of the type)
-    if !enemies::driven(m) {
+    if !enemies::enemy(m) {
         if log {
-            println!("t={:.2} brain {label}: {} refused: the demo's walk moves enemy types and bots only, a squad type has no drive", m.sim_time, Walk { goal, end: None }.name());
+            println!("t={:.2} brain {label}: {} refused: Reloaded's walk here moves enemy types only, not a squad type", m.sim_time, Walk { goal, end: None }.name());
         }
         return false;
     }

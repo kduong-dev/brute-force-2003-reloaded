@@ -116,10 +116,10 @@ starts it.
   done, so it ends a walk away, and `think` does not run the fallback while it stands guard
   (`fallback::guarded`): the guard has no target to give it (an event would only be refused for want
   of one and burn a draw).
-* **Squad types** (a test map NPC of Brutus, Flint, Hawk or Tex set to fight, a level's marine) have
-  no drive in the demo (`go` moves enemy types and bots only: a squad type with a bot's brain has one since
-  #936, [bots.md](bots.md#the-other-team-hunts-in-squad-deathmatch-936-temporary-until-856)): they never start it and
-  stand and fire as before.
+* **Squad types** (a test map NPC of Brutus, Flint, Hawk or Tex set to fight, a level's marine, a hook's bot
+  squad in a squad deathmatch) never start it in Reloaded and stand and fire as before. The bot of one is moved
+  by the drive on its other walks (#936, [bots.md](bots.md#the-other-team-hunts-in-squad-deathmatch-936-temporary-until-856)),
+  but `think` has its brain out of the Player where the fallback asks, so it asks the type alone.
 * **Not here**: F2b's Ugly stood up (its crouch's transition, mot 6, 46, then BACKSTEP) before it
   backed off, 0.12 s after the post that drew the fallback and 1.2 s before its BACKSTEP; the demo
   starts the walk in the frame of the post and plays BACKSTEP 0.3 s on (the drive lets the crouch go

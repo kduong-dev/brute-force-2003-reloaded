@@ -368,7 +368,8 @@ impl Ev {
 
 /// A character the detectors see this frame (`actors`): its name (its trigger name, else a
 /// stand-in, see `actors`), type, whether its type is a squad type (h_e78efbb2) and it has a
-/// human player, its team (the game's alignment numbers), feet, height and radius.
+/// human player, its team (the game's alignment numbers), feet, height and radius, and whether
+/// its brain is a bot's.
 struct Actor {
     name: u32,
     kind: u32,
@@ -378,6 +379,8 @@ struct Actor {
     feet: Vec3,
     height: f32,
     radius: f32,
+    /// its brain a bot's (`Brain::is_bot`), which a squad deathmatch's pads don't count (`Triggers::pads`, #936)
+    bot: bool,
 }
 
 /// A detector's occupant (the list at +0xdc / +0xe0, FUN_001f8db0): how long it's been one (s;
@@ -608,6 +611,15 @@ pub struct Triggers {
     copy_of: HashMap<u32, usize>,
     /// every object name of the level (a template that isn't one makes no copy: FUN_00209620)
     known: HashSet<u32>,
+    /// on a squad deathmatch map, its teleporter pads' plates (play_nav.rs `pad_plate_names`), which don't count a
+    /// bot (`detector_update`); none on any other map. Reloaded's own, and **temporary** with the other team's hunt
+    /// (#936, until #856 makes that team a squad): sdm_e34's walk graph has no way back from the platform its pad
+    /// leads to (the deathmatch arenas' graphs have their pads, #858), so a hunting bot warped there stayed on it
+    /// for the rest of the round. Not counted, a bot sets nothing off. Held back at the warp alone it had still
+    /// turned the pair's other plate off (each plate's router or own targets do, and that one comes on again only
+    /// as its occupant leaves, h_e25d95e3), and the far pad stayed dead. A player and a squad member are counted
+    /// and warped as ever.
+    pads: HashSet<u32>,
     /// what this frame's triggers asked of the world (`run` does it after their updates)
     acts: Vec<Act>,
     /// the sound side (play_sound_triggers.rs): the world's dialog queue, the voices asked for,
@@ -759,6 +771,10 @@ fn start(mut commands: Commands, map: Res<MapLevel>, game: Res<GameData>, spawns
     let squad_spawns = spawns.as_deref().map_or(&[][..], |s| &s.0[..]);
     let mut tr = Triggers { log, mission: !damage::multiplayer_map(&game.0, &current.0), seed: RANDOM_SEED, radar: radar::RadarWorld::new(&game.0),
                             ..Default::default() };
+    // (#936: a squad deathmatch's bots, whose walk graph has no pads, aren't counted on their plates)
+    if throw::squad_deathmatch_map(&game.0, &current.0) {
+        tr.pads = super::nav::pad_plate_names(&level.triggers);
+    }
     // a template that's a squad-type character the demo doesn't have in its squad: the member
     // FUN_00209900 checks
     let member_of = |template: u32| {
@@ -1010,7 +1026,7 @@ fn actors(player: &Player, squad: &Squad, game: &Game) -> Vec<Actor> {
     std::iter::once((player, true)).chain(squad.0.iter().map(|m| (m, false))).filter(|(u, _)| !u.dead && !u.stand_in && !u.absent).map(|(u, human)| {
         let (radius, height) = body_of(u, game);
         Actor { name: actor_name(u), kind: u.kind, squad_type: game.character_type(u.kind).is_some_and(|t| t.player_type), human, team: i64::from(u.team),
-                feet: u.position + Vec3::Y * GROUND, height, radius }
+                feet: u.position + Vec3::Y * GROUND, height, radius, bot: u.brain.as_ref().is_some_and(|b| b.is_bot()) }
     }).collect()
 }
 
@@ -2829,7 +2845,9 @@ impl Triggers {
         // plates' boxes alone)
         let touching = damage.is_some() && matches!(volume, Volume::Plate(_));
         let hit = |a: &Actor| if touching { touches(*volume, &inv, a) } else { inside(*volume, &at, &inv, a) };
-        let now: Vec<u32> = actors.iter().filter(|a| passes(filter, a) && hit(a)).map(|a| a.name).collect();
+        // (#936: a squad deathmatch's teleporter pads don't count a bot, `Triggers::pads`)
+        let pad = self.pads.contains(&self.live[i].t.name);
+        let now: Vec<u32> = actors.iter().filter(|a| !(pad && a.bot) && passes(filter, a) && hit(a)).map(|a| a.name).collect();
         self.occupancy(i, dt, &now, silent);
         // a damage plate or sphere, enabled: its occupants hurt (the plate's update 0x1fa990, the
         // sphere's 0x1fa7e0: both run FUN_001f8510 after the detector's)
@@ -3166,12 +3184,6 @@ fn warp(tr: &mut Triggers, i: usize, objects: &[u32], level: &Level, spawns: &Sq
         if u.dead {
             continue;
         }
-        if !warps(u, throw::squad_deathmatch()) {
-            if tr.log {
-                println!("t {shown:.2}: {by}: {} not warped: a squad deathmatch's bot (#936)", tr.label(name));
-            }
-            continue;
-        }
         let feet = on_ground(at, world::Mover::of(controlled));
         u.position = feet - Vec3::Y * GROUND;
         u.prev_xz = feet.xz();
@@ -3201,15 +3213,6 @@ fn warp(tr: &mut Triggers, i: usize, objects: &[u32], level: &Level, spawns: &Sq
                      if fade > 0.0 { format!(" (its {fade} s fade-in not drawn)") } else { String::new() });
         }
     }
-}
-
-/// Whether a teleporter (`warp`) takes `u`: anyone but a bot of a squad deathmatch (`sdm`; a character with a bot's
-/// brain, play_brain.rs `Brain::bot`). Reloaded's own, and **temporary** with the other team's hunt (#936, until #856
-/// makes that team a squad). sdm_e34's walk graph has no way back from the platform its teleporter's pad leads to (the
-/// graphs with pads in them are the deathmatch arenas', #858), so a hunting bot that stepped on the pad was left on it
-/// for the rest of the round. The pads' own events run as before, and a player or a squad member is warped as ever.
-fn warps(u: &Player, sdm: bool) -> bool {
-    !(sdm && u.brain.as_ref().is_some_and(|b| b.is_bot()))
 }
 
 /// The character a warp-trigger's object `name` is in the world (`warp`), and whether it's the
@@ -3579,17 +3582,53 @@ mod tests {
         assert!(tr.listeners.get(&7).is_none_or(|l| l.is_empty()));
     }
 
-    /// #936: a teleporter takes everyone but a squad deathmatch's bot, whose walk graph may have no way back (sdm_e34's).
-    /// Elsewhere a bot is warped (the deathmatch arenas' pads are in their graphs, #858), and so is a character with no
-    /// bot's brain in a squad deathmatch.
+    /// #936: a squad deathmatch's bot is nobody to a teleporter pad's plate (`Triggers::pads`). sdm_e34's pair: the
+    /// ground plate's targets are its relay (to its warp) and a router (to the far plate), the far plate's its relay and
+    /// the ground plate, and each plate turns itself off as the other sends it ENTER_DETECTOR. A bot on the ground plate
+    /// sets nothing off, so the far plate stays on for a player; the player is warped and turns it off as ever, and it
+    /// comes on again as he leaves it. Where no pads are named (every other map) the bot is warped.
     #[test]
-    fn a_teleporter_leaves_a_squad_deathmatchs_bot_where_it_is() {
-        use bf_viewer::bf::character_type::CharacterType;
-        let mut bot = Player::new(0);
-        brain::bot(&mut bot, &Game::empty(Default::default()), &CharacterType::default(), "squad bot 3".into());
-        assert!(!warps(&bot, true), "a squad deathmatch's bot stays where it is");
-        assert!(warps(&bot, false), "a deathmatch arena's bot goes by its pads");
-        assert!(warps(&Player::new(0), true), "the player and the squad as ever");
+    fn a_squad_deathmatchs_bot_is_nobody_to_a_pads_plates() {
+        let [a, relay_a, warp_a, router, b, relay_b, warp_b] = [0x201, 0x202, 0x203, 0x204, 0x205, 0x206, 0x207];
+        let filter = Filter { characters: true, alignment: -1, ..Default::default() };
+        let size = Vec3::new(0.75, 2.0, 0.75);
+        let plate = |name: u32, targets: &[u32], x: f32| {
+            let class = Class::Detector { volume: Volume::Plate(size), filter: filter.clone(), keep_when_disabled: true, phantom: 0, damage: None };
+            let state = ClassState::Detector { volume: Volume::Plate(size), filter: filter.clone(), keep: true, occupants: vec![], damage: None };
+            let mut p = live(h("plate-detector"), name, class, state, &[(sig::ENTER_DETECTOR, act::DISABLE)], targets);
+            p.t.transform = Some(Mat4::from_translation(Vec3::X * x));
+            p
+        };
+        let relay = |name: u32, to: u32| live(data::H_RELAY, name, Class::Relay { keep: false }, ClassState::Relay { keep: false }, &[], &[to]);
+        let warp = |name: u32| live(h("warp-trigger"), name, Class::Other, ClassState::Warp { point: 0, fade: 0.0 }, &[(sig::ENTER_DETECTOR, act::OPERATE)], &[]);
+        let passes_on = Class::Router { filters: false, out_signal: -1 };
+        let mut tr = Triggers::default();
+        tr.live = vec![plate(a, &[relay_a, router], 0.0), relay(relay_a, warp_a), warp(warp_a),
+                       live(h("router-trigger"), router, passes_on, ClassState::Router { filters: false, out_signal: -1 }, &[], &[b]),
+                       plate(b, &[relay_b, a], 100.0), relay(relay_b, warp_b), warp(warp_b)];
+        tr.by_name = tr.live.iter().enumerate().map(|(i, l)| (l.t.name, i)).collect();
+        tr.pads = HashSet::from([a, b]);
+        let (bot, player) = (MADE_UP_UNIT + 100, MADE_UP_UNIT + 3);
+        let actor = |name: u32, x: f32, is_bot: bool| Actor { name, kind: 0, squad_type: false, human: !is_bot, team: 0, feet: Vec3::new(x, -1.0, 0.0),
+                                                              height: BODY_HEIGHT, radius: BODY_RADIUS, bot: is_bot };
+        // (15 frames of both plates' updates, and the warps they asked for)
+        let run = |tr: &mut Triggers, actors: &[Actor]| -> Vec<Vec<u32>> {
+            for _ in 0..15 {
+                tr.detector_update(0, 1.0 / 15.0, actors);
+                tr.detector_update(4, 1.0 / 15.0, actors);
+            }
+            std::mem::take(&mut tr.acts).into_iter().filter_map(|a| match a { Act::Warp { objects, .. } => Some(objects), _ => None }).collect()
+        };
+        assert!(run(&mut tr, &[actor(bot, 0.0, true)]).is_empty(), "the bot isn't warped");
+        assert!(tr.live[4].enabled, "and the far plate stays on");
+        assert_eq!(run(&mut tr, &[actor(bot, 0.0, true), actor(player, 0.3, false)]), [vec![player]], "the player alone is, the bot beside him");
+        assert!(!tr.live[4].enabled, "the far plate off, as ever");
+        // (the warp put him on the far one; he walks off it: on again)
+        assert!(run(&mut tr, &[actor(bot, 0.0, true), actor(player, 100.0, false)]).is_empty());
+        assert!(run(&mut tr, &[actor(bot, 0.0, true), actor(player, 105.0, false)]).is_empty());
+        assert!(tr.live[4].enabled);
+        tr.pads.clear();
+        assert_eq!(run(&mut tr, &[actor(bot, 0.0, true)]), [vec![bot]], "a deathmatch arena's bot goes by its pads");
     }
 
     /// #858's review: a character counted into a teleporter pad's plate while it's off (the pair's
@@ -3612,7 +3651,7 @@ mod tests {
         tr.live.push(live(h("warp-trigger"), warp, Class::Other, ClassState::Warp { point: 0, fade: 0.0 }, &[(sig::ENTER_DETECTOR, act::OPERATE)], &[]));
         tr.by_name.extend([(plate, 0), (relay, 1), (warp, 2)]);
         let actor = |name: u32, x: f32| Actor { name, kind: 0, squad_type: false, human: false, team: 1, feet: Vec3::new(x, -1.0, 0.0), height: BODY_HEIGHT,
-                                                radius: BODY_RADIUS };
+                                                radius: BODY_RADIUS, bot: false };
         let (landed, walker) = (MADE_UP_UNIT + 100, MADE_UP_UNIT + 101);
         let dt = 1.0 / 15.0;
         let warped = |tr: &mut Triggers| -> Vec<Vec<u32>> {
@@ -3656,7 +3695,7 @@ mod tests {
         let mut tr = Triggers::default();
         tr.live.push(sphere);
         tr.by_name.insert(name, 0);
-        let actor = |feet: Vec3| Actor { name: 7, kind: 0, squad_type: true, human: true, team: 0, feet, height: BODY_HEIGHT, radius: BODY_RADIUS };
+        let actor = |feet: Vec3| Actor { name: 7, kind: 0, squad_type: true, human: true, team: 0, feet, height: BODY_HEIGHT, radius: BODY_RADIUS, bot: false };
         let (far, near) = (Vec3::new(30.0, -1.0, 0.0), Vec3::new(1.0, -1.0, 0.0));
         let dt = 1.0 / 15.0;
         // (enabled, nobody in it: the restart is asked at once, with no hit to carry it)

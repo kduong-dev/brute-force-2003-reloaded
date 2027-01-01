@@ -19,8 +19,8 @@
 //! down (`tick`, FUN_001195c0 at 0x1197ec, the character's movement step the character update runs every frame: after the AI update
 //! that last wrote it, which is play.rs's order: `sense`, `think`, `step_player`).
 //!
-//! A character with no brain has it too, from two places (#932). A test map NPC set to fight (the squad deathmatch's other team
-//! among them) gets it from its alert state (`brain::glance`). Any character of a type of its own that nobody controls gets it
+//! A character with no brain has it too, from two places (#932). A test map NPC set to fight (a multiplayer map's brainless
+//! squads among them) gets it from its alert state (`brain::glance`). Any character of a type of its own that nobody controls gets it
 //! after a heavy hit from an enemy it knows (`enemies::damaged`, when the EVT_DAMAGE_HEAVY entry carries
 //! QG_RESET_CAUTIOUS_IDLE_TIMER, as `default`'s does), a squad deathmatch mate among them; a hit from an enemy it doesn't know
 //! starts none. A character taken over while the timer runs keeps it, so it looks around under the player's hand (a tutorial

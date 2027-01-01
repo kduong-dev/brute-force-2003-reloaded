@@ -888,6 +888,13 @@ fn pad_plates(triggers: &[bf_viewer::bf::triggers::Trigger]) -> (Vec<PadPlate>, 
     (plates, left)
 }
 
+/// The names of a level's teleporter pads' plates (`pad_plates`, those its walk graph leaves out among them): on a
+/// squad deathmatch map, the plates that don't count a bot (#936, play_triggers.rs `Triggers::pads`).
+pub(super) fn pad_plate_names(triggers: &[bf_viewer::bf::triggers::Trigger]) -> std::collections::HashSet<u32> {
+    let (plates, left) = pad_plates(triggers);
+    plates.iter().map(|p| p.name).chain(left.iter().map(|&(name, _)| name)).collect()
+}
+
 /// The graph's point on a pad's plate (#858): the point in the plate's box (`PadPlate::holds`)
 /// nearest its middle, one of the level's (each arena's plates hold one each, a direction point
 /// 0.5-1.9 m over the plate's floor, the landing of the pair's warp). None for a plate that holds
