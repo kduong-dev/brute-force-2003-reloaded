@@ -661,7 +661,7 @@ mod tests {
             bones: BONES.iter().map(|b| h(b.0)).collect(), bind_rows: vec![Mat3::IDENTITY; n], bind_pos: (0..n).map(at).collect(),
             parent_point: (0..n).map(|i| at(i) - parent[i].map_or(Vec3::ZERO, at)).collect(), child_point: vec![Vec3::ZERO; n],
             inverse_bind: (0..n).map(|i| Mat4::from_translation(-at(i))).collect(), parent, geosets: vec![geoset], anims: vec![], face_anims: vec![],
-            default_face: None, face: None, hardpoints: Default::default(), part_collision: vec![vec![]; n], part_mass_centre: vec![None; n],
+            default_face: None, face: None, hardpoints: Default::default(), part_collision: vec![vec![]; n].into(), part_mass_centre: vec![None; n],
             part_spheres: vec![None; n], bounds: None,
         }
     }

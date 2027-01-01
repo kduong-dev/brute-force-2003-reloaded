@@ -46,7 +46,8 @@
 //!    until he has moved 2 m (the product owner's call on #939), and the pick runs again: the next hostile, or the roam. As it sets off from
 //!    the wall its feelers are off for a moment (OFF_THE_WALL), and #933's count of its hold there is cut back to leave it as long
 //!    (`off_the_wall`, #951). Once he has moved 2 m on the way to such a point the hunt is after him as before. For a bot that a
-//!    teleporter pad on the straight line at him takes off nothing counts till that route has ended (AWAY). One that was held on this
+//!    teleporter pad on the straight line at him takes off nothing counts till that route has ended (AWAY; since #944 that line goes
+//!    round the pad's plate, play_routes.rs `round_plate`). One that was held on this
 //!    same way from where it stands before the hunt began, by its chase mostly (#933, play_routes.rs `walk_held`), looks for the point at
 //!    once (`held_before`, #951).
 //!  - **How long it stands there** (#951, the product owner's call): as long as its scan sees him and has yet to identify him, wherever
@@ -118,7 +119,8 @@ const HEADWAY: f32 = 0.5;
 /// How far (m) a bot is from where that count started for it to stand still till the route has ended (#939): Reloaded's own. A teleporter pad
 /// on the straight line at him has taken it off, 76 to 91 m on mp6 and mp8 in #939's runs. It runs on straight at him from there, until the
 /// stuck rule ends that route 2 s later and it plans one from where it is: held at a wall in those 2 s it would look for a point there, where
-/// none sees him, and leave him alone. The bots held at one spot strayed 7.8 m at most.
+/// none sees him, and leave him alone. The bots held at one spot strayed 7.8 m at most. Since #944 the line goes round the pad's plate
+/// (play_routes.rs `round_plate`), so this is for a bot that comes onto one some other way, down from a ledge over it say.
 const AWAY: f32 = 10.0;
 /// How long (s) a bot's feelers are off as it sets off from where it was held (#939), and as it comes about to a world point that lies behind it
 /// (#951, `come_about`): the game's own time for them at a shut door (FUN_00026820, brain+0x924 = 0x3fc00000, play_routes.rs
@@ -2128,7 +2130,7 @@ mod tests {
 
     /// `everyone` as the sense step's sight list has them (what `hit_by` reads of it: who, and alive).
     fn in_sight(everyone: &[follow::Lead]) -> Vec<Seen> {
-        everyone.iter().map(|l| Seen { who: l.who, team: l.team, hips: l.hips, head: l.head, feet: l.at, solid: true, quick: false, raising: false, target: l.alive, alive: l.alive,
+        everyone.iter().map(|l| Seen { who: l.who, team: l.team, hips: l.hips, head: l.head, feet: l.at, parts: default(), solid: true, quick: false, raising: false, target: l.alive, alive: l.alive,
                                        visibility: 1.0, stealth: 0.5 }).collect()
     }
 

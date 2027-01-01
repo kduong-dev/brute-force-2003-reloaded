@@ -675,7 +675,7 @@ fn update(mut commands: Commands, time: Res<Time>, mut chatter: ResMut<Chatter>,
           voices: Query<(Entity, &ChatterVoice)>, mut speaks: Local<Option<Vec<TestSpeak>>>, settings: Res<Settings>) {
     let dt = frame_dt(&time);
     chatter.clock += dt;
-    let sight = sight_list(std::iter::once(&*player).chain(squad.0.iter()));
+    let sight = sight_list(std::iter::once(&*player).chain(squad.0.iter()), None);
     let ctx = Ctx {
         game: &game.0,
         sight: &sight,

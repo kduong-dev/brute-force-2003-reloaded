@@ -41,7 +41,10 @@ counts: below, "Where an unlock counts", #740).
   ```
 * **As Reloaded starts** (`unlocks::plugin`, right after the saves'): the defaults from common.tgz,
   then the install file's unlocks over them, read once into the `Unlocks` resource (the game read
-  the file once, at its start: FUN_0007bef0, into the tree at session+0x64c). No file, or a run with
+  the file once, at its start: FUN_0007bef0, into the tree at session+0x64c). In the front end the
+  plugin leaves them unread: its boot's thread reads the defaults with the rest of the data, and
+  `unlocks::install` reads the file over them when the boot is done (#872, so a network folder that
+  can't be reached doesn't hold the window up). No file, or a run with
   no saves folder (a test run without `BF_SAVES_DIR`): the defaults. A file that can't be read: the
   defaults, the game's "Unable to load unlocked character progress." on the console, and the run
   never writes that file (the store's rule), so its unlocks stay as they are and the run's pickups

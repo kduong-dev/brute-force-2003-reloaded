@@ -79,8 +79,8 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     its buddy-control), and the A SELECT and B BACK legends. Places, styles and animations are
     the data's (the buttons slide in, the texts fade in, the title types out, the selected button
     echoes: as CAMPAIGN TYPE's). The sounds are the ones CAMPAIGN TYPE's code plays: the first
-    button's slide as the screen opens, the move sound as the selection moves, the error sound at
-    the ends, select and open as a map list opens.
+    button's slide as the screen opens, the move sound as the selection moves (round at the ends,
+    "Up and Down" below), select and open as a map list opens.
   * The demo's choices, all the words and what's left out: the title says MULTIPLAYER; the two
     buttons are **DEATHMATCH and SQUAD DEATHMATCH**, in the game's words: the first buttons of
     its own DEATHMATCH and SQUAD DEATHMATCH panels (`h_f4475e09`, `h_0e51acdd`, one line each as
@@ -129,7 +129,7 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   band, **HOST SESSION** at (80, 280) and **JOIN SESSION** at (80, 308) under the second, the
   selected one in `color-selected` with its echo; each button's description in the box at (314,
   118), 216 × 254, and A Select / B Back. The animations and sounds are CAMPAIGN TYPE's. Up / Down
-  step from the first button over the band gap to HOST SESSION (the error sound at the ends); the
+  step from the first button over the band gap to HOST SESSION, and round at the ends; the
   panel opens on its first button (0x100d10: the game's menus open on their first selectable item);
   the mouse points and clicks its buttons as on the submenu.
   * **Reloaded's words** (the product owner's D2): the bands say **LOCAL PLAY** and **NETWORK
@@ -307,7 +307,7 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       hard 4 (each bot's accuracy at its level: [brain/bots.md](brain/bots.md)). A row starts RANDOM,
       No Allegiance, **STANDARD** (the product owner's choice on #874; HARD before), so bots nobody set
       up aim worse than the match's own n 0.
-    * **The keys**: Up / Down the bot (the move sound, the error sound at the ends), Q / E (the pad's
+    * **The keys**: Up / Down the bot (round at the ends, with the move sound), Q / E (the pad's
       LB / RB) the column, round at the ends, with the move sound (as OPTIONS' Q / E step its tabs),
       Left / Right the value, **round the list**, with the change sound (Reloaded's own wrap, as
       SELECT SQUAD's and the join page's spinners go round; the rules page's hold at their ends).
@@ -351,7 +351,7 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     whatever is unlocked: its front-end controller, the static object at 0x401060, starts with no
     squad for either team (the initialiser 0x30b540 zeroes its +4 and +8, the squads FUN_000f1e60 is
     given), so both spinners stay on the list's first until a squad is changed (FUN_000f4320 keeps
-    it). Up / Down move between the rows (the error sound at the
+    it). Up / Down move between the rows (round at the
     ends), Left / Right walk the selected row round the list (the spinners keep their wrap: only the
     rules pages' are cleared, 0xf49c0) with the change sound, A goes on to the join page with the
     select and open sounds, B back to the rules page. A team's picture is its squad's `<squad image>`
@@ -680,8 +680,9 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     carries its loadouts too, and a squad deathmatch's next round gives every member its loadout
     again (play_match.rs `next_round`).
   * What they do (`play_match.rs` `Rules`, `Match`; `start_loading` hands them to the match): the
-    clock runs on the app's frame time while a multiplayer map plays, through squad deathmatch's
-    banners (#800: the game's time limit is the wall clock's, FUN_00088250), but not while the
+    clock runs on the real clock while a multiplayer map plays, every frame counted whole (a freeze
+    5 s at most, #929), through squad deathmatch's banners (#800: the game's time limit is the wall clock's,
+    FUN_00088250), but not while the
     LOADING cover is up, **nor, with one human, while the pause menu, the item list or squad
     deathmatch's Squad Command menu is up** (#881, Reloaded's own rule: the game has no one-player
     deathmatch, its START wants two ready players, FUN_000f2c60; with two or more humans, none until
@@ -1084,9 +1085,12 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     (BACK takes a character, the whole name while it stands selected; EXTRA ALPHA switches the set;
     SPACE adds a space), the select sound for each and the error sound with nothing to take or no
     room; the PC's keys type too, as the map editor menu's rename takes them: letters, Backspace,
-    Enter (DONE, the pad's START too) and Esc (B). The longest is **19** characters (Reloaded's:
+    Enter (DONE, the pad's START too) and Esc (B). A key held with Ctrl types nothing, on every page
+    that takes typing (a shortcut, not a name; AltGr's characters type: `play_editor_menu.rs`
+    `typed_text`). The longest is **19** characters (Reloaded's:
     enough for a 12-letter profile's default; the game's buffer holds 64). **It takes the characters
-    the field can draw** (Reloaded's own rule, `play_text_entry.rs` `field_char`): the field draws in
+    the field can draw** (Reloaded's own rule, `play_text_entry.rs` `field_char`, and since #794 the one
+    rule of every name field: this one, both ENTER NAMEs and the map editor's rename): the field draws in
     the heading font (the keyboard's style `h_0000fa26`, the 24-point record's characters 46-223),
     whose atlas `h_e0afcd52` has ink for `.` to `~` and Latin-1's `¡` to `ß` (EXTRA ALPHA's capitals
     among them), and a space; anything else (the dash, the comma, `!`, `&`, lower-case accented
@@ -1364,7 +1368,7 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   the editor, to build on or to play. Saved maps can be renamed and deleted here too.", "Start from
   one of the game's levels, with its buildings, enemies, triggers and scripts, and build on top of
   it.", "The flat test floor with every weapon and pickup, to try things out and build on."). It
-  opens on CREATE LEVEL; up and down move (the error sound at the ends), A chooses, B goes back to
+  opens on CREATE LEVEL; up and down move (round at the ends), A chooses, B goes back to
   the main menu on EDITOR. Each choice shows the LOADING screen while its map loads on a thread with
   the test map's data (`testmap::load_weapon_data`, as `--test` loads it), then opens the map editor
   on it in edit mode, as `--edit` does ([editor.md](editor.md), "From the front end"). Leaving the
@@ -1429,7 +1433,8 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     never a `name` within it, a light's or a placed thing's, which #188's listing had taken when the
     top level had none) in SELECT CAMPAIGN's listbox (six rows, the
     picked one selected with its echo; scrolling, its arrows dim with nothing more that way; the
-    wheel scrolls it too), the folder on the line over the list, the map picked's level and file
+    wheel scrolls it too; Up / Down stop at its ends and do nothing with no rows, with no sound, as
+    SELECT CAMPAIGN's, #797), the folder on the line over the list, the map picked's level and file
     under it ("On SDM Level 5 Battle of Bulgar (sdm_e34); file Dunes.json"). A loads it: its level
     behind LOADING, then the file on it, as `BF_TEST_MAP_FILE` loads one. A file that can't be read,
     or whose level the level list hasn't, is refused on the line over the list in red (game-options'
@@ -1448,7 +1453,13 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     and legends, the keys as on the campaign's name: the d-pad and A, EXTRA ALPHA, SPACE, BACK, DONE)
     with "A new name for the saved map "Dunes"" over the map's name to edit, DONE selected; the
     keyboard's letters type, Backspace takes one off, Enter or DONE (or the pad's START) takes the
-    name, B or Esc goes back with the map as it was. A name is refused in red on the line over it,
+    name, B or Esc goes back with the map as it was. The rename, and CREATE LEVEL's Name row, which
+    opens it, take the characters the field can draw and no others (#794, [HOST SESSION](#host-session)'s
+    rule, `field_char`), from the PC's keys as from the on-screen ones: a dash, a comma, `!`, `&` or a
+    lower-case accented letter adds nothing and gives the error sound, and the apostrophe is taken and
+    drawn as `´`, the name keeping it. (A map that already has such a character in its name, from its file
+    name or the level tool's Save as, still shows the missing-character box there until it is erased.)
+    A name is refused in red on the line over it,
     with the error sound: none ("A saved map needs a name"), one another saved map has in any case
     ("Another saved map is called "Fort""), or one whose file holds another map or isn't a map
     file (#188's Save as rule: "notes.json is there, and isn't a map file"). Else the file is
@@ -1466,7 +1477,8 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   * **IMPORT LEVEL**: the game's levels (the level tool's list but the test map: the squad
     deathmatch maps, the deathmatch arenas, the missions' zones, each by its title, with its zone
     in brackets after it where two levels share the title, as a mission's zones do), in the
-    same listbox, the level's kind and zone under it ("A mission's zone: m05_x"). A opens the
+    same listbox (with the same silent ends, #797), the level's kind and zone under it
+    ("A mission's zone: m05_x"). A opens the
     editor on that level with everything of it (its ground, buildings, enemies, triggers and
     scripts), as the level tool's switch opens one: an arena alone, as the switch plays it. Built
     on, it saves as a map on that level (#188).
@@ -1500,8 +1512,18 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   START begins as the selected one
   (`Campaign::start`'s `last_character`). Since #741 SELECT CAMPAIGN lists the saved campaigns, opens on
   the last one played and deletes with X (its question in #744's message box `h_0ec41ef2`), and ENTER
-  NAME's DONE makes the campaign's file (a refusal in the same box): [campaign.md](campaign.md) "Saved
-  campaigns", [saves.md](saves.md). Each screen and what it draws; SELECT MISSION is #742,
+  NAME's DONE makes the campaign's file (a refusal in the same box, a name a profile has among them, #774),
+  and both ENTER NAMEs take the PC's keys ([ENTER NAME takes the PC's keyboard](#enter-name-keys), #878):
+  [campaign.md](campaign.md) "Saved campaigns", [saves.md](saves.md). **The two lists stop at their ends with no sound**, as the game's
+  listbox does (its input 0x102820, #797, `step_listbox`): Up / Down step the row with the move sound,
+  and at the top or the bottom, or with a list of one row, the press is taken and nothing moves or
+  plays (0x102e60 holds the index, as only the listbox's constructor, 0x102747, writes its wrap byte, so
+  it stays 0; the move sound is sent only when the index changed, 0x10296c). Before #797 they played the
+  error sound there, as the buttons and rows of the other screens did until #950. Checked with `BF_SOUND_LOG` on
+  a walk past both ends of the lists (the error sound 8 times before, never after; 6 move sounds both
+  times) and of the editor's LOAD LEVEL and IMPORT LEVEL (4 before, none after; 6 both times), and by the
+  test `a_listbox_is_silent_at_its_ends`. Each screen and what it
+  draws; SELECT MISSION is #742,
   QUICK CAMPAIGN and RESUME LAST are #743 (tests when CAMPAIGN TYPE opens, disabled style and error
   sound; A creates a quick campaign or resumes the last one directly): [mission.md](mission.md),
   [campaign.md](campaign.md) "Saved campaigns". SELECT PROFILE's own (#744): the made
@@ -1512,11 +1534,7 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   the path on SELECT PROFILE and SELECT CAMPAIGN, Y on SELECT PROFILE (play_menu.rs `input`;
   `BF_MENU_PRESS`'s `x` and `y`). The keyboard's DEL does the same as X there
   (`play_menu.rs` `delete_as_x`: Delete Profile / Delete Campaign on SELECT PROFILE and SELECT
-  CAMPAIGN; the editor menus keep their own delete; `BF_MENU_PRESS`'s `delete`). **The OPTIONS screen below has no list of profiles before it** (the
-  game's OPTIONS opened PROFILE OPTIONS from a profile list, h_edfe1721 for a made one): Reloaded's
-  OPTIONS is its own tabbed screen, and its AIMING and Look Sensitivity rows change the profile in force
-  (#744); a made profile's Trigger Setup, Thumbstick Setup and Controller Vibration are set on New
-  Profile's PROFILE OPTIONS only, so far. The mouse works on every screen of the path (Reloaded's
+  CAMPAIGN; the editor menus keep their own delete; `BF_MENU_PRESS`'s `delete`). The mouse works on every screen of the path (Reloaded's
   own; the game has none): pointing at a button, a list row or a keyboard key picks it (the move
   sound), and a click picks it and acts as A there (a button, a row, SELECT MISSION's middle
   picture, JOIN CAMPAIGN's first quadrant); a click on a list's arrow steps it, on SELECT MISSION's
@@ -1526,6 +1544,50 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   Y New Profile). The wheel scrolls SELECT MISSION's carousel and JOIN CAMPAIGN's character spinner too (up
   previous, down next, wrapping, with the scroll sound). The targets and the pointer's handler are `play_campaign_menus.rs`
   `Target` and `point` (play_menu.rs `Item::Campaign`).
+* <a id="enter-name-keys"></a>**ENTER NAME takes the PC's keyboard** (#878; New Profile's and New
+  Campaign's, `play_campaign_menus.rs` `keys_input`), beside the on-screen one, the d-pad and the mouse,
+  which work as before:
+  * The keys type what their caps give on the player's layout, upper-cased, as the on-screen keys give
+    capitals alone (`play_text_entry.rs` `capital_char`), and held to the characters the field draws
+    (#794, `field_char`). Space types a space (it doesn't press the selected key), but not as the first
+    character; W, A, S and D type their letters, and the arrows still move the selection. Backspace takes
+    a character off, the whole name while the default stands selected; Enter is DONE and Esc is B. The
+    pad's START presses the selected key, as before (DONE, as the page opens).
+  * **No name starts with a space**, as the game's SPACE adds one only after a character (FUN_0010d9d0,
+    0x10dab5-0x10db2d; the error sound, menu_error). On a default standing selected the on-screen SPACE
+    clears it first, as A on any key but DONE and EXTRA ALPHA does, and adds nothing; the PC's leading
+    spaces are dropped (`type= a` types `A`), and a Space alone leaves the default as it was.
+  * The first key typed replaces the selected default. The longest is 12, and the sounds are the on-screen
+    keys': the select sound for a character or a Backspace, the error sound for a character the field can't
+    draw, for a first space or with no room left. DONE refuses the same names, a name the other kind has
+    among them (#774: a profile's for a new campaign, a campaign's for a new profile, in any case;
+    [saves.md](saves.md)).
+  * A key held down types once (the keyboard's repeats aren't read), one held with Ctrl types nothing, the
+    key that opened the page doesn't type, and what is typed while the page isn't up never reaches the name.
+  * Test hooks: `BF_MENU_PRESS`'s `type=`, `erase` and `done` drive ENTER NAME too (with `BF_MENU_SHOT`,
+    `BF_MENU_SCREEN=name` is the campaign's, and `y` on `BF_MENU_SCREEN=profile` New Profile's). A recipe
+    for a capture is below.
+* **SELECT PROFILE from OPTIONS** (#771). The game's OPTIONS menu (`h_fdbbd519`) has a PROFILE OPTIONS
+  button (`h_10905353`) whose script runs the sequence `h_f337967a`: SELECT PROFILE, then PROFILE OPTIONS.
+  Reloaded's OPTIONS has it as the PROFILE tab's one row ("Profiles:", the game's words `h_f9d3643f` as its
+  value and `h_faf7819e` under it), which opens SELECT PROFILE (`open_profile_list`, `Path::options`):
+  * **The list has no built-ins**: the made profiles and "New Profile" (the OPTIONS controller fills it
+    with FUN_00101a30's second argument 0, at 0x105e90; `todo/settings-epic/` take01b, on a disk with no
+    profile: "New Profile" alone). It opens on the row last acted on there (A, Y, X, or a new profile's
+    DONE), else on the profile in force's where it has a row, else the first: the game keeps that row's id
+    in its OPTIONS controller for the run (read from the code, not filmed). The stats panel, the legends A
+    Select, B Back, Y New Profile, X Delete Profile and the delete question are the campaign path's.
+  * **A edits the row's profile** in PROFILE OPTIONS (FUN_001050a0) and takes none: the profile in force,
+    the last profile and the character cheat stay as they are. New Profile (A on it, or Y) goes through
+    ENTER NAME to the new profile's page, again without taking it.
+  * **PROFILE OPTIONS' A saves** that profile's five options ("Saving..."; its file alone) and its **B drops**
+    the changes; both come back to the list on that profile (FUN_00105110 closes the page only when the save
+    succeeds, a failed one says why in the box; `todo/settings-epic/` take03 105 s and 123 s).
+  * The list and its pages are inside OPTIONS: what the Video tab's rows staged and A never tried (Window Mode,
+    Resolution, Monitor) stays until OPTIONS itself is left.
+  * **B** goes back to OPTIONS on the PROFILE tab, its title whole. Over the paused game the row is there with
+    "Profiles are edited from the main menu's OPTIONS." (Reloaded's own words) and A gives the error sound.
+    The tab's X legend is grey: there is nothing on it to reset.
 * **OPTIONS** (#507, Settings 2 of the settings epic #8: `play_settings_menu.rs`). The main
   menu's OPTIONS (the game's word, `h_1eb07ca1`) opens the demo's settings screen, with the select
   sound alone. Its rows read and write `Settings` ([settings.md](settings.md)): a change applies
@@ -1609,13 +1671,15 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       215 236 251, a black shadow), the open tab selected with the select-anim's echo, the strip
       fading in with the screen; the echo carries on from where it was when the screen is made
       again for a change of row or value. The words are the demo's: AUDIO, VIDEO, GAMEPLAY, CONTROLS,
-      LANGUAGE, and Reloaded's GAME FILES (#801). A tab without rows isn't shown, nor the strip with fewer
-      than two: today AUDIO (four volumes), VIDEO (six rows, #509), GAMEPLAY (six rows, #510) and GAME FILES
-      (two rows: Game Folder, the folder the game's files are read from, and A to copy them from the disc
-      into another through the first-run setup's pages, over the menu, [setup.md](setup.md) "OPTIONS' Game
-      Folder"; and Check for Updates, ON / OFF, #770: "A newer release" below). The strip has room for five
-      tabs' words, so GAME FILES' two rows move to another tab (or the words shrink) before CONTROLS and
-      LANGUAGE get rows. Q / E (the pad's LB / RB) open the tab before or after,
+      LANGUAGE, and Reloaded's GAME FILES (#801) and PROFILE (#771). A tab without rows isn't shown, nor the
+      strip with fewer than two: today AUDIO (four volumes), VIDEO (six rows, #509), GAMEPLAY (six rows, #510),
+      GAME FILES (two rows: Game Folder, the folder the game's files are read from, and A to copy them from the
+      disc into another through the first-run setup's pages, over the menu, [setup.md](setup.md) "OPTIONS'
+      Game Folder"; and Check for Updates, ON / OFF, #770: "A newer release" below) and PROFILE (#771, last so
+      the others keep their places: the game's PROFILE OPTIONS, "SELECT PROFILE from OPTIONS" above). The strip
+      has room for five tabs' words, so GAME FILES' two rows and PROFILE's one move to other tabs (or the
+      words shrink) before CONTROLS and LANGUAGE get rows. Q / E (the pad's LB / RB) open the tab before or
+      after,
       round, with the move sound: the rows swap at once, the first row selected with its pulse at
       the peak, the description fading in again, the title not typing again.
     * **The value beside a slider** (D3): "50%", left-aligned at x 488 on the row, in the control's
@@ -1797,6 +1861,22 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   the cover and the ramp (`BF_CAPTURE_EARLY=1` at 30 a second: the ring in frames 0-23, the
   ramp 2.1 to 47.1 in frames 24-53), and the one frame of the HUD before the letterbox on m01_a
   is dim under it.
+* **Up and Down** (#950, `play_campaign_menus.rs` `step_pick`). Every list of buttons or rows goes
+  round: Down on the last goes to the first and Up on the first to the last, with the move sound
+  `h_ed2b5e99`. It is the game's rule, read from its code: a menu's own input 0x100250 takes Up and
+  Down to the previous and the next selectable item (FUN_000ffc40, FUN_000ffca0), past an end to the
+  other, in every menu whose +0x64 bit 5 is set. The constructor FUN_000ff7b0 sets that bit for
+  every menu, and the one write in the image that clears it is the end screen's opening (0x106f04,
+  for the menu `h_e8e14fcf` alone). The takes show it on OPTIONS (take01 18.4 and 20.4 s) and the
+  pause menu (#40's take01 8.5-24.5 s); on the other lists nobody has filmed Up on the first row.
+  Where there is no other item nothing moves and nothing plays (the BOTS page with one bot, the
+  title without DEMOS). So it is on the title, the main menu, CAMPAIGN TYPE, SELECT DIFFICULTY, the
+  MULTIPLAYER submenu, the mode panels, the rules pages, the BOTS page, SELECT SQUAD, the editor's
+  menu and CREATE LEVEL's rows, as on OPTIONS (#507) and the pause menu (#40) before; until #950 they
+  stopped at an end with the error sound. **A listbox stops at its ends** in silence, as the game's
+  does (0x102820, #797): SELECT PROFILE, SELECT CAMPAIGN, JOIN SESSION's list and the editor's LOAD
+  and IMPORT lists (the editor's by the wheel too). The DEMOS launcher (demos.xbe, not one of these
+  menus) stops too, with its error sound.
 * **A held direction** (#882, `play_menu_repeat.rs`). An arrow, a WASD key or a d-pad direction
   held on a front-end screen steps in the press's own frame, then after 0.25 s, each wait 0.025 s
   shorter than the one before, down to 0.05 s for good. It is the game's ramp on the game's screens:
@@ -1812,8 +1892,7 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   * **OPTIONS' holds** (#882): OPTIONS and PROFILE OPTIONS keep their own timer but read the same armed
     holds, so a key left down from before the menu saw it pressed (W held from a credits skip) no longer
     steps them until it is pressed again; main stepped at once. A direction pressed as one and held into
-    OPTIONS steps as before. "Another screen starts the timer again" is read for a page that opens; a
-    page come back to with B may in the game keep its timer (FUN_000ff130, FUN_000fe6a0), not traced.
+    OPTIONS steps as before.
   * **Where**: every front-end screen but OPTIONS and PROFILE OPTIONS, which step their own timer:
     DEATHMATCH RULES' and SQUAD DEATHMATCH RULES' SCORE LIMIT, TIME LIMIT and BOTS (Left / Right) and
     their rows; the BOTS page's values and bots; SELECT MISSION's carousel; the campaign path's lists
@@ -1823,13 +1902,15 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     own: demos.xbe is another program, and its list still drops presses while one of its animations
     runs).
   * **A step is what a press does on that screen** (the game's rule): its move or change sound, and
-    its wrap. A list that stops at an end stops there in silence: the error sound a press there
-    gives is the press's alone (`Asked::repeat`, Reloaded's own rule, as its lists' ends are;
-    SELECT MISSION with no maps too). A repeat that changes nothing (a list's end, TIME LIMIT at
+    its wrap, so Up or Down held goes round and round a list (#950). The listbox lists (SELECT
+    PROFILE, SELECT CAMPAIGN, the editor's two) stop at their ends and play nothing there, on a press
+    or a repeat, as the game's (#797). Where a press gives an error sound a repeat gives none
+    (`Asked::repeat`, Reloaded's own rule): SELECT MISSION with no maps, CREATE LEVEL's Name row, the
+    DEMOS launcher's ends. A repeat that changes nothing (a listbox's end, TIME LIMIT at
     60:00, SCORE LIMIT at its most) leaves the screen as it is, the selected item's echo running
     on: the screen's state is compared with itself after a repeat (`Menu`'s `PartialEq`), and the
-    screen is laid out again only if it changed. A press is taken as before (a press at an end
-    lays the screen out again, as on main).
+    screen is laid out again only if it changed. A press is taken as before (one that changes nothing
+    lays the screen out again).
   * **Held into another screen** (the game's rule, from the code, not filmed): a page is a new
     menu, built with its timer at zero (FUN_000ff7b0 zeroes its +0x84 and +0x88), so a direction
     pressed as one on a screen and held into the next steps there at once, then after 0.25 s and
@@ -1838,6 +1919,19 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     quadrant is a menu of its own (FUN_000efa30 gives each its pad), and so is each of a quadrant's
     pages (Select Profile `h_eff8bf10`, Select Team `h_fa2e32b7`, Select Character `h_ebad668d`, the
     ready line `h_e3cb03c9`): a device's timer starts again when its quadrant changes page.
+  * **A menu that doesn't read the pad keeps its timer** (#950; the game's rule, from the code).
+    0x100510 begins with two ways out, both before it takes the frame's time off the timer: when
+    another menu has taken this frame's input (0x100527: a flag of the menu system's, its +0x20, read
+    by its +0x6c at 0x2e3eb0, set by a menu's update whose input took a press, 0x1007ae, and by a
+    menu's opening, 0x100d9b, and cleared as the system's next update begins, 0xfe0c2), and when the
+    menu isn't active (0x100536, its +0x28 bit 1: under a box, or under a page opened after it, which
+    FUN_000fe6a0 and FUN_000fe7d0 see to). So one press never works two menus, and the timer of a menu
+    under another stands and goes on from there. The pause menu's does so under its boxes
+    ([play/pause-menu.md](play/pause-menu.md)). **Two differences left as they are**: the game's pages
+    stay open under the later ones and B closes those (FUN_000ff130), so a direction held through B
+    waits out what was left of its wait there, where Reloaded's page starts its timer again and steps
+    at once, a quarter of a second sooner at most; and on the join page the game's quadrants skip the
+    frame another one's input took, where each device's timer here runs on.
   * **Only a direction pressed as one is held** (Reloaded's own rule, `Repeats::arm`): a direction
     counts as held once the menu has seen its press as a direction, a device at a time, and until
     it is let go. A key already down when the menu had no say doesn't repeat until it is let go and
@@ -1867,12 +1961,17 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   * As on OPTIONS (#507), two directions held at once step neither. The game gives none only
     where its two axes are equal (FUN_000fff00): up with right steps up and down with left steps
     down there, which neither timer of Reloaded's does.
-  * **Not done**: the pause menu, the end screen and the results screen are menus of the same class
-    in the game, so a held direction repeats there too; Reloaded's take a press at a time
-    (`play_pause_menu.rs`, `play_endmenu.rs`, `play_results.rs`).
+  * **Over a map** (#950): the pause menu's rows repeat too, on a timer kept with the open menu
+    (`HeldRows`, [play/pause-menu.md](play/pause-menu.md)). The end screen and the match's results
+    screen are menus of the same class in the game, but no direction does anything on them: the end
+    screen `h_e8e14fcf` takes no Up or Down (its +0x64 bit 5 is cleared, and Y turns its pages), and
+    the results screens `h_f4fe7eb7` and `h_f2b3b861` have one item, an empty button, as the message
+    box has. So there is nothing to repeat there, and Reloaded's take none (`play_endmenu.rs`,
+    `play_results.rs`).
 * **Controls.** Arrows / WASD / d-pad move, Enter / Space / A select, Esc / Backspace / B back
   (Esc at the title quits); the pad's START selects too, but on JOIN CAMPAIGN, where it begins
-  (Enter or Space a second time does on the keyboard). A held direction repeats on every screen
+  (Enter or Space a second time does on the keyboard). Up and Down go round at a list's ends, but a
+  listbox's (above), and a held direction repeats on every screen
   (above). On OPTIONS also R / the pad's X (reset the tab) and Q / E / LB / RB (the tabs) (the same
   over the paused game, from the pause menu's SETTINGS, #514, with the pad's START as A and BACK as
   B). On the map editor's menu
@@ -2055,7 +2154,11 @@ downloads the new release themselves.
 Starting up, as the game does it (#381): the window opens at once on the boot screen while the game
 data is read on a thread (from the data folder [game-files.md](game-files.md) finds: `BF_DATA_DIR`,
 `game\data` beside the exe, then the developers' `Brute Force\data`; without one, or with one that
-doesn't read, the boot screen gives way to the message that says what is missing, #762).
+doesn't read, the boot screen gives way to the message that says what is missing, #762). The thread looks
+for the files too (#872): a network folder that can't be reached answers after some 21 s, on a window that
+shows and takes input meanwhile, its boot screen saying "Looking for the game's files..." and the folder
+after a second ([setup.md](setup.md) "A folder that can't be reached"). A folder on a disk answers in
+milliseconds: `start_boot` waits up to 250 ms for it, and the screen is as before.
 
 * **The pictures are default.xbe's own**, read from the `default.xbe` beside the data folder (as on
   the disc; #763's import copies it), so nothing of the boot screen is shipped or converted. They are
@@ -2191,7 +2294,7 @@ page (#809) with n bots, 1 to 7 (7 without a pick), on BOT 1's character, its ro
 (RANDOM, No Allegiance, STANDARD); `dm` and `sdm`, SELECT MISSION of the
 deathmatch arenas / the squad deathmatch maps (as before #310), the pick being the map;
 `editor` is the main menu on EDITOR; `options`, the OPTIONS screen (#507) on the tab n (0 AUDIO
-.. 4 LANGUAGE, 5 GAME FILES; a tab without rows gives the first with); the map editor's menu (#309):
+.. 4 LANGUAGE, 5 GAME FILES, 6 PROFILE; a tab without rows gives the first with); the map editor's menu (#309):
 `editor_menu` on its entry n (0 CREATE LEVEL, 1 LOAD LEVEL, 2 IMPORT LEVEL, 3 TEST LEVEL),
 `editor_create` CREATE LEVEL on ground n (0 the checker, n the list's n-th texture, 1 without a
 pick; the list is in about a second after the screen opens: a shot at `BF_MENU_SHOT_FRAME=600`
@@ -2230,8 +2333,8 @@ path, the opening's and the credits', is checked by reading the code only, not r
 as the keyboard types it, its case kept: no `;`, `,` or `@` in it, which the hook reads itself)
 that many seconds after the menu first opens, one a frame (the opening movies are skipped); a
 direction given a held time stays down that long, and repeats on the menu's timer as a held key
-does (`right@9.0:3.0`; #882, "A held direction" above); `erase`, `done` and `type=` drive HOST SESSION's SESSION NAME too (#788), and
-JOIN SESSION's ENTER CODE, which `y` opens from the session list (#789); a press
+does (`right@9.0:3.0`; #882, "A held direction" above); `erase`, `done` and `type=` drive HOST SESSION's SESSION NAME too (#788), both
+ENTER NAMEs (#878), and JOIN SESSION's ENTER CODE, which `y` opens from the session list (#789); a press
 with `p<n>:` before it (n from 1 to 4, any case: `p2:start@9.5`, `P3:right@10:0.5`) is simulated
 device n's, a pad of its own, and one without is device 1's, the menus' (#787: the match join pages
 give each device its quadrant; with the hook the devices there are those it names, so a run sees the
@@ -2295,7 +2398,7 @@ BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;a@6.5;a@7.5;a@8.5;a@9.5;a@
 # the BOTS page's keys (#809; #874): BOTS 3 to 7 on the rules page, A on the BOTS row; BOT 1's character
 # Right (Tex), Left twice (RANDOM, then round to the list's last, the Seer Slave); E, Right (No
 # Allegiance round to Blue); E, Left (STANDARD round to BRUTAL); E (round to the character), Q (back to
-# the difficulty); Down, Left (BOT 2 BRUTAL); Up, Up (the error sound at the top); B to the rules page,
+# the difficulty); Down, Left (BOT 2 BRUTAL); Up, Up (BOT 1, then round to BOT 7: #950); B to the rules page,
 # A back on the BOTS row (BOT 1's character, the rows kept); A to the join page, B (asleep), B (back to
 # the rules page, `join: p1 Leave`); A (the BOTS page again), A and the join page's four A's into mp1
 # with the match at BRUTAL: `bots: bot 1 (Seer Slave, Blue): BRUTAL, n 4 (...)`, bot 2 BRUTAL, bots 3-7
@@ -2394,7 +2497,7 @@ BF_MENU_PRESS="a@0.5;a@2.0;a@4.0;y@6.0;up@7.5;up@7.9;up@8.3;a@8.7;right@9.1;righ
 # the panels and the rules pages (#785): DEATHMATCH TYPE's HOST SESSION box (B does nothing, A
 # closes it), JOIN SESSION's, back to the local match, B to the submenu; SQUAD DEATHMATCH TYPE,
 # SELECT MISSION, SQUAD DEATHMATCH RULES: SCORE LIMIT to 15 and held there, TIME LIMIT held at 5:00
-# then 10:00, down past the last row (the error sound); B back through SELECT MISSION, the panel and
+# then 10:00, down past the last row (the error sound; since #950 the first row, with the move sound); B back through SELECT MISSION, the panel and
 # the submenu to the main menu (#785's record: since #788 and #789 HOST SESSION and JOIN SESSION
 # open their pages, so the presses after the panel's land elsewhere)
 BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;down@4.5;a@5.5;b@6.5;a@7.5;down@8.5;a@9.5;a@10.5;up@11.5;up@12.0;b@13.0;down@14.0;a@15.0;a@16.0;a@17.0;right@18.0;right@18.5;right@19.0;right@19.5;down@20.0;left@20.5;right@21.0;down@21.5;b@22.5;b@23.5;b@24.5;b@25.5" \
@@ -2545,7 +2648,7 @@ BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;b@7.5;right@8.0;a@8.5;b@10
   BF_MENU_FRAMES=610 BF_CAPTURE=cap BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # a held direction's ramp (#882), DEATHMATCH RULES on mp1: TIME LIMIT's Right held 3 s (5:00 to 60:00,
 # then silent) and Left back; BOTS' Right and Left to its ends; SCORE LIMIT both ways; three single
-# Rights; and Up and Down held at the rows' ends. At 30 frames a second the steps come in the press's
+# Rights; and Up and Down held, round and round the rows (#950). At 30 frames a second the steps come in the press's
 # frame, then 8, 7, 7, 6, 5, 4, 3, 3 and every 2 frames (0.2 s is 6 frames, and f32's rounding makes
 # it 7)
 BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;down@6.5;right@7.5:3.0;left@11.0:3.0;down@14.5;right@15.0:2.0;left@17.5:2.5;up@20.5;up@21.0;right@21.5:4.0;left@26.0:4.0;right@30.5;right@31.2;right@31.9;up@32.5:1.5;down@34.5:1.5" \
@@ -2554,6 +2657,12 @@ BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;down@6.5;right@7.5:3.0;lef
 # and A on to the rules (#882)
 BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;right@5.5:3.0;left@9.0:3.0;right@12.5;a@13.5" \
   BF_MENU_FRAMES=420 BF_CAPTURE_FPS=30 BF_CAPTURE=cap BF_SOUND_LOG=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# ENTER NAME takes the PC's keys (#878; an empty scratch saves folder): New Profile's by Y; 16 letters
+# cut to 12 (the error sound); Esc; Y, Backspace on the default name and Enter (refused: empty); Y,
+# "rook-x" (the dash refused) and Backspace, Enter: the profile ROOK; its options accepted, New
+# Campaign's ENTER NAME, "rook" refused as the profile's name (#774), then "camp5" taken
+BF_MENU_PRESS="a@0.5;a@2.0;a@4.7;y@7.3;type=abcdefghijklmnop@9.0;b@11.0;y@13.0;erase@15.0;done@16.0;a@19.0;y@21.0;type=rook-x@23.0;erase@24.0;done@26.0;a@30.0;a@33.0;type=rook@35.0;done@37.0;a@40.0;a@42.0;type=camp5@44.0;done@45.0" \
+  BF_MENU_FRAMES=720 BF_CAPTURE=cap BF_SOUND_LOG=1 BF_SAVES_DIR=<the scratch folder> BF_SETTINGS=none BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 ```
 
 EDITOR was checked that way (#193): the main menu with EDITOR selected (its echo and
@@ -2801,7 +2910,7 @@ the records', set beside CAMPAIGN TYPE's in #28's take01 (8.0 s and 10.0 s), whi
   MISSION (338), the panel with its title whole (353) and the submenu (368) to the main menu on
   MULTIPLAYER (383). Its sound log: the select sound on each A and on the box's open and close,
   the slide and the typing clicks as a screen opens, the move sound on Up / Down, the change sound
-  on each value moved and none at a held end, the error sound past the last row.
+  on each value moved and none at a held end, the error sound past the last row (since #950 it goes round to the first).
 * **The bot match** (the recipe above): `bots: squad 1 of 1: 4 characters on team 3`, the player
   firing at the bot beside him, `match over: 5 kills in 16.7 s (the score limit): back to the
   menu` (four credited, one made), back on mp1's SELECT MISSION; the rules page's frames before
@@ -2988,6 +3097,23 @@ frames at 15 fps, looked at beside the takes in todo/800-sdm-round; the recipes 
     held in all, `TIME IS UP` 26.25 s after the cover (main 18.01);
   * QUIT and RESTART from the pause menu (`BF_TEST_PAUSE="esc@3;row:quit@4;a@5;a@6"`, `row:restart`):
     `... the clock goes on at 3.01 s: the pause menu, the match over` and `..., the match left`.
+* **A long frame** (#929): the clock counts the real clock (`Time<Real>`, `match_step`), every live
+  frame whole, but a single freeze 5 s at most (`LONGEST_FRAME`, Reloaded's own rule, by the product
+  owner's decision of 2026-12-26: after a stall of minutes a match doesn't end at once). Till #929 it took the world's step, Bevy's `Time<Virtual>`, which counts at most 0.25 s
+  of one frame, so under load a time limit came late by the rest (#881's test: a 15 s limit after
+  16.14 s of wall time). `BF_TEST_HITCH=<at>,<ms>` (play_match.rs `Hitch`) stalls one frame `ms` ms
+  once the clock reaches `at` s and logs the next three frames' two deltas, and at the limit the wall
+  time since the match's first counted frame. Live (no capture, `BF_MAP=mp1 BF_DEATHMATCH=1
+  BF_MATCH=0.25,- BF_TEST_HITCH=5,1500`): the long frame was 1.56 s on the real clock, 0.250 s on the
+  world's; on the old step the limit came after 16.35 s of wall time, now after 15.00 s. A 7 s stall
+  (`5,7000`, no bots) was 7.019 s on the real clock and counted 5.000 s, the limit coming after
+  17.10 s of wall time. A capture counts its own step, so the stall changes nothing there: an mp1 match of 110 frames with a 1.5 s
+  stall gives the pictures of one without it, and of the release build's. What reads the clock: the
+  time limit's checks (deathmatch's, the slots' and squad deathmatch's), `BF_MATCH_ROUND`'s times and
+  the log's lines. Nothing shows it or counts it down (the game's deathmatch countdown commentary,
+  FUN_00089470, has no sounds in any level's files, and Reloaded has none), the results show kills or
+  rounds, not time; respawns (play_slots.rs), the banner's 4 s and the fades count the world's time, as
+  before.
 * **The cutscene bit outside squad deathmatch** (m04_c's `m04_c_shield1down`, its 122 at 4.07 s and its
   123 at 6.00 s; `BF_MAP=m04_c BF_SCRIPT=m04_c_shield1down,4 BF_SHOT_LOG=1 BF_SCRIPT_LOG=1
   BF_CAPTURE_FRAMES=150`):
@@ -3487,7 +3613,7 @@ and what was checked is that it works and fits its panel:
 * **The keys** (the BOTS page's recipe above, `BF_SOUND_LOG=1 BF_JOIN_LOG=1`): BOTS 3 to 7; the page
   on BOT 1's character; Right Tex, Left RANDOM, Left the Seer Slave (the wrap); E the team, Right Blue
   (the wrap); E the difficulty, Left STANDARD, Left BRUTAL (the wrap); E back round to the character,
-  Q the difficulty; Down to BOT 2, Right BRUTAL; Up, and Up at the top (the error sound); B to the
+  Q the difficulty; Down to BOT 2, Right BRUTAL; Up, and Up at the top (the error sound; since #950 it goes round to the last row); B to the
   rules page, A back on BOT 1's character with the rows as they were; A to the join page, B (`join: p1
   Asleep`), B back to the page (`join: p1 Leave on quadrant none`), A, and the join page's four A's
   into mp1. The sounds in order: the move sound for each Up / Down and Q / E, the change sound for each
@@ -3586,7 +3712,8 @@ held direction" above):
   at frames 0 (the press), 8, 15, 22, 28, 33, 37, 40, 43, 45 and 47 of the hold, 5:00 to 60:00, then
   nothing; held Left the same back. SCORE LIMIT (NO LIMIT to 50 and back) and BOTS (3 to 7, then
   down to NONE) alike, a change sound a step and none at the ends; three single Rights step three
-  times; Up held on SCORE LIMIT gives the error sound once, at the press, Down moves twice. SELECT
+  times; Up held on SCORE LIMIT gives the error sound once, at the press, Down moves twice (since
+  #950 both go round the rows: the next record). SELECT
   MISSION's carousel (its recipe above): 31 steps right and 32 left round the arenas, on the same
   frames.
 * **The BOTS page** (first round; 7 bots, `right@..:3.0` on BOT 1's character, `:2.0` on its team and
@@ -3631,10 +3758,40 @@ held direction" above):
   `a_letter_typed_isnt_a_held_direction`, `the_join_pages_devices_step_apart`,
   `a_quadrants_page_starts_its_timer_again`, `a_press_passes_while_another_is_held` and
   `a_press_takes_a_repeats_frame`; play_menu.rs `a_held_direction_stops_at_an_end_in_silence` (the
-  sounds asked of `play`, so it holds under `BF_MUTE`) and `a_menu_compares_with_itself`.
+  sounds asked of `play`, so it holds under `BF_MUTE`; `a_list_goes_round_at_its_ends` since #950) and
+  `a_menu_compares_with_itself`.
 * **Not checked**: a pad and the mouse for real (`BF_MENU_PRESS` holds what a pad would); a join
   quadrant's page change under a held direction in a run (the unit test only); the sounds heard (the
   log lists them).
+
+The lists' ends were checked that way (#950, 2026-12-27, against the build of the release branch it
+started from, 6671b585; `BF_SOUND_LOG=1`, 15 frames a second unless said). The rule is the game's, from
+its code ("Up and Down" above); no footage shows a list's end on these screens:
+* **Round at both ends**, 37 presses over three walks, each with the move sound and none with the error
+  sound, the frames after each press looked at. The versus pages (title, main menu, MULTIPLAYER,
+  DEATHMATCH TYPE, DEATHMATCH RULES, BOTS, SELECT SQUAD):
+  `BF_MENU_PRESS="up@0.5;up@1.0;a@1.6;up@3.0;down@3.5;down@4.0;a@4.6;up@6.0;down@6.5;a@7.1;up@8.4;down@8.9;a@9.5;a@11.0;up@12.4;a@13.0;up@14.6;down@15.1;b@16.0;b@17.4;b@18.8;b@20.2;down@21.6;a@22.2;a@23.6;a@25.0;a@26.4;up@28.0;down@28.6;up@29.2;up@29.8"
+  BF_MENU_FRAMES=480`. CAMPAIGN TYPE and SELECT DIFFICULTY (a fresh saves folder):
+  `BF_MENU_PRESS="a@0.5;a@2.0;up@4.0;down@4.6;up@5.2;down@5.8;a@6.4;a@9.0;a@11.5;a@14.5;up@17.0;down@17.6;down@18.2;down@18.8;up@19.4"
+  BF_MENU_FRAMES=310`. The editor's menu and CREATE LEVEL:
+  `BF_MENU_PRESS="a@0.5;up@2.0;up@2.5;up@3.0;a@3.6;up@5.0;down@5.6;up@6.2;down@6.8;a@7.4;up@8.8;down@9.4;up@10.0;down@10.6"
+  BF_MENU_FRAMES=170`.
+* **Held** (the rules page's ramp recipe above, 1095 frames at 30 a second): Up and then Down held 1.5 s
+  each go three times round the three rows, 9 steps each, at the press and then 8, 7, 7, 6, 5, 4, 3 and 3
+  frames apart, where the release's build stopped at the ends. Only those holds' frames differ from its
+  (114, from 966 on): the values' holds are the same.
+* **The listboxes as they were**: SELECT PROFILE, SELECT CAMPAIGN and IMPORT LEVEL, Up on the first row,
+  then Down and Up held past the ends (`BF_MENU_PRESS="a@0.5;a@2.0;a@4.0;up@6.0;down@6.5:2.0;up@9.0:2.0;a@11.5;up@14.0;down@14.5:1.5;up@16.5:1.5;b@19.0;b@21.0;b@23.0;down@25.0;down@25.5;a@26.0;down@28.0;down@28.5;a@29.0;up@31.0:1.0;down@32.5:5.0;up@38.0:5.0;b@43.5"`,
+  660 frames, a saves folder with one campaign): 0 frames differ.
+* **Unchanged**, 0 frames and no sound different: the BOTS page's mouse (its `point=` and `click=` recipe,
+  300 frames), SELECT MISSION's carousel (its recipe, 420), the campaign path to JOIN CAMPAIGN (470),
+  the four-device join page (375) and OPTIONS with Up, Down and Right held (260). `BF_SCHEDULE_DUMP=1`:
+  the front end's 707 lines and mp1's 781 are the same.
+* **The pause menu's hold**: [play/pause-menu.md](play/pause-menu.md) "How it was checked".
+* **Unit tests** (316 in the library and 2007 in `bf_play`, 0 failed): play_menu.rs
+  `a_list_goes_round_at_its_ends`, play_multiplayer_menu.rs `the_bots_page_takes_its_keys`, and the pause
+  menu's.
+* **Not checked**: real keys and a real pad; the sounds heard (the log lists them).
 
 OPTIONS was checked that way (#507), with `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none
 BF_SETTINGS_LOG=1 BF_SOUND_LOG=1` (1280 × 720 frames, the 640 × 480 screen cut out and set beside
@@ -3656,9 +3813,10 @@ what tells.
   silent at 0; the held RIGHT from 0 to 1 in 34 frames, then silent at 1. The log has every value
   on the twentieths (0.65, not 0.65000004) and 40 change sounds for the 40 steps; B went back to
   the main menu on OPTIONS, with its line.
-* **The tabs, the spinner, A and X** (the opening, then `tab_next@3.5;right@4.5;a@5.5;right@6.5;
-  x@7.5;tab_prev@8.5;left@9.0;x@9.5;a@10.0;down@10.5;tab_next@11.0;tab_next@11.5;b@12.5`; 195
-  frames): GAMEPLAY's AIMING beside take03 at 23.17 s (the label, the arrows at the box's ends,
+* **The tabs, the spinner, A and X** (#507's run, when AUDIO and GAMEPLAY were the only tabs with rows;
+  today GAMEPLAY is `tab_next` twice from AUDIO, and AUDIO `tab_prev` twice from GAMEPLAY: the opening,
+  then `tab_next@3.5;right@4.5;a@5.5;right@6.5;x@7.5;tab_prev@8.5;left@9.0;x@9.5;a@10.0;down@10.5;
+  tab_next@11.0;tab_next@11.5;b@12.5`; 195 frames): GAMEPLAY's AIMING beside take03 at 23.17 s (the label, the arrows at the box's ends,
   the value centred); RIGHT to INVERTED with its description; A stepping it back (D1); X putting
   it back, silent; A on the slider the error sound; Down on a tab of one row nothing; Q / E round
   the two tabs with the move sound. A second run gave the same 195 frames
