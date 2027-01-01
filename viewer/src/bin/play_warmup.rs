@@ -46,6 +46,15 @@
 //! goes and the held clock is let go: the level comes out of black over one second of the game's
 //! clock, and the title card's clock (play_title.rs) starts with it.
 //!
+//! **The uploads** (#1058; viewer/docs/testtools/memory.md): a map's images and meshes, all new on its first frame,
+//! go to the graphics card `UPLOAD` bytes a frame while the cover is up, and the cover waits for them. In one frame,
+//! as bevy sends them by default, mp1's 520 images are thousands of copies in one command buffer, and wgpu
+//! records each frame's in whichever of its command pools comes up: a pool grows to the most it ever held and the
+//! driver never gets that back (wgpu-hal's vulkan/command.rs `reset_all` resets a pool without releasing it), so
+//! nearly every restart blew up one more of them. In smaller frames each pool stays smaller. Once the cover has gone
+//! there is no limit: a picture first needed in play is there in its frame, as before. And a run that is made to repeat
+//! (BF_CAPTURE) has none at all: with one it didn't repeat (play_determinism.rs).
+//!
 //! Test hooks: `BF_WARMUP_LOG=1` prints when the cover goes up and comes down and how long the
 //! wait was and how many pipelines the level needed; `BF_CAPTURE_EARLY=1` (play.rs `capture`)
 //! captures from the map's first frame instead of after the warm-up, so the cover shows in
@@ -53,6 +62,7 @@
 //! start: `BF_NO_FADE=1` leaves the fade out, play_mission.rs).
 
 use bevy::prelude::*;
+use bevy::render::render_asset::{reset_render_asset_bytes_per_frame, RenderAssetBytesPerFrame, RenderAssetBytesPerFrameLimiter};
 use bevy::render::{render_resource::PipelineCache, Render, RenderApp, RenderSet};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
@@ -67,6 +77,12 @@ const MIN_FRAMES: u32 = 6;
 /// Frames in a row with nothing compiling and no new pipeline before the level counts as ready.
 /// A guess: it only has to outlast the frames between queueing a pipeline and the next one.
 const STABLE_FRAMES: u32 = 4;
+/// How much of a starting map's images and meshes goes to the graphics card in a frame, bytes (see the module
+/// notes; bevy stops after the one that passes it). Reloaded's own, from the driver's memory measured at each stage of
+/// the frame: over 16 restarts of mp1 sending the images added 17 to 21 MB to it with no limit, 6 at 8 MB a frame, 3 at
+/// 4, 2 at 2 and 1 at 1, and a restart's cover stayed up 6, 10, 15, 25 and 40 frames. Over 41 restarts it was 39 MB with
+/// no limit and 4 at 4 MB a frame.
+const UPLOAD: usize = 4 << 20;
 /// Seconds after which the cover goes whatever the render world says (a pipeline that never
 /// finishes, a window with no GPU to count): no reason to wait this long is known, so it is long.
 const GIVE_UP: f32 = 15.0;
@@ -122,8 +138,9 @@ struct Cover {
 }
 
 /// Render world, every frame: the pipeline cache's counts into the `Probe` (after the frame's
-/// pipeline queue has been processed, `RenderSet::Cleanup`).
-fn probe(cache: Res<PipelineCache>, probe: Res<Probe>) {
+/// pipeline queue has been processed, `RenderSet::Cleanup`). A frame that sent all it may (`UPLOAD`) counts as
+/// one still waiting: there may be more to send, and materials to come with it.
+fn probe(cache: Res<PipelineCache>, probe: Res<Probe>, uploads: Res<RenderAssetBytesPerFrameLimiter>) {
     // the UI's own pipeline (bevy_ui's, labelled "ui_pipeline") has compiled: until it has, nothing
     // of the cover can be drawn (it compiles on the first UI node drawn, so on a start that
     // comes with no front end before it, `BF_MAP` or `--test`, it is a first-use compile like
@@ -137,7 +154,8 @@ fn probe(cache: Res<PipelineCache>, probe: Res<Probe>) {
     p.waiting.store(waiting, Ordering::Relaxed);
     p.total.store(total, Ordering::Relaxed);
     let last = p.last_total.swap(total, Ordering::Relaxed);
-    if waiting == 0 && last == total {
+    let sending = uploads.max_bytes.is_some_and(|most| uploads.bytes_written.load(Ordering::Relaxed) >= most);
+    if waiting == 0 && last == total && !sending {
         p.stable.fetch_add(1, Ordering::Relaxed);
     } else {
         p.stable.store(0, Ordering::Relaxed);
@@ -161,8 +179,9 @@ fn spawn_cover(commands: &mut Commands, assets: Option<&menu::Assets2>, k: f32) 
 /// end took down as the map's data arrived), with the ring when the front end's art is there (a
 /// map started with `BF_MAP` installs the front end's art too, `play.rs`: the ring is there).
 fn begin(mut commands: Commands, mut cover: ResMut<Cover>, probe: Res<Probe>, assets: Option<Res<menu::Assets2>>,
-         window: Query<&Window, With<bevy::window::PrimaryWindow>>) {
+         window: Query<&Window, With<bevy::window::PrimaryWindow>>, mut uploads: ResMut<RenderAssetBytesPerFrame>) {
     super::set_paused(PAUSE_LOADING, true);
+    uploads.max_bytes = (!super::determinism::on()).then_some(UPLOAD);
     probe.inner.stable.store(0, Ordering::Relaxed);
     let size = window.single().map(|w| w.size()).unwrap_or(Vec2::new(640.0, 480.0));
     // (the 640 x 480 screen the ring is laid out on, fitted to the window as the front end's
@@ -183,7 +202,7 @@ fn begin(mut commands: Commands, mut cover: ResMut<Cover>, probe: Res<Probe>, as
 /// Each frame of the wait: the cover comes down once the render world is ready (see the module
 /// notes), and the game's clock goes on.
 fn wait(mut commands: Commands, mut cover: ResMut<Cover>, probe: Res<Probe>, time: Res<Time<Real>>, mut clear: ResMut<ClearColor>,
-        mut main: Query<&mut Camera, With<MainCamera>>) {
+        mut main: Query<&mut Camera, With<MainCamera>>, mut uploads: ResMut<RenderAssetBytesPerFrame>) {
     let Some(entity) = cover.entity else { return };
     // the clear colour black while the cover is up, the map's own kept for when it goes (and
     // followed if it changes)
@@ -221,12 +240,16 @@ fn wait(mut commands: Commands, mut cover: ResMut<Cover>, probe: Res<Probe>, tim
         }
         cover.entity = None;
         clear.0 = cover.clear;
+        uploads.max_bytes = None;
         super::set_paused(PAUSE_LOADING, false);
     }
 }
 
-/// The map ends (or the app leaves it) while the cover is up: it goes and the clock is let go.
-fn end(mut commands: Commands, mut cover: ResMut<Cover>, mut clear: ResMut<ClearColor>, mut main: Query<&mut Camera, With<MainCamera>>) {
+/// The map ends (or the app leaves it) while the cover is up: it goes, the clock is let go and the uploads' limit
+/// with them.
+fn end(mut commands: Commands, mut cover: ResMut<Cover>, mut clear: ResMut<ClearColor>, mut main: Query<&mut Camera, With<MainCamera>>,
+       mut uploads: ResMut<RenderAssetBytesPerFrame>) {
+    uploads.max_bytes = None;
     if let Some(e) = cover.entity.take() {
         for mut camera in &mut main {
             camera.is_active = true;
@@ -242,7 +265,7 @@ fn end(mut commands: Commands, mut cover: ResMut<Cover>, mut clear: ResMut<Clear
 pub fn plugin(app: &mut App) {
     let shared = Probe::default();
     if let Some(render) = app.get_sub_app_mut(RenderApp) {
-        render.insert_resource(shared.clone()).add_systems(Render, probe.in_set(RenderSet::Cleanup));
+        render.insert_resource(shared.clone()).add_systems(Render, probe.in_set(RenderSet::Cleanup).before(reset_render_asset_bytes_per_frame));
     }
     app.insert_resource(shared)
         .init_resource::<Cover>()

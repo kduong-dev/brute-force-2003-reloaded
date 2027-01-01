@@ -1861,6 +1861,12 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   the cover and the ramp (`BF_CAPTURE_EARLY=1` at 30 a second: the ring in frames 0-23, the
   ramp 2.1 to 47.1 in frames 24-53), and the one frame of the HUD before the letterbox on m01_a
   is dim under it.
+  Since #1058 the map's images and meshes go to the graphics card behind the cover 4 MB a frame
+  (`UPLOAD`, bevy's `RenderAssetBytesPerFrame`; no limit once it is down, or under `BF_CAPTURE`, whose
+  runs didn't repeat with one), and a frame that sent all it may counts as one still waiting. Sent in one
+  frame, they left the graphics driver holding a little more memory after nearly every start
+  ([testtools/memory.md](testtools/memory.md)). A restarted mp1's cover stays up 15 frames in place of 6:
+  0.83 s in place of 0.73, the medians of 41 restarts each on a busy PC.
 * **Up and Down** (#950, `play_campaign_menus.rs` `step_pick`). Every list of buttons or rows goes
   round: Down on the last goes to the first and Up on the first to the last, with the move sound
   `h_ed2b5e99`. It is the game's rule, read from its code: a menu's own input 0x100250 takes Up and

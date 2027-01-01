@@ -70,6 +70,12 @@
 //!    each bottle a mutant lifts plays another). And the bone a rigid part is attached to
 //!    (`bf/character.rs` `attach_rigid`) was the last of those with the most votes in a map's order:
 //!    the lowest now.
+//!  - **The upload limit behind the LOADING cover** (#1058, play_warmup.rs `UPLOAD`), which a repeating
+//!    run leaves out: with 4 MB of a map's images sent a frame, two captures of one build across a
+//!    RESTART MISSION of mp1 differed by one pixel in 1 to 5 of 300 frames (up to 4 of 255), where
+//!    v0.2.2's repeated. All sent in one frame, they do again. (Which images share a frame then hangs
+//!    on what else is sent in it, and a mesh is first listed for drawing when its images are in: by the
+//!    code; which image came at another time wasn't traced.)
 //!
 //! What stays different, and why: entity ids (bevy frees a screenshot's entity when its read-back
 //! arrives, which takes the GPU a varying time, and hands the id out again), so nothing may depend
