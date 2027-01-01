@@ -113,9 +113,9 @@
 //!  * `BF_TEST_IMPORT_WAIT=<frames>` (`WAIT_HOOK`, #764's): a setup going on by itself waits that many
 //!    frames on its last page before Play.
 //!  * `BF_TEST_FREE=<bytes>` (bf_viewer::import `FREE_HOOK`): the free bytes every room check sees.
-//!  * `BF_TEST_SETUP_FAIL=<part>[:<times>]` (`FAIL_HOOK`): `check`, `survey`, `copy`, `convert` or `browse`
-//!    panics on its thread, as a bug would, every time or its first `<times>` times, so a test sees what the
-//!    pages say then, and after (#833, #829, #840).
+//!  * `BF_TEST_SETUP_FAIL=<part>[:<times>]` (`FAIL_HOOK`): `check`, `survey`, `copy`, `convert`, `browse`,
+//!    `boot-look` or `boot-read` (the boot's thread, #1027) panics on its thread, as a bug would, every time
+//!    or its first `<times>` times, so a test sees what the pages say then, and after (#833, #829, #840).
 //!  * `BF_MISSING_SHOT` (play_game_files.rs) saves the first page, and quits unless a disc was given.
 
 use std::collections::VecDeque;
@@ -403,17 +403,25 @@ impl<T: Send + 'static> Job<T> {
     fn take(&self) -> Option<Result<T, String>> {
         self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take()
     }
+
+    /// The answer (`take`'s) when it comes within `wait`, looked for every few milliseconds; None when it
+    /// takes longer, and `take` gives it once it is there (#1026).
+    fn wait(&self, wait: Duration) -> Option<Result<T, String>> {
+        let until = Instant::now() + wait;
+        loop {
+            match self.take() {
+                None if Instant::now() < until => std::thread::sleep(Duration::from_millis(5)),
+                answer => return answer,
+            }
+        }
+    }
 }
 
-/// `work`'s answer, done on a thread of its own, or None when it takes longer than `wait` (#873, #1026: a look
-/// at a folder on a network share that can't be reached holds its thread some 21 s, and the window's thread
-/// waits for none that long). A thread that takes long is left to end by itself.
+/// `work`'s answer, done on a thread of its own (`Job`), or None when it takes longer than `wait` (#873,
+/// #1026: a look at a folder on a network share that can't be reached holds its thread some 21 s, and the
+/// window's thread waits for none that long). A thread that takes long is left to end by itself.
 fn within<T: Send + 'static>(wait: Duration, work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = tx.send(work());
-    });
-    rx.recv_timeout(wait).ok()
+    Job::start(work).wait(wait)?.ok()
 }
 
 /// Why the setup came up.
@@ -1321,6 +1329,9 @@ pub struct Setup {
     /// the game's folder for the folder picked, being looked at (`picked`, #1026): the folder, whether it is
     /// a new `SUBFOLDER` and whether that is there already (`How::Picked`)
     looking_at: Option<Job<(PathBuf, bool, bool)>>,
+    /// OPTIONS' Game Folder's disc, named by the import manifest, when it took longer than `LOOK_SOON` to
+    /// answer (`open_change`, #1026): filled in when it does, unless a disc was chosen meanwhile
+    finding_disc: Option<Job<Option<PathBuf>>>,
     /// a Browse whose window couldn't be used, its thread having panicked: what it was for and `Job`'s
     /// line (#840: the panic was taken as a cancelled pick, without a word), said on that page until the
     /// next Browse, choice or page
@@ -1545,6 +1556,7 @@ pub fn stopped(world: &mut World, screen: Entity, why: &str) {
     setup.status = None;
     setup.picking = None;
     setup.looking_at = None;
+    setup.finding_disc = None;
     setup.go(Page::Welcome);
     world.insert_resource(setup);
 }
@@ -1555,7 +1567,7 @@ pub fn stopped(world: &mut World, screen: Entity, why: &str) {
 /// bf_viewer::import `Manifest::source`: chosen and checked at once), else on its disc page. The folder in
 /// use stays the lookup's until the copy is whole (`remember` at its end), and is left as it is. False,
 /// with nothing put up, when the files in use can't be changed. The disc is looked for on a thread
-/// (`LOOK_SOON`, #1026): one that doesn't answer in time counts as not known.
+/// (#1026): one that doesn't answer in `LOOK_SOON` leaves the disc page up, which fills it in when it does.
 pub fn open_change(world: &mut World, screen: Entity) -> bool {
     let current = match current_copy() {
         Ok(folder) => folder,
@@ -1564,16 +1576,25 @@ pub fn open_change(world: &mut World, screen: Entity) -> bool {
             return false;
         }
     };
-    // (the disc may have been on a network share that can't be reached)
+    // (the disc may have been on a disk that is slow to start, or on a network share that can't be reached)
     let at = current.clone();
-    let source = within(LOOK_SOON, move || disc::read_manifest(&at).and_then(|m| m.source).map(PathBuf::from).filter(|s| s.exists())).flatten();
-    println!("setup: OPTIONS' Game Folder: the game's files in {}, {}", game_dir::shown(&current),
-             source.as_ref().map_or_else(|| "their disc not known".to_string(), |s| format!("copied from {}", game_dir::shown(s))));
+    let job = Job::start(move || disc::read_manifest(&at).and_then(|m| m.source).map(PathBuf::from).filter(|s| s.exists()));
+    let (source, later) = match job.wait(LOOK_SOON) {
+        Some(answer) => (answer.ok().flatten(), None),
+        None => (None, Some(job)),
+    };
+    println!("setup: OPTIONS' Game Folder: the game's files in {}, {}", game_dir::shown(&current), match (&source, &later) {
+        (Some(s), _) => format!("copied from {}", game_dir::shown(s)),
+        (None, Some(_)) => "their disc still looked for".to_string(),
+        (None, None) => "their disc not known".to_string(),
+    });
     let mut setup = Setup::new(screen, Came::Change { current }, None, None);
     setup.go(if source.is_some() { Page::Folder } else { Page::Disc });
     if let Some(source) = source {
         setup.choose_disc(source);
     }
+    // (after `choose_disc`, which gives one up)
+    setup.finding_disc = later;
     setup.look_for_ffmpeg();
     world.insert_resource(ClearColor(look::BACKDROP));
     world.insert_resource(setup);
@@ -1627,7 +1648,7 @@ impl Setup {
         }
         let setup = Setup {
             frames: 0, screen, page: Page::Welcome, came, source: None, check: None, report: None, folder, surveying: None, survey: None, ffmpeg: None,
-            looking: None, looked: None, winget: None, picking: None, looking_at: None, pick_failed: None,
+            looking: None, looked: None, winget: None, picking: None, looking_at: None, finding_disc: None, pick_failed: None,
             picks: std::env::var(PICK_HOOK).ok().map(|v| v.split('|').map(|p| p.trim().to_string()).collect()),
             copy: None, status: None, copied: false, cancelled: false, asking: false, remembered: None, pace: Pace::new(Work::default()), drawn: None,
             drawn_page: None, drawn_at: 0, focus: None, clicked: None, drops: EventCursor::default(), private,
@@ -1692,6 +1713,8 @@ impl Setup {
         self.report = None;
         self.source = Some(source);
         self.pick_failed = None;
+        // (Game Folder's disc that answers late doesn't undo this choice)
+        self.finding_disc = None;
         // (the folder's survey goes with the disc's choice, as with the folder's (`choose_folder`): the same
         // disc chosen again kept the last one, a refusal for a survey that panicked, or one from before a copy
         // into that folder, whose space needed the copy had made stale: #833's review)
@@ -1726,11 +1749,11 @@ impl Setup {
     }
 
     /// Whether nothing is under way that a page waits on: a check, a survey, a dialog, the look at a folder
-    /// picked, the first look for ffmpeg, winget. The missing-folder look never holds up input or scripted
-    /// steps (#830).
+    /// picked, the look for Game Folder's disc, the first look for ffmpeg, winget. The missing-folder look
+    /// never holds up input or scripted steps (#830).
     fn idle(&self) -> bool {
         self.check.is_none() && self.surveying.is_none() && self.picking.is_none() && self.looking_at.is_none()
-            && (self.ffmpeg.is_some() || self.looking.is_none())
+            && self.finding_disc.is_none() && (self.ffmpeg.is_some() || self.looking.is_none())
             && !matches!(self.winget, Some(Winget::Running(_)))
     }
 
@@ -1834,10 +1857,17 @@ impl Setup {
     }
 
     /// The answers that have come: the disc's check, the folder's survey, the look for ffmpeg, a dialog, the
-    /// look at a folder picked, winget, the missing-folder look (#830), and the copy's status, with its moments,
-    /// the last page once it is done.
+    /// look at a folder picked, the look for Game Folder's disc, winget, the missing-folder look (#830), and the
+    /// copy's status, with its moments, the last page once it is done.
     fn poll(&mut self) {
         self.gone_check.poll();
+        // (OPTIONS' Game Folder's disc that took long to answer, filled in as if chosen, #1026)
+        if let Some(answer) = self.finding_disc.as_ref().and_then(Job::take) {
+            self.finding_disc = None;
+            if let Ok(Some(source)) = answer {
+                self.choose_disc(source);
+            }
+        }
         if let Some(answer) = self.looking_at.as_ref().and_then(Job::take) {
             self.looking_at = None;
             match answer {
@@ -2831,6 +2861,10 @@ impl Setup {
         if browsing {
             c.after.push((Look::Note, "Choose it in the window that opened.".into()));
         }
+        // (OPTIONS' Game Folder: the disc the files were copied from, still looked for, #1026)
+        if self.finding_disc.is_some() {
+            c.after.push((Look::Note, "Looking for the disc they were copied from...".into()));
+        }
         if let Some((Pick::Image | Pick::DiscFolder, why)) = &self.pick_failed {
             c.after.push((Look::Warn, "The window to choose it in didn't work".into()));
             c.after.push((Look::Note, format!("{why}. Try Browse again, or drop the image on this window.")));
@@ -3542,6 +3576,43 @@ mod tests {
         assert_eq!(within(Duration::from_millis(20), move || held.recv().is_err()), None);
         assert!(started.elapsed() < Duration::from_secs(10), "waited for it");
         drop(go);
+    }
+
+    /// OPTIONS' Game Folder's disc, when the manifest that names it takes longer than `LOOK_SOON` to answer
+    /// (#1026): the disc page says it is looked for and fills it in when it comes, and a disc chosen meanwhile
+    /// stays.
+    #[test]
+    fn a_late_disc_is_filled_in() {
+        let late = || {
+            let (go, held) = std::sync::mpsc::channel::<()>();
+            let job = Job::start(move || {
+                let _ = held.recv();
+                Some(PathBuf::from("late.iso"))
+            });
+            (go, job)
+        };
+        let mut setup = Setup::new(Entity::PLACEHOLDER, Came::Change { current: PathBuf::from("game") }, None, None);
+        setup.go(Page::Disc);
+        let (go, job) = late();
+        assert!(job.wait(Duration::from_millis(20)).is_none(), "not waited for");
+        setup.finding_disc = Some(job);
+        assert!(setup.content().after.iter().any(|(_, t)| t == "Looking for the disc they were copied from...") && !setup.idle());
+        drop(go);
+        let started = Instant::now();
+        while setup.finding_disc.is_some() {
+            assert!(started.elapsed() < Duration::from_secs(10), "the answer never came");
+            setup.poll();
+            std::thread::yield_now();
+        }
+        assert!(setup.source.as_ref().is_some_and(|s| s.ends_with("late.iso")), "{:?}", setup.source);
+        // (a disc chosen while it is looked for stays: the late answer is given up)
+        let (go, job) = late();
+        setup.finding_disc = Some(job);
+        setup.choose_disc(PathBuf::from("mine.iso"));
+        assert!(setup.finding_disc.is_none());
+        drop(go);
+        setup.poll();
+        assert!(setup.source.as_ref().is_some_and(|s| s.ends_with("mine.iso")), "{:?}", setup.source);
     }
 
     /// A slow disk look leaves the page responsive and keeps its last answer until the worker replies.

@@ -89,10 +89,13 @@ that are there.
 be reached holds its thread some 21 s (#872), and Windows keeps that failure only so long: 70 s later a
 look takes as long again. So a run looks before its window is up or on a thread of its own (play_menu.rs
 `boot_thread`), and what the window's thread asks afterwards (`found`, `data_dir`, `converted`) is the
-answer kept. It is kept for the lookup that gave it, so once the setup chooses another folder (`choose`)
-the next call looks again. A look that finds no files is not kept. The import fills `game\` while Reloaded
-runs. It copies `common.tgz` last (and takes it away first when it has anything to write), so a folder is
-found once its copy is whole, never half way through (import.md, "The copy").
+answer kept. It is kept for the lookup that gave it, and dropped when the setup chooses a folder
+(`choose`), the one chosen before too, so the next call looks again: OPTIONS' Game Folder may have just
+copied the files into the folder the install file names, which had none when the run started, so the run
+took another copy, and the last page says that one may be deleted. A look that finds no files is not kept.
+The import fills `game\` while Reloaded runs. It copies `common.tgz` last (and takes it away first when it
+has anything to write), so a folder is found once its copy is whole, never half way through (import.md,
+"The copy").
 
 ## When they aren't there
 

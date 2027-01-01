@@ -57,8 +57,9 @@ what the boot's look found, which is kept for the run (game_dir.rs `Kept`,
 [game-files.md](game-files.md) "The order"): OPTIONS' Game Folder, the credits and the movies read from
 that folder, and nothing before its place is touched again. A folder picked in Browse is looked at on a
 thread ("The pages", below). The disc an import manifest names, and whether a copy would be made inside the
-folder in use, are looked up on a thread the window waits a quarter of a second for (`within`, `LOOK_SOON`):
-without an answer the disc counts as not known, and the two folders are compared by their names.
+folder in use, are looked up on a thread the window waits a quarter of a second for (`LOOK_SOON`): without
+an answer the disc is filled in when it comes ("OPTIONS' Game Folder", below), and the two folders are
+compared by their names.
 
 ## The pages
 
@@ -344,9 +345,11 @@ holds above the legends). A on the row (or a click on its value) opens the setup
 
 * It opens on **Where the game's files go**, the folder in use named ("The game's files are in this folder
   now:"; the one the boot found, not looked at again: #1026), with the disc chosen from that folder's import
-  manifest (`import.toml`'s `source`) when that image or folder is still there and answers within a quarter
-  of a second (a disc on a network share that can't be reached is taken as not there); else on **Your Brute
-  Force disc**, whose Back is **Back to OPTIONS**.
+  manifest (`import.toml`'s `source`) when that image or folder is still there; else on **Your Brute Force
+  disc**, whose Back is **Back to OPTIONS**. The window waits a quarter of a second for the manifest's disc
+  (`LOOK_SOON`): one that takes longer (a disk starting up, a network share that can't be reached) leaves
+  the disc page up, which says "Looking for the disc they were copied from..." and fills it in when it
+  answers, unless a disc was chosen meanwhile (#1026).
   When the check of the manifest's disc refuses it (the image there now isn't Brute Force, say, or the
   check met an error), the setup goes on to **Your Brute Force disc**, which says why, its Back **Back to
   OPTIONS** (`poll`, #829: the folder page stayed, and once a folder was chosen it said "Checking the

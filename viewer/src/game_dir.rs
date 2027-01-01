@@ -42,10 +42,11 @@
 //! **Kept for the run** (#1026): a look at a folder on a network share that can't be reached holds its
 //! thread some 21 s (#872), so a run looks (`find`) before its window is up or on a thread of its own, and
 //! the window's thread takes the answer kept (`found`, `data_dir`, `converted`). It is kept for the lookup
-//! that gave it: once the setup chooses another folder (`choose`), the next call looks again. A look that
-//! finds no files is not kept and undoes nothing (a slow one may end after one that found them), and #763's
-//! import (import.rs), which fills `game\` while Reloaded runs, copies `common.tgz` last, so a folder is
-//! found once its copy is whole.
+//! that gave it, and dropped when the setup chooses a folder (`choose`), the one chosen before too: OPTIONS'
+//! Game Folder may have just copied the files into the folder the install file names, which had none when
+//! the run started. A look that finds no files is not kept and undoes nothing (a slow one may end after one
+//! that found them), and #763's import (import.rs), which fills `game\` while Reloaded runs, copies
+//! `common.tgz` last, so a folder is found once its copy is whole.
 
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
@@ -78,9 +79,19 @@ pub const KEY: &str = "common.tgz";
 static CHOSEN: RwLock<Option<PathBuf>> = RwLock::new(None);
 
 /// Sets the setup's folder for this run (`CHOSEN`): the lookup's place before `game` beside the exe,
-/// and the folder an import writes (`Lookup::home`). None goes back to `game` beside the exe.
+/// and the folder an import writes (`Lookup::home`). None goes back to `game` beside the exe. The answer
+/// kept for the run is dropped (#1026, `choose_in`).
 pub fn choose(folder: Option<PathBuf>) {
-    *CHOSEN.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = folder.filter(|f| !f.as_os_str().is_empty());
+    choose_in(&CHOSEN, &KEPT, folder);
+}
+
+/// `choose` with the setup's folder and the kept answer in `chosen` and `store` (a test's own). The answer
+/// is dropped when the folder is the one chosen before, too: OPTIONS' Game Folder may have just copied the
+/// files into it, after the run started without them there and took another copy, and the lookup that answer
+/// is kept for is the same.
+fn choose_in(chosen: &RwLock<Option<PathBuf>>, store: &RwLock<Option<Kept>>, folder: Option<PathBuf>) {
+    *chosen.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = folder.filter(|f| !f.as_os_str().is_empty());
+    *store.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
 }
 
 /// The setup's folder in this run, if one is set (`choose`).
@@ -276,21 +287,23 @@ impl Lookup {
     }
 }
 
-/// The answer of the run's last look that found the files (`find`), None before the first (#1026).
+/// The answer of the run's last look that found the files (`find`), None before the first and once the setup
+/// has chosen a folder since (`choose`) (#1026).
 static KEPT: RwLock<Option<Kept>> = RwLock::new(None);
 
 /// The game's data folder in this run, looked for now, or what is missing (`Lookup::look`), the answer kept
 /// for the run (`found`). A network folder that can't be reached holds the calling thread some 21 s: a run
 /// calls it before its window is up, or on a thread of its own.
 pub fn find() -> Result<PathBuf, Missing> {
-    look().map(|kept| kept.data)
+    look_in(&Lookup::current(), &KEPT).map(|kept| kept.data)
 }
 
-/// A look now (`find`), its answer kept when it found the files.
-fn look() -> Result<Kept, Missing> {
-    let answer = Lookup::current().look();
+/// A look at `lookup`'s places now, its answer kept in `store` (`KEPT`, or a test's own) when it found the
+/// files. One that found none leaves `store` as it was.
+fn look_in(lookup: &Lookup, store: &RwLock<Option<Kept>>) -> Result<Kept, Missing> {
+    let answer = lookup.look();
     if let Ok(kept) = &answer {
-        *KEPT.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(kept.clone());
+        *store.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(kept.clone());
     }
     answer
 }
@@ -298,12 +311,17 @@ fn look() -> Result<Kept, Missing> {
 /// The answer kept for this run's lookup, with nothing looked at on the disk, else a look now (`find`): what
 /// the window's thread asks once the run has looked (#1026).
 pub fn found() -> Result<Kept, Missing> {
-    kept_for(&Lookup::current()).map_or_else(look, Ok)
+    found_in(&Lookup::current(), &KEPT)
 }
 
-/// `KEPT`'s answer, when it is `lookup`'s.
-fn kept_for(lookup: &Lookup) -> Option<Kept> {
-    KEPT.read().unwrap_or_else(|poisoned| poisoned.into_inner()).as_ref().filter(|k| k.lookup == *lookup).cloned()
+/// `found` for `lookup`, with the answer kept in `store`.
+fn found_in(lookup: &Lookup, store: &RwLock<Option<Kept>>) -> Result<Kept, Missing> {
+    kept_in(lookup, store).map_or_else(|| look_in(lookup, store), Ok)
+}
+
+/// `store`'s answer, when it is `lookup`'s.
+fn kept_in(lookup: &Lookup, store: &RwLock<Option<Kept>>) -> Option<Kept> {
+    store.read().unwrap_or_else(|poisoned| poisoned.into_inner()).as_ref().filter(|k| k.lookup == *lookup).cloned()
 }
 
 /// The data folder the loaders read in this run, the three binaries' one lookup: the one the run found
@@ -316,7 +334,7 @@ pub fn data_dir() -> PathBuf {
 /// place when the run has found no copy (`Lookup::converted`).
 pub fn converted(sub: &str) -> Option<PathBuf> {
     let lookup = Lookup::current();
-    match kept_for(&lookup) {
+    match kept_in(&lookup, &KEPT) {
         Some(kept) => kept.converted(sub),
         None => lookup.converted(sub),
     }
@@ -742,6 +760,34 @@ mod tests {
         touch(&chosen.join("data").join(KEY));
         let kept = l.look().unwrap();
         assert_eq!((kept.source, kept.converted("movies/credits")), (Source::Chosen, Some(chosen.join("converted").join("movies/credits"))));
+    }
+
+    /// The keeping (#1026), on scratch folders with a setup folder and a kept answer of the test's own: an ask
+    /// takes the kept answer with nothing looked at, choosing the setup's folder, the one chosen before too,
+    /// drops it, another lookup's ask looks for itself, and a look that finds nothing undoes nothing.
+    #[test]
+    fn what_is_kept_and_for_how_long() {
+        let s = scratch("keeping");
+        let (share, exe) = (s.0.join("share"), s.0.join("rel"));
+        let lookup = Lookup { hook: None, game: None, chosen: Some(share.clone()), exe_dir: Some(exe.clone()), manifest: None, work: None };
+        let (choice, store) = (RwLock::new(Some(share.clone())), RwLock::new(None));
+        // (the run starts with no copy in the chosen folder, and takes the older one beside the exe)
+        touch(&exe.join("game/data").join(KEY));
+        assert_eq!(found_in(&lookup, &store).unwrap().source, Source::Exe);
+        // (a copy put in the chosen folder: the kept answer is given, with nothing looked at)
+        touch(&share.join("data").join(KEY));
+        assert_eq!(found_in(&lookup, &store).unwrap().source, Source::Exe, "kept");
+        // (the setup chooses that folder, the one it had: the next ask looks, and finds the copy there)
+        choose_in(&choice, &store, Some(share.clone()));
+        assert_eq!(found_in(&lookup, &store).unwrap().source, Source::Chosen, "looked again");
+        // (another lookup's ask looks for itself)
+        let other = Lookup { chosen: None, ..lookup.clone() };
+        assert_eq!(found_in(&other, &store).unwrap().source, Source::Exe, "another lookup");
+        // (a look that finds nothing leaves the answer kept: its copy taken away, it is still given)
+        let nowhere = Lookup { chosen: None, exe_dir: Some(s.0.join("nowhere")), ..lookup.clone() };
+        assert!(look_in(&nowhere, &store).is_err());
+        std::fs::remove_file(exe.join("game/data").join(KEY)).unwrap();
+        assert_eq!(found_in(&other, &store).unwrap().source, Source::Exe, "not undone");
     }
 
     /// The parts of a found copy: none missing for a whole one, each said when it isn't there, the
