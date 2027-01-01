@@ -19,9 +19,10 @@
 //! do there is what its riders do: `play_vehicle_riders.rs` `rides` counts them (`sits`), so the AI, the shots and the HUD have them as riders. No
 //! vehicle's ride is behind them, though: who sits where is kept here (`Sitter`), and it is the ship that they go with.
 //!
-//! **Where it runs**: `offer` in `Update` before the characters step, so that somebody sits down or gets up within one frame. `keep` and `view` in the
-//! ships' schedule after all that moves a ship (play_ship_flight.rs, play_ship_gear.rs): they put each in his seat where it is now, and the player's
-//! picture with him. From his own eyes it turns with the whole ship; from behind him it stays upright and turns with her heading.
+//! **Where it runs**: `offer` in `Update` before the characters step, so that somebody sits down or gets up within one frame: a call from the pilot's
+//! seat's system, right after that seat (play_ship_flight.rs `station` says why). `keep` and `view` in the ships' schedule after all that moves a ship
+//! (play_ship_flight.rs, play_ship_gear.rs): they put each in his seat where it is now, and the player's picture with him. From his own eyes it turns with
+//! the whole ship; from behind him it stays upright and turns with her heading.
 //!
 //! Test hook: `BF_TEST_SHIP_SIT=<seat>[,<seat>...][@<s>]` (`Seating`).
 
@@ -400,13 +401,38 @@ impl Button<'_, '_> {
 /// What takes up the use button after a use: none of it begins with the press that has got him up (`hold_over`).
 type Uses<'w> = (Option<ResMut<'w, usables::Usables>>, Option<ResMut<'w, weapon_pickups::Guns>>);
 
+/// What the seats read and change before the characters step (`offer`), and the test hook there (`seat_them`).
+#[derive(SystemParam)]
+pub(super) struct Offer<'w, 's> {
+    player: ResMut<'w, Player>,
+    squad: ResMut<'w, Squad>,
+    panel: ResMut<'w, UsePanel>,
+    time: Res<'w, Time>,
+    stations: Query<'w, 's, (Entity, &'static Station)>,
+    frames: Query<'w, 's, &'static GlobalTransform>,
+    button: Button<'w, 's>,
+    uses: Uses<'w>,
+    pads: Query<'w, 's, &'static Gamepad>,
+    pad: ResMut<'w, turret_gun::Pad>,
+    input: flight_aim::Input<'w, 's>,
+    blocks: driving::Blocks<'w>,
+    ctl: Res<'w, vehicles::VehicleControl>,
+    first: Res<'w, first_person::FirstPerson>,
+    game: Res<'w, GameData>,
+    pilot: ResMut<'w, Pilot>,
+    hold: Local<'s, Hold>,
+    /// BF_TEST_SHIP_SIT, where it is set
+    hook: Option<ResMut<'w, Seating>>,
+}
+
 /// The player at a seat and in one (see the module notes): the prompt and the hold that sit him down; and in his seat the look round and the press that
-/// gets him up. After the pilot's own (play_ship_flight.rs `station`), whose prompts go first, and before the characters step.
-#[allow(clippy::too_many_arguments)]
-fn offer(mut player: ResMut<Player>, squad: Res<Squad>, mut panel: ResMut<UsePanel>, time: Res<Time>, stations: Query<(Entity, &Station)>,
-         frames: Query<&GlobalTransform>, mut button: Button, mut uses: Uses, pads: Query<&Gamepad>, mut pad: ResMut<turret_gun::Pad>, input: flight_aim::Input,
-         blocks: driving::Blocks, ctl: Res<vehicles::VehicleControl>, (first, game): (Res<first_person::FirstPerson>, Res<GameData>), mut pilot: ResMut<Pilot>,
-         mut hold: Local<Hold>) {
+/// gets him up. After the pilot's own (play_ship_flight.rs `station`, which calls it), whose prompts go first, and before the characters step.
+pub(super) fn offer(o: Offer) {
+    let Offer { mut player, squad, mut panel, time, stations, frames, mut button, mut uses, pads, mut pad, input, blocks, ctl, first, game, mut pilot, mut hold,
+                hook: _ } = o;
+    if stations.is_empty() {
+        return;
+    }
     let (down, pressed) = button.read(ship_flight::test_use(player.sim_time));
     let dt = frame_dt(&time);
     let free = dt > 0.0 && blocks.held() == driving::Held::None && !player.dead && !player.absent;
@@ -656,9 +682,10 @@ impl Seating {
     }
 }
 
-/// Seats them, once (`Seating`).
-fn seat_them(mut hook: ResMut<Seating>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, stations: Query<(Entity, &Station)>, frames: Query<&GlobalTransform>,
-             first: Res<first_person::FirstPerson>, game: Res<GameData>) {
+/// Seats them, once (`Seating`); with no hook it does nothing. Before the pilot's seat's turn, which gives the player in that one the controls.
+pub(super) fn seat_them(o: &mut Offer) {
+    let Some(hook) = o.hook.as_deref_mut() else { return };
+    let (player, squad, stations, frames, first, game) = (&mut *o.player, &mut *o.squad, &o.stations, &o.frames, &o.first, &o.game);
     if player.sim_time < hook.after {
         hook.done = false;
     }
@@ -667,7 +694,7 @@ fn seat_them(mut hook: ResMut<Seating>, mut player: ResMut<Player>, mut squad: R
     }
     let Some((ship, model, frame)) = stations.iter().find_map(|(e, s)| Some((e, s.model()?, frames.get(s.frame()).ok()?.compute_transform()))) else { return };
     hook.done = true;
-    let mut free = std::iter::once(&mut *player).chain(squad.0.iter_mut()).filter(|m| m.loaded.is_some() && vehicle_riders::free(m));
+    let mut free = std::iter::once(player).chain(squad.0.iter_mut()).filter(|m| m.loaded.is_some() && vehicle_riders::free(m));
     for &seat in &hook.seats {
         let (somebody, Some(seat)) = (free.next(), seat) else { continue };
         match (model.seats().get(seat), somebody) {
@@ -689,14 +716,11 @@ fn log() -> bool {
     std::env::var_os("BF_VEHICLE_LOG").is_some()
 }
 
-/// The systems, in the order that the module notes give; with the hook its own.
+/// What runs in the ships' schedule, and the test hook. `offer` and the hook's `seat_them` are called by play_ship_flight.rs `station`.
 pub(super) fn plugin(app: &mut App) {
-    let playing = in_state(AppState::Playing);
-    app.add_systems(Update, offer.after(ship_flight::station).before(update_player).before(triggers::hints::prompt_set)
-            .run_if(playing.clone().and(any_with_component::<Station>)))
-        .add_systems(ships::ShipsUpdate, (keep, view).chain().after(ship_flight::fly).run_if(playing.clone()));
+    app.add_systems(ships::ShipsUpdate, (keep, view).chain().after(ship_flight::fly).run_if(in_state(AppState::Playing)));
     if let Some(seating) = Seating::from_env() {
-        app.insert_resource(seating).add_systems(Update, seat_them.after(weapon_pickups::use_target).before(ship_flight::station).run_if(playing));
+        app.insert_resource(seating);
     }
 }
 

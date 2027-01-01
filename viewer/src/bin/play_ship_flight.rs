@@ -5,6 +5,7 @@
 //! (play_ship_seats.rs, #983). A change of character leaves him there and his ship hanging in the air (`hover`).
 use super::*;
 use super::ship_kit::Model;
+use bevy::ecs::system::SystemParam;
 use bf_viewer::ship_rooms::jets::Flight;
 use std::sync::Mutex;
 
@@ -352,14 +353,46 @@ fn frame_of(root: Entity, s: &Station, at: &Transform, drawn: &Query<&GlobalTran
     if root == s.frame { *at } else { under().map_or(*at, |local| at.mul_transform(local)) }
 }
 
+/// The use button at the large ships' seats: after the test hook's turn (play_ship_seats.rs `seat_them`) the pilot's seat (`pilots_seat`), then the others
+/// (its `offer`). They are calls from here, not systems of their own: bevy orders a schedule anew for each system that is added to it, piped ones too, and
+/// with one more in `Update` about a third of the others there changed places with each other (`BF_SCHEDULE_DUMP`). The two share the player, the prompt and
+/// the stations, so each takes its own from a `ParamSet`. The commands are outside it: it doesn't pass on to bevy, which sets its sync points by that, that
+/// it has any.
+fn station(mut commands: Commands, mut seats: ParamSet<(PilotsSeat, ship_seats::Offer)>) {
+    ship_seats::seat_them(&mut seats.p1());
+    pilots_seat(&mut commands, seats.p0());
+    ship_seats::offer(seats.p1());
+}
+
+/// What the pilot's seat reads and changes (`pilots_seat`), but for its commands.
+#[derive(SystemParam)]
+struct PilotsSeat<'w, 's> {
+    pilot: ResMut<'w, Pilot>,
+    player: ResMut<'w, Player>,
+    squad: ResMut<'w, Squad>,
+    panel: ResMut<'w, UsePanel>,
+    time: Res<'w, Time>,
+    stations: Query<'w, 's, (Entity, &'static Station, &'static mut Transform)>,
+    frames: Query<'w, 's, &'static GlobalTransform>,
+    keys: Res<'w, ButtonInput<KeyCode>>,
+    tr: Option<Res<'w, triggers::Triggers>>,
+    blocks: driving::Blocks<'w>,
+    exit: vehicles::GetOut<'w, 's>,
+    ctl: Res<'w, vehicles::VehicleControl>,
+    first: Res<'w, first_person::FirstPerson>,
+    targets: Option<ResMut<'w, usables::Usables>>,
+    ships: Query<'w, 's, &'static mut ships::Ship>,
+    /// the use button was down last frame
+    was_down: Local<'s, bool>,
+    airborne: Query<'w, 's, (), With<Airborne>>,
+    hovering: Query<'w, 's, &'static Hovering>,
+}
+
 /// Offer the normal use hold beside the seat. The pad and its bridge take separate holds, with a release in between. In the two crewed ships it is the
 /// pilot's seat as long as no other is nearer (play_ship_seats.rs `pick`), and the one who was left at the controls has them again as soon as he is the player.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn station(mut commands: Commands, mut pilot: ResMut<Pilot>, (mut player, mut squad): (ResMut<Player>, ResMut<Squad>), mut panel: ResMut<UsePanel>, time: Res<Time>,
-           mut stations: Query<(Entity, &Station, &mut Transform)>, frames: Query<&GlobalTransform>,
-           keys: Res<ButtonInput<KeyCode>>, tr: Option<Res<triggers::Triggers>>, blocks: driving::Blocks,
-           mut exit: vehicles::GetOut, (ctl, first): (Res<vehicles::VehicleControl>, Res<first_person::FirstPerson>), mut targets: Option<ResMut<usables::Usables>>,
-           mut ships: Query<&mut ships::Ship>, mut was_down: Local<bool>, (airborne, hovering): (Query<(), With<Airborne>>, Query<&Hovering>)) {
+fn pilots_seat(commands: &mut Commands, seat: PilotsSeat) {
+    let PilotsSeat { mut pilot, mut player, mut squad, mut panel, time, mut stations, frames, keys, tr, blocks, mut exit, ctl, first, mut targets, mut ships,
+                     mut was_down, airborne, hovering } = seat;
     let dt = frame_dt(&time);
     let pressed = exit.key(paused()) || (!exit.cursor_up() && tr.as_ref().is_some_and(|t| t.pad_press(vehicles::VB_X)));
     let down = keys.pressed(KeyCode::KeyE) || tr.as_ref().is_some_and(|t| t.button(vehicles::VB_X)) || test_use(player.sim_time);

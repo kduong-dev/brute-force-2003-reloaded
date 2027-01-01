@@ -99,6 +99,9 @@ with it off, and the pilot wasn't drawn.
 * `viewer/src/ship_rooms/seats.rs`: where a seat is, who can sit down there and where he stands who gets up. `viewer/src/bin/play_ship_seats.rs`: who sits
   where, the prompt and the button (`offer`, in `Update` before the characters step), keeping each in his seat after the ship has moved (`keep`) and the
   picture from his eyes (`view`), both in `ShipsUpdate`. `play_ship_flight.rs`: the pilot's seat and the hovering (`station`, `hover`).
+* In `Update` there is no system more than before: `offer` and the test hook (`seat_them`) are calls from `station`. With one more there about a third of
+  the others changed places with each other, and with the two piped on to it others did. `BF_SCHEDULE_DUMP=1` gives every schedule the systems it had, in
+  their order, but for `ShipsUpdate`, where `hover`, `keep`, `view` and the pilot's HUD are new.
 * A sitter counts as a vehicle's rider for the AI, the shots and the HUD (play_vehicle_riders.rs `rides`).
 
 ### Test hook
@@ -143,6 +146,10 @@ At 15 frames a second in captures (`BF_CAPTURE`), on flat with `BF_PHOENIX=60,0`
 * **The round's end** of a squad deathmatch (`BF_MATCH=5,3,0,0,1 BF_MATCH_ROUND=6`) with the player at the controls in the air and three mates seated: he is
   released as before, and all four stand at their start points in the next round.
 * **Placed by the map editor** turned 30 degrees: the same.
+* **The rest of the game**: the hummer, the attack chopper, a change of character in that and the transport chopper, each driven or flown in both views, on
+  foot and with the squad in both, P on the run, and both Shrikes flown: 2,940 pictures against the build from before the seats, the same to the pixel but
+  for 49 of a Shrike flown with the first-person view on, where a mate who stood at the follow camera was see-through and is whole now ("Nobody fades before
+  him").
 * **Unit tests** in play_ship_seats.rs: the hold and the press, the nearest free seat, a pilot left in his seat and taken up again, his place in a turned
   ship, the hook; in play_ship_flight.rs the free look's ends.
 
