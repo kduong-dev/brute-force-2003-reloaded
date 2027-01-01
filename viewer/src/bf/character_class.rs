@@ -1496,6 +1496,16 @@ pub const CONFED_MARINE: Class = Class {
 /// a member type of its own for each seat a squad gives it (own_types.rs `own_types`).
 pub const CLASSES: [&Class; 12] = [&KINGMAN, &SUBVERSIVE, &RED_HAND, &TERRORIST, &SUPERMUTANT, &MOLOTOV, &UGLY, &FILTHY, &CONFED_MARINE, &GONZALES, &STOUT, &COGBURN];
 
+/// What the classes carry of the ammo of `ammo_type`, as (ammo item, rounds): the first class ammo
+/// item (`Class::ammo`, in `CLASSES`' order; every class that carries an item carries the same
+/// count) that `type_of` gives that type (an item's h_e5f51266, from its record). 11mm 25, High ROF
+/// 120, Sonic 100, Particle 100, Shotgun 40 and Bio 60; None for a type no class carries (Rail,
+/// Cutter, Rocket, Energy). What Reloaded tops its own squads' stores up with (play_inventory.rs
+/// `top_up_dry_guns`, #813).
+pub fn class_ammo(ammo_type: i64, type_of: impl Fn(u32) -> Option<i64>) -> Option<(u32, i64)> {
+    CLASSES.iter().filter_map(|c| c.ammo).find(|&(item, _)| type_of(item) == Some(ammo_type))
+}
+
 /// A class's seat in a squad (`Squad::members`): the place round the radar it takes there, and
 /// why. The slot is the squad's, not the class's: the same character may sit at the top of one
 /// squad and at the right of another, so a seat that isn't the class's home is a type of its own

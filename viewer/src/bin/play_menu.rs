@@ -477,13 +477,15 @@ impl Menu {
         // `<character>` archetype the match plays) or Reloaded's own 20..33 (its deathmatch type's key,
         // own_types.rs `DEATHMATCH`: a class's own, a tuned one's, #832, #843);
         // squad deathmatch gives the player's team's squad
-        // first, the other team's second, whichever team they joined on the join page)
+        // first, the other team's second, and the team joined, whose start points the squads take,
+        // #798)
         rules.squads = if self.kind == LEVEL_DEATHMATCH {
             rules.character_type = multiplayer::deathmatch_character(t.member, characters);
             // (the team the player joined, which its side is, #852: play_damage.rs `deathmatch_side`)
             rules.color = Some(t.color);
             [None, None]
         } else {
+            rules.team = t.team % 2;
             let (mine, other) = if t.team % 2 == 1 { (t.squads[1], t.squads[0]) } else { (t.squads[0], t.squads[1]) };
             [Some(mine), Some(other)]
         };
@@ -4101,6 +4103,14 @@ mod tests {
         let rules = menu.rules(&characters);
         assert_eq!((rules.character, rules.character_type), (Some(3), None), "squad deathmatch: the member's place, no dm type");
         assert_eq!(rules.squads, [Some(0), Some(1)]);
+        assert_eq!(rules.team, 0, "Team 1");
+        // (#798: Team 2's squad first, and its team carried, whose start points it takes)
+        menu.teams.team = 1;
+        let rules = menu.rules(&characters);
+        assert_eq!((rules.squads, rules.team), ([Some(1), Some(0)], 1));
+        // (a deathmatch has no squad team: its colour is its team)
+        menu.kind = LEVEL_DEATHMATCH;
+        assert_eq!(menu.rules(&characters).team, 0);
     }
 
     /// A map's `Return` is spent as the menu opens on it (#310 review): a later way into the menu

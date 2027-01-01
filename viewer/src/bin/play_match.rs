@@ -128,6 +128,12 @@ pub struct Rules {
     /// player's team then the other's; None for no squad (a deathmatch: its join page picks the
     /// single character)
     pub squads: [Option<usize>; 2],
+    /// the squad deathmatch team the player joined, 0 for Team 1 and 1 for Team 2 (the join page's
+    /// Select Team, play_multiplayer_menu.rs `Teams::team`; `BF_MATCH`'s sixth value): the player's
+    /// squad starts on that team's points and the other squad on the other's (play_bots.rs
+    /// `start_match`, #798: the game puts member M of team T on `start_point<T><M>`, FUN_000884b0),
+    /// the sides swapping each round as before. A deathmatch has none (`color` is its team)
+    pub team: usize,
 }
 
 /// The deathmatch teams' names in game-options' `<team-color>` order, the join page's Select Team
@@ -362,7 +368,8 @@ impl Rules {
     /// (`"0.05,-"` is three seconds and no score limit). The front end doesn't set it;
     /// `start_loading` inserts the screen's rules. A third value is the bots (`Rules::bots`: in a
     /// deathmatch on an arena that many bots, each the default, `Bot::default`; elsewhere that
-    /// many bot squads).
+    /// many bot squads), a fourth and fifth the two teams' squads (`Rules::squads`), a sixth the
+    /// player's team in a squad deathmatch (`Rules::team`, #798).
     pub fn parse(spec: &str) -> Rules {
         let mut parts = spec.split(',');
         let minutes = parts.next().unwrap_or_default().trim().parse::<f32>().ok().filter(|m| *m > 0.0);
@@ -372,7 +379,10 @@ impl Rules {
         // Feral Hunting Pack's squad against the Shrike Raiders', "1,5,0,0,1" Brute Force's against
         // the Feral Hunting Pack's)
         let squads = [parts.next().and_then(|v| v.trim().parse().ok()), parts.next().and_then(|v| v.trim().parse().ok())];
-        Rules { time_limit: minutes.map(|m| m * 60.0), score_limit: score, bots, squads, ..Rules::default() }
+        // (the sixth value is the team the player's squad is on, 0 for Team 1 or 1 for Team 2:
+        // "1,5,0,0,1,1" puts Brute Force on Team 2's points; anything else is Team 1, #798)
+        let team = parts.next().and_then(|v| v.trim().parse().ok()).filter(|&t| t == 1).unwrap_or(0);
+        Rules { time_limit: minutes.map(|m| m * 60.0), score_limit: score, bots, squads, team, ..Rules::default() }
     }
 
     /// The rules a start takes: `BF_MATCH`'s where it is set (a map started with `BF_MAP`), else
@@ -1142,6 +1152,12 @@ mod tests {
         // (the two teams' squads, the squad page's picks)
         assert_eq!(Rules::parse("1,5,0,1,2").squads, [Some(1), Some(2)]);
         assert_eq!(Rules::parse("1,5").squads, [None, None]);
+        // (the sixth value is the player's team, #798: 1 for Team 2, anything else Team 1)
+        assert_eq!(Rules::parse("1,5,0,1,2,1").team, 1);
+        assert_eq!(Rules::parse("1,5,0,1,2,0").team, 0);
+        assert_eq!(Rules::parse("1,5,0,1,2").team, 0);
+        assert_eq!(Rules::parse("1,5,0,1,2,2").team, 0, "no such team");
+        assert_eq!(Rules::parse("1,5,0,1,2,x").team, 0);
         assert_eq!(Rules::parse("0.5,10,2").bots, 2, "two bot squads (play_bots.rs)");
         assert_eq!(Rules::parse("0.5,10,x").bots, 0, "nothing it can read: none");
         assert!(!Rules::parse(",").any(), "neither: an open match");
