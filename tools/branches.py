@@ -297,6 +297,8 @@ def build_and_test(slot, names):
         git("checkout", "--quiet", "--detach", commit, cwd=tree)
         # a slot another tree used last can hand back that tree's library as fresh (CLAUDE.md, "Building")
         (tree / "viewer/src/lib.rs").touch()
+        # ... and its build script's output, an exe without the manifest of its own branch (#1058)
+        (tree / "viewer/build.rs").touch()
         log, good = logs / f"{slot}-{name.replace('/', '-')}.log", True
         with open(log, "w", encoding="utf-8") as f:
             for args in (["build", "--bins"], ["test", "--no-fail-fast", "--lib", "--bin", "bf_play"]):
