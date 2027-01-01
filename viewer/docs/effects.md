@@ -160,7 +160,11 @@ areas, a teammate took what an enemy takes). What the demo does with it:
   FUN_0022c4d0); so are a breaking object's effect's, its killer's (FUN_00156300 hands the object's
   +0xdc / +0xe4 to the effect's +0xcc / +0xd4, #492), to the characters and to the objects
   (`Scenery::area_at_work`'s `by`), so an explosion chain keeps the attacker who started it; the
-  others' (a grenade's, a test hook's, an object killed by nobody) have none;
+  others' (a grenade's, a test hook's, an object killed by nobody) have none. A grenade's has none in
+  the game too (#916): the world's update makes the weapon blast from the whole hit, thrower included,
+  and the effect from its type and place alone (FUN_000d9a20, 0xd9cdc and 0xd9cf3), the effect's
+  constructor sets the two fields to 0, and only the skills' spawner (FUN_0013e600) and FUN_00156300
+  ever fill them. So a kill by a Molotov's cloud is credited to nobody ([grenades](grenades/README.md));
 * a character takes it through its own damage handler (0x125600, `damage::Hit`): its **difficulty
   step** (STANDARD: the squad x0.6, enemies x1.4; none on the multiplayer maps), its skill's and its
   modifiers' factors, and its **factor for the damage type** (`CharacterType::vulnerability`, the
