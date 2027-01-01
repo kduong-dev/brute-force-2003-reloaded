@@ -6,6 +6,10 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ## [Unreleased]
 
+### Fixed
+
+- At the start of a match, a replayed one and squad deathmatch's next round, the gun-switch sounds play and the weapon panel lists your guns with their names, as in the original. Coming back after a death in a deathmatch lists them too, without the sounds.
+
 ## [0.2.2] - 2027-01-01
 
 Menus, profiles and fixes: a Profile tab in Options, names typed on your keyboard, and bots that keep off

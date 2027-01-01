@@ -94,6 +94,40 @@ disconnect" and "[Y] to reprogram" row, a hint line as the use prompt is: the pr
 Ammo, the switch hint and the crosshair's
 size and hiding: see **Ammo, reload and the crosshair** below.
 
+**The weapon panel at a character's start** (#938; `play_weapon_panel.rs`, `play_hud.rs`). The game's
+panel has a row for each of two guns, and a row that changes state plays a switch's sound (its update
+0xcb970, the setter FUN_000cbec0: e1e97460 in hand, ff820fda holstered) and starts the list's and the
+name's timers. So at a match's start (a replayed one's and the pause menu's RESTART too) and at squad
+deathmatch's next round the controlled character makes both sounds in one step, with no switch animation,
+and both rows show with their names: the other gun's row for 2.0 s and the held gun's name for 3.0 s, each
+fading over its last half second (alpha min(1, 2 x seconds left), squared; FUN_000cc710 and 0xcc310). A
+deathmatch's respawn lists the guns the same way with no sound. A character with one gun plays its draw
+alone (inferred: no take has one), and an empty slot's stand-in has no row. It opens on the first step the
+world runs, so not under the LOADING cover. Bots and AI squad members play nothing (FUN_000bb220), and a
+switch or a hand-over ends a start's list. A campaign level's start, a checkpoint load, a squad member's
+return and a map started with `BF_MAP` alone play as before: they aren't settled.
+
+* **The times** are the full screen's (FUN_000cb580's +0x60 and +0x64): Reloaded draws one view, and a
+  switch's list in `todo/71-saryl-99` take02 goes 2.0 s after the draw. The squad deathmatch takes are split
+  screen, so theirs go sooner: in `todo/800-sdm-round` take01 the second gun's row is gone by 1.5 s after
+  the cut and the name by 2.5 s, which fits the half view's 1.4 and 2.4 (+0x68 / +0x6c).
+* **The sounds in the takes:** both within 0.1 s of the cut at a next round and a replayed match
+  (`todo/800-sdm-round`) and at a deathmatch's start and replay (`todo/dm-bots` D1 10.54 s, D6b 10.93 s);
+  none at a deathmatch's respawns (D2a 16.12, 35.32 and 56.52 s, D2b 21.12 s); none found at a mission's
+  start (`todo/232` take01 e34, take02 m01a).
+* **Not done:** the game brings a row that isn't the held gun's up at 5 a second as a list opens (0xcc310:
+  Reloaded's lists open at once, a start's as a switch's), lists the guns while the item list is open
+  (FUN_000cc710, read only), and plays ff820fda at a deathmatch death, as the rows find no gun
+  (`todo/dm-bots` D2a 9.92, 29.10 and 50.38 s). A switch's list still shows for 2.5 s and goes at once.
+* **Checked** with `BF_SOUND_LOG` and `BF_CAPTURE` (15 fps): `BF_MAP=sdm_e34 BF_MATCH=5,3,0,0,1
+  BF_MATCH_ROUND=2` plays both at 0.07 s and at the next round's 6.07 s, and its frames differ from
+  v0.2.2's only in the panel, for the 3 s after each; `BF_MATCH=5,1,0,0,1 BF_RESULTS_PRESS=a@1` plays both
+  again at the replayed match's start; `BF_MAP=mp1 BF_DEATHMATCH=1 BF_MATCH=5,- BF_BOTS=flint:blue
+  BF_TEAM=red BF_TEST_HURT="tex,1000:by=npc1,1.5"` lists both guns at the respawn (7.60 s) with no sound;
+  `BF_MATCH=5,-,0,3,0` (the Seer Priest, one gun) plays e1e97460 alone. A mission's start (the tutorial
+  with and without its script, m01_a, e34), a switch (`BF_TEST_SWITCH`) and a pickup (`--test ...
+  BF_TEST_SWAP`) give the same frames and sounds as v0.2.2.
+
 **The HUD when the controlled character dies** (#86; `play_hud_fade.rs`, `play_hud.rs`). Three of the
 game's HUD widgets fade out when their character is dead, by one rule: the bars panel (the health and
 stamina box, widget 0xb83c0), the weapon panel (0xcc710) and the item box (0xabc60, **The item box and

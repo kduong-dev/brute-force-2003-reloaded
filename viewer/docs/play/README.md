@@ -44,7 +44,7 @@
 **Sections**
 
 * [Test map (`cargo run --bin bf_play -- --test`)](test-map.md)
-* [Health, HUD, locomotion, weapons and sounds: the squad's health and deaths, the HUD's frame, textures and parts, the HUD's fade at the controlled character's death (#86)](health-and-hud.md)
+* [Health, HUD, locomotion, weapons and sounds: the squad's health and deaths, the HUD's frame, textures and parts, the HUD's fade at the controlled character's death (#86), the weapon panel at a character's start (#938)](health-and-hud.md)
 * [The screen's depth of field: the scope's blur and the low-health blur (#38)](depth-of-field.md)
 * [Locomotion: root motion, the standing heading (#294), jumping](locomotion.md)
 * [The arm that aims (#952): the Shadoon's right arm goes to the crosshair by itself, swung from the shoulder, his spine left to the clip and his feet to the view, as the game aims everyone; his side steps and his backing off as he fires on the move, with the one clip his set lacks put together; which types, the rule, `BF_ARM_AIM_LOG`](arm-aim.md)

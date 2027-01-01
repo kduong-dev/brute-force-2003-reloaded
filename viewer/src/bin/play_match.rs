@@ -617,6 +617,8 @@ fn next_round(commands: &mut Commands, player: &mut Player, squad: &mut Squad, s
     (fresh.grenades, fresh.medkits, fresh.medkit_kind, fresh.others, fresh.stocked, fresh.item) = (vec![], 0, 0, vec![], false, None);
     fresh.rig = camera::Rig::default();
     fresh.sim_time = clock;
+    // (#938) the new character's weapon panel opens at the cut with both switch sounds (todo/800's takes)
+    fresh.panel_due = Some(weapon_panel::Start::Loud);
     take_body(player, commands);
     *player = fresh;
     let mut respawned = vec![];
@@ -1132,6 +1134,9 @@ mod tests {
         assert_eq!(squad.0[1].team, damage::BOT_TEAMS[0]);
         assert!(squad.0[1].npc.is_some_and(|n| n.id == 9 && n.fight), "the enemy still fights");
         assert!(std::iter::once(&player).chain(squad.0.iter()).all(|u| u.sim_time == 9.0), "one clock, the latest");
+        // (#938) the controlled character's panel opens at the cut with both sounds, nobody else's
+        assert_eq!(player.panel_due, Some(super::super::weapon_panel::Start::Loud));
+        assert!(squad.0.iter().all(|m| m.panel_due.is_none()));
     }
 
     /// `BF_MATCH`'s two limits: minutes in seconds, `-` or 0 for none.
