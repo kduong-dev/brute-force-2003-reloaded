@@ -6448,10 +6448,30 @@ None of its own. `BF_TEST_HURT=<who>,<amount>,<s>` ([chatter.md](../chatter.md))
 
 #### Verified
 
-**Not built and not run yet**: written while every build slot was taken. To be run are the unit tests `whoever_is_at_the_controls_is_met_in_his_seat`, `everyone_in_a_vehicle_is_hit_alike` (the driver, each rider,
-either chopper's pilot and the transport's chairs, hit from both sides and from behind, lose the same) and `a_death_at_the_controls_ends_the_ride_once_it_is_down` in play_vehicles.rs,
-`whoever_is_drawn_in_a_seat_is_hit_there` in play_vehicle_seated.rs, `a_shot_at_someone_in_it_passes_the_hummer` in play_vehicle_ai.rs, `a_damage_sphere_finds_a_pilot_in_his_seat` in play_triggers.rs and
-`the_pieces_keep_clear_of_each_other` in play_flight_hud.rs; and in the game a driver and a pilot shot at, and dead at the controls on the ground and in the air.
+In captures at 15 frames a second with `BF_COMBAT_LOG=1 BF_VEHICLE_LOG=1`. "Before" is the build without the rule.
+
+* **An enemy shoots at the driver** on sdm_e10 (`BF_MAP=sdm_e10 BF_TEST_MOVE_OBJECT=fv_hummer_0,0,20.2,-23,99.6 BF_TEST_GOTO=14,-26,14,-26 BF_TEST_GO_AT=100
+  BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_NPC="0.5,brutus,enemy,fight,18,-9"`, with `-- --test`). Before, 33 shots took the hummer from 100 hit points to 48.9 and him nothing. Now 18
+  take him from 115 to 0 in 17 s, 3 to 7 at a time, and the hummer nothing; he comes out dead at his door, and the ride is over.
+* **On a map made on the flat floor** (`BF_MAP=flat BF_TEST_GOTO=5.6,0,5.6,0 BF_TEST_PLACE=0.5,hummer,8,0 BF_TEST_VEHICLE_ENTER=2,vehicle:0 BF_TEST_NPC=3,brutus,enemy,fight,8,14`,
+  with `-- --test`): 22 hits in 17 s, as many as at somebody on foot at the same place.
+* **The driver killed** on the way with three mates aboard (`BF_TEST_HURT=tex,2000,8`), and an AI driver, who was left at the wheel for a rider (`BF_TEST_COMMAND=7.5:brutus`): the
+  hummer rolls out, and everyone gets out.
+* **A pilot killed**. The attack chopper's (`BF_MAP=sdm_e10 BF_TEST_VEHICLE_ENTER=1.0,fv_chopper_2 BF_TEST_PILOT="2.5,1,0,0;6.5,0,0.5,0" BF_TEST_HURT=tex,2000,8`): it falls, and his
+  body comes out where it lands. On the ground he comes out at its side. The transport's with three mates in its chairs (`BF_MAP=flat BF_TEST_PLACE="0.5,transport chopper,5,0"
+  BF_TEST_WARP=2,tex,5,-2.9,0,0.5 BF_TEST_USE=3,0.6 BF_TEST_PILOT="12,1,0,0;15,0,0.4,0" BF_TEST_HURT=tex,2000,19`), as the player and as the AI he is once the player is a passenger
+  (`BF_TEST_COMMAND=17:brutus`): it falls, and they all get out where it comes down.
+* **What spares him still**: a hummer destroyed with riders aboard (`BF_TEST_VEHICLE_DAMAGE=5,500,10`) takes nothing from him and 12 to 15 from each of them, and a chopper set down hard
+  nothing from anybody, both as before.
+* **Fire and a pound beside the hummer** (`BF_TEST_EFFECT="5,h_1a256542,8,2.2;8,h_ece33110,10.5,0"`): the riders lose what they lost before, and he 33 of his 115.
+* **In sludge** 1.0 m deep he dies 4.7 s after he got in. The ride ends there, and the sludge kills the three who get out into it; before, it killed one of them, after 7 s, and the ride
+  went on. In 1.9 m all four are dead after 2.8 s; before, the three riders after 2.7 to 3.4 s.
+* **The rest of the game**: of the fifteen scenes of [ship-seats.md](ship-seats.md#verified) the hummer's, on foot and in the Shrikes are the same to the pixel, and the choppers' but for the
+  strip with the pilot's own bars.
+* **Unit tests**: `whoever_is_at_the_controls_is_met_in_his_seat`, `everyone_in_a_vehicle_is_hit_alike` (the driver, each rider, either chopper's pilot and the transport's chairs, hit from both
+  sides and from behind, lose the same) and `a_death_at_the_controls_ends_the_ride_once_it_is_down` in play_vehicles.rs, `whoever_is_drawn_in_a_seat_is_hit_there` in play_vehicle_seated.rs,
+  `a_shot_at_someone_in_it_passes_the_hummer` in play_vehicle_ai.rs, `a_damage_sphere_finds_a_pilot_in_his_seat` in play_triggers.rs and `the_pieces_keep_clear_of_each_other` in
+  play_flight_hud.rs.
 
 #### Guessed, not done, found
 
