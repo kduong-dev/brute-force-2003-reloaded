@@ -6,6 +6,10 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ## [Unreleased]
 
+### Fixed
+
+- The main menu's description of CAMPAIGN no longer speaks of a System Link network: it now reads "host/join a session over a network".
+
 ## [0.2.2] - 2027-01-01
 
 Menus, profiles and fixes: a Profile tab in Options, names typed on your keyboard, and bots that keep off

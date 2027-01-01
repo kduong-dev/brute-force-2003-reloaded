@@ -9,8 +9,15 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   2 s), with the selected word white over a faint, larger echo, and its description beside the
   logo. CAMPAIGN leads to the campaign path, MULTIPLAYER to a submenu of DEATHMATCH and SQUAD
   DEATHMATCH (below), EDITOR to the map editor's own menu (#309, below), OPTIONS to the settings
-  (#507, below), CREDITS to the credits. **This is not the game's list.** The game's main menu is CAMPAIGN,
-  DEATHMATCH, SQUAD DEATHMATCH, OPTIONS, CREDITS (game-options `h_f228042f`, take01), with
+  (#507, below), CREDITS to the credits. **CAMPAIGN's description** is the game's (h_f35a957d), its
+  line breaks made spaces and its Xbox words Reloaded's (#793, the product owner's D2; `play_menu.rs`
+  `main_about`, `play_multiplayer_menu.rs` `reloaded_words`): "Create a campaign, start an
+  instant-action campaign, resume an in-progress campaign, or host/join a session over a network,
+  of up to 4 players." (the game's "over a System Link network"). CREDITS' is the game's as it is, and
+  the other three are Reloaded's own (test `the_main_menu_says_reloaded_words`; shots with
+  `BF_MENU_SCREEN=main BF_MENU_PICK=0..4 BF_MENU_SHOT=<png>`). **This is not the game's list.** The
+  game's main menu is CAMPAIGN, DEATHMATCH, SQUAD DEATHMATCH, OPTIONS, CREDITS (game-options
+  `h_f228042f`, take01), with
   DEATHMATCH and SQUAD DEATHMATCH leading to its mode panels. The demo departs from it twice, both
   the product owner's choices: it groups the two deathmatch modes under MULTIPLAYER (#310), and it
   adds EDITOR (#193). Both are the demo's own entries, below.
@@ -765,10 +772,12 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     * **The next round** (FUN_00088980, when the countdown runs out): a cut to black and a linear
       1.0 s fade from it (FUN_00069780 from 0x88320, `mission::Fade::start_now`), control back from
       that frame (the cutscene bit cleared, 0x88a11). Every character is taken away and made again
-      at full health with its loadout and nothing more (FUN_00088b70 empties the squad's store: the
-      grenades, medkits and items picked up go, and the ammo reserve is stocked again from the
-      loadout, `ammo::Reserve::restock`), on swapped sides (below); each player keeps the member it
-      controlled. The world is swept as FUN_00088cf0 sweeps it (each module's `round_sweep`, from
+      at full health (its type's hit points at once, before its body is loaded, so the radar's
+      portraits flash nothing, #796: play_match.rs `fresh_hit_points`,
+      [play/radar.md](play/radar.md)) with its loadout and nothing more (FUN_00088b70 empties the
+      squad's store: the grenades, medkits and items picked up go, and the ammo reserve is stocked
+      again from the loadout, `ammo::Reserve::restock`), on swapped sides (below); each player keeps
+      the member it controlled. The world is swept as FUN_00088cf0 sweeps it (each module's `round_sweep`, from
       play_match.rs `restart_world`): the bodies, the dropped guns still counting down (`Vanish`),
       the grenades thrown, every mine placed or live (an inventory grenade with +0x1bc bit 1: a
       disarmed Sentry stays), every bolt and missile, and the blasts and gas clouds still going (the
