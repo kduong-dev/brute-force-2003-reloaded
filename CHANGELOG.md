@@ -6,6 +6,11 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ## [Unreleased]
 
+## [0.2.2] - 2027-01-01
+
+Menus, profiles and fixes: a Profile tab in Options, names typed on your keyboard, and bots that keep off
+edges, out of pits and off teleporter pads they don't mean to take.
+
 ### Added
 
 - Options has a new Profile tab. Its Profile Options lists your saved profiles, as in the original, so you can change any of them, or make a new one, without switching to it. Before, a profile's Trigger, Thumbstick and Vibration settings could only be set as you made it.
@@ -55,6 +60,17 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 - Deathmatch bots now walk round a teleporter pad they aren't using, in a fight too. Before, one could step on it by accident and end up across the map, and on mp2 bots went down by the pad on the plateau and came straight back up. A bot with no other way out, as behind mp6's pads, still goes by the pad.
 - A deathmatch bot that a teleporter pad doesn't carry steps off and back on sooner, and after 8 seconds goes another way.
 - On mp7, a deathmatch bot no longer gets stuck in the gap between two rock spikes on the west floor.
+
+### Known issues
+
+- **Only the European (PAL) disc is supported.** A Japanese/Asian disc imports with a warning, but its
+  menu text comes out garbled. US discs haven't been tested.
+- English only, for both text and voices.
+- On foot, you play with a keyboard and mouse. A gamepad works in the menus, the hummer and turrets,
+  but not on foot yet.
+- No online play, and no split-screen yet. Matches are you against bots.
+- The exe isn't signed, so Windows SmartScreen warns you the first time: click "More info", then
+  "Run anyway".
 
 ## [0.2.1] - 2026-12-25
 
@@ -333,7 +349,8 @@ drivable hummer, a flyable chopper, a first-person view, new squads and characte
   are missing scripted events, enemies or effects. The
   [open issues](https://github.com/kduong-dev/brute-force-2003-reloaded/issues) list what's known.
 
-[Unreleased]: https://github.com/kduong-dev/brute-force-2003-reloaded/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/kduong-dev/brute-force-2003-reloaded/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/kduong-dev/brute-force-2003-reloaded/releases/tag/v0.2.2
 [0.2.1]: https://github.com/kduong-dev/brute-force-2003-reloaded/releases/tag/v0.2.1
 [0.2.0]: https://github.com/kduong-dev/brute-force-2003-reloaded/releases/tag/v0.2.0
 [0.1.0]: https://github.com/kduong-dev/brute-force-2003-reloaded/releases/tag/v0.1.0
