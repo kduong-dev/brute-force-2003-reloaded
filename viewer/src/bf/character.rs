@@ -3988,8 +3988,9 @@ pub struct Character {
     /// squad's models exactly the eleven bones of the motion set's `<collision>` list have one
     /// (Bip01, Spine2, Head, thighs, calves, upper arms, forearms): the bodies FUN_00114010
     /// makes a character's hit parts of (FUN_00114d00 builds each from the part's node), which
-    /// a shot strikes (FUN_00115000 gives the part's bone)
-    pub part_collision: Vec<Vec<[Vec3; 3]>>,
+    /// a shot strikes (FUN_00115000 gives the part's bone). Shared, for the parts held as posed
+    /// each frame for the AI's muzzle corridors (play_damage.rs `HeldParts`, #923)
+    pub part_collision: Arc<Vec<Vec<[Vec3; 3]>>>,
     /// per bone, its part's collision surface's mass centre in the bone's frame (the .ipn compact
     /// surface's header, `collision::mass_centre`), None for a part without one: a ragdoll's
     /// hit-part body turns about it, as Ipion puts a body's core there (#259)
@@ -4149,7 +4150,7 @@ impl Character {
             .or(if face_anims.is_empty() { None } else { Some(0) });
         let face = FaceTable::build(game, &bones, &face_anims, face);
         Ok(Character { bones, parent, bind_rows, bind_pos, parent_point, child_point,
-                       inverse_bind, geosets, anims, face_anims, default_face, face, hardpoints, part_collision, part_mass_centre, part_spheres, bounds })
+                       inverse_bind, geosets, anims, face_anims, default_face, face, hardpoints, part_collision: Arc::new(part_collision), part_mass_centre, part_spheres, bounds })
     }
 
     /// Index of the animation whose (hashed) name is `script`, e.g. "Sc_w1_run".

@@ -1,5 +1,6 @@
 //! The game's files at the start (#762, viewer/docs/game-files.md): `check`, which `main` makes
-//! before anything is read, and what a player's run does when the files aren't there or don't read: the
+//! before anything is read (a player's run looks on the boot's thread instead, #872), and what a player's
+//! run does when the files aren't there or don't read: the
 //! first-run setup (#801, play_setup.rs, viewer/docs/setup.md), which copies them from the player's disc
 //! (#763's import, viewer/docs/import.md) in the place of #762's message.
 //!
@@ -49,6 +50,8 @@
 //!  * `BF_IMPORT_SHOTS=<folder>` (play_setup.rs `SHOTS_HOOK`): the setup saved as it goes. A run whose
 //!    setup copied the files quits once the boot has read them (as with BF_TEST_SETUP), unless BF_MENU_SHOT
 //!    is set, whose menu shot ends it.
+
+use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
 use bf_viewer::game_dir::{self, Trouble};
@@ -106,10 +109,12 @@ fn shown_in(menu_first: bool, importing: bool, env: &settings::Env) -> bool {
 }
 
 /// `main`'s check, before anything is read: a run that can't find the files and has no setup for a
-/// player (`screen_wanted`) says what is missing and exits with 1; a player's run goes on (its boot finds
-/// the same and puts the setup up). A copy that's found but lacks a part says which, a line each. A run
-/// with a hook that drives the setup (`SETUP_HOOKS`) that doesn't start on the front end has no setup: it
-/// says so and exits with 1 (#762's review: it would never quit).
+/// player (`screen_wanted`) says what is missing and exits with 1; a copy that's found but lacks a part
+/// says which (`say_gaps`). A player's run doesn't look here: its boot's thread does (play_menu.rs
+/// `boot_thread`), which puts the setup up and says the gaps, as a game folder on a network share that
+/// can't be reached holds a look some 21 s, with no window yet (#872). A run with a hook that drives the
+/// setup (`SETUP_HOOKS`) that doesn't start on the front end has no setup: it says so and exits with 1
+/// (#762's review: it would never quit).
 pub fn check(menu_first: bool) {
     if !menu_first {
         for hook in SETUP_HOOKS {
@@ -119,14 +124,20 @@ pub fn check(menu_first: bool) {
             }
         }
     }
+    if screen_wanted(menu_first) {
+        return;
+    }
     match game_dir::find() {
-        Ok(data) => {
-            for gap in game_dir::gaps(&data) {
-                eprintln!("game files: the copy in {} has no {}: Reloaded goes on without {}", game_dir::shown(&data.join("..")), gap.name, gap.without);
-            }
-        }
-        Err(missing) if !screen_wanted(menu_first) => fail(&Trouble::Missing(missing)),
-        Err(_) => {}
+        Ok(data) => say_gaps(&data),
+        Err(missing) => fail(&Trouble::Missing(missing)),
+    }
+}
+
+/// A line on the console for each part the copy in `data` lacks (`game_dir::gaps`): Reloaded goes on
+/// without it.
+pub fn say_gaps(data: &Path) {
+    for gap in game_dir::gaps(data) {
+        eprintln!("game files: the copy in {} has no {}: Reloaded goes on without {}", game_dir::shown(&data.join("..")), gap.name, gap.without);
     }
 }
 
@@ -171,17 +182,20 @@ pub fn unreadable(error: String) -> Trouble {
 
 /// The setup for `trouble` (what the boot found), on `screen` (play_menu.rs `Ui::screen`, the front end's
 /// 640 x 480 scaled to the window; the boot screen's pictures taken off it first), and the message on the
-/// console. Up already (the boot run again after a copy found trouble), it goes back to its first page
-/// with the trouble; a test run going on by itself says it and exits with 1 (play_setup.rs `open`).
-pub fn show(world: &mut World, screen: Entity, trouble: &Trouble) {
-    trouble.print(import::offered().as_deref());
+/// console, naming `offered`, the folder an import writes into (`import::offered`, which the boot's thread
+/// looks up with the trouble, #872). Up already (the boot run again after a copy found trouble), it goes back
+/// to its first page with the trouble; a test run going on by itself says it and exits with 1
+/// (play_setup.rs `open`).
+pub fn show(world: &mut World, screen: Entity, trouble: &Trouble, offered: Option<&Path>) {
+    trouble.print(offered);
     setup::open(world, screen, Some(trouble), None);
 }
 
 /// The setup with the image `source` named first on the command line (play_import.rs `named`), checked
-/// at once, on `screen` as `show` has it, before the boot reads anything.
-pub fn import_first(world: &mut World, screen: Entity, source: std::path::PathBuf) {
-    setup::open(world, screen, None, Some(source));
+/// at once, on `screen` as `show` has it, before the boot reads anything; `present`, the folder of the copy
+/// the boot's thread found, when there is one (#872).
+pub fn import_first(world: &mut World, screen: Entity, source: PathBuf, present: Option<PathBuf>) {
+    setup::open(world, screen, None, Some((source, present)));
 }
 
 /// Takes the setup down (the boot has read the files: play_menu.rs `finish_boot`, as the menu goes in).

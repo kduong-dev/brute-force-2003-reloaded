@@ -19,14 +19,18 @@ are both clear and posts EVT_ENEMY_SEEN about it, which draws the attack goal; i
 * **a friend in the line of fire** holds it, since #244. The head-to-head sight ray leaves
   characters out (the pair table's query, FUN_00057730, skips the object types in its mask
   0x415a1018, characters (type 3) among them), but the muzzle corridor the attack check reads
-  next does not (mask 0x415a1010): a third character in the line clears its bit and the attack
-  check refuses with reason 4. A terrorist stopped behind its buddy holds fire until one of them
+  next does not (mask 0x415a1010): a third character in the line, the player's among them, clears its
+  bit and the attack check refuses with reason 4 (its hit parts as posed are what the line meets, #923:
+  [sight-and-contacts.md](sight-and-contacts.md)). A terrorist stopped behind its buddy holds fire until one of them
   moves, and after 3.75 s of it gives the target up (EVT_SHOT_BLOCKAGE). Before #244 the demo fired
   into the friend, who took the shot at the own side's 0.7 of the damage (play_damage.rs,
   FUN_0004b9c0) without taking it as an attack (no EVT_DAMAGED_NO_ENEMIES from a friend, 0x3e8fc);
   a friend can still take a round the corridor didn't see (a shot that strays, the gun's spread,
-  a friend who steps in). The game also posts EVT_SHOT_BLOCKED_BY_FRIEND (34, FUN_0022c4d0) from
-  the instant ray of a squad AI at a squadmate, whose goals reposition the shooter; that move
+  a friend who steps in, or one the round to the hips meets while the line to the head is clear, #923). The game
+  also posts EVT_SHOT_BLOCKED_BY_FRIEND (34, FUN_0022c4d0 at 0x22c8ac-0x22c91a) **to the shooter** when a round of
+  its own, a bolt as well as an instant ray, strikes one of its squad. The squad's personalities ("Someone standing in front of you")
+  answer it with GOAL_REPOSITION_LOS_TO_TGT, a step to a point with a clear line, in Cover Me (FOLLOW, 20.1) and
+  Fire At Will (WINGMAN, 20.3), and not at all in Stand Ground (GUARD, -20.1); that move
   and h_0bb586cf's GOAL_ATTACK_REPOS are #26's (`default`'s EVT_SHOT_BLOCKAGE and
   EVT_TGT_LOST_SIGHT goal, GOAL_REPOSITION_LOS_TO_TGT, is #385's: [vary.md](vary.md). Its point is picked
   for its sight ray alone, no muzzle line is tested, and the attack goal drawn after it takes the approach
