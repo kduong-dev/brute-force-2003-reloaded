@@ -20,12 +20,12 @@ NAMES = {"build": "a build", "test": "a test run", "game": "a game run"}
 
 def note(line, powershell, folder):
     """What to tell the agent about its line, or None."""
-    if not re.search("cargo|bf_play|BF_MAP", line, re.I):
+    if not re.search("cargo|bf_|glb_viewer|BruteForceReloaded", line, re.I):
         return None
     sys.path.append(str(LAUNCHER.parent))
     from heavy import kind_of
     from shell_commands import commands
-    kinds = [kind_of(c.words, c.names) for c in commands(line, powershell, folder) if not c.heavy]
+    kinds = [kind_of(c.words) for c in commands(line, powershell, folder) if not c.heavy]
     found = [name for kind, name in NAMES.items() if kind in kinds]
     return found and (
         f"This line starts {' and '.join(found)} without tools/heavy.py, so nothing limits its threads, and the other "

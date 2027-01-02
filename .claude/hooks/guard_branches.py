@@ -4,7 +4,7 @@ It blocks a command that slips against them, and says which rule it is and what 
 - a commit of code (viewer/, but for its docs/) straight on main. Merges go on;
 - a push of the preview, of tmp/*, or of a branch that has the preview in it;
 - merging the preview into another branch, or starting a branch from it;
-- `git branch -D`, a forced push to main or a release branch, and a bare `git stash` or `git stash pop`;
+- `git branch -D`, a forced push to main or a release branch, and a bare `git stash`, `pop` or `apply`;
 - a push of a v* tag, which publishes the release, unless the product owner's yes is noted for that version (NOTES);
 - building in a slot that another worktree has taken (tools/heavy.py).
 
@@ -39,6 +39,8 @@ FOR_PREVIEW = re.compile(rf"Merge [^:]* into (the [\w ]*preview|{PREVIEW}|tmp/\S
 NOTES = "todo/release-yes.md"
 # A $(...) that stands for the branch the worktree is on
 CURRENT = re.compile(r"\$\(git (branch --show-current|rev-parse --abbrev-ref HEAD|symbolic-ref (-q )?--short HEAD)\)")
+# The names of the files that differ, a moved one's old name too: it may have been code
+NAMES = ("--name-only", "--no-renames")
 # The options with which `git branch` lists, deletes or sets up branches, and makes none
 NO_NEW = {"-a", "--all", "-r", "--remotes", "-l", "--list", "-d", "--delete", "-u", "--set-upstream-to", "--merged",
           "--unset-upstream", "--show-current", "--edit-description", "--contains", "--no-contains", "--no-merged",
@@ -98,7 +100,7 @@ class Guard:
         self.reasons = []
         self.on = {}  # worktree: the branch an earlier command of the line put it on, "" for none or an unknown one
         self.starts = {}  # a branch an earlier command made: what it starts from
-        self.added = {}  # worktree: the (folder, paths) of the line's `git add`s
+        self.added = {}  # worktree: what the line's `git add`s take, as `changed` wants it
 
     def refuse(self, rule, instead, section="Branches"):
         """Blocks the line: which rule it is against (and where CLAUDE.md has it), and what to do instead."""
@@ -181,22 +183,34 @@ class Guard:
             self.on[self.tree] = name
 
     def code_on_main(self, files):
-        """Refuses a commit on main that has code in it. `files` is a list, one to a line."""
-        code = sorted({f for f in files.splitlines() if re.match(r'"?viewer/(?!docs/)', f)})
+        """Refuses a commit on main that has code in it. `files` is what it has in it."""
+        code = sorted(f for f in files if re.match(r'"?viewer/(?!docs/)', f))
         if code:
             more = f" and {len(code) - 1} more" if len(code) > 1 else ""
             self.refuse(f"{MAIN} is the released version: code reaches it only with a release, and this commits "
                         f"{code[0]}{more} straight on it",
-                        "Commit on the ticket's own branch: git switch -c feature/<name> (or bugfix/<name>) takes the "
-                        "changes along")
+                        "Commit on the ticket's own branch: git switch -c feature/<name> (bugfix/<name>, or "
+                        "hotfix/<name> for what can't wait for the next release) takes the changes along")
+
+    def changed(self, folder, paths, new):
+        """The files under these paths that differ from the last commit, and with `new` those git doesn't know yet."""
+        if not paths:
+            return set()
+        files = git(folder, "diff", *NAMES, "HEAD", "--", *paths).split("\n")
+        if new:
+            files += git(folder, "ls-files", "--others", "--exclude-standard", "--full-name", "--", *paths).split("\n")
+        return set(files)
 
     # git's commands
 
     def git_add(self, args):
-        """Notes what a later commit of the line will have in it."""
+        """Notes what a later commit of the line will have in it. `-u` takes no new files."""
         flags, paths = split(args)
-        whole = not paths and {"-A", "--all", "-u", "--update"} & set(flags)
-        self.added.setdefault(self.tree, []).append((self.folder, [":/"] if whole else paths))
+        update = {"-u", "--update"} & set(flags)
+        if not paths and (update or {"-A", "--all"} & set(flags)):
+            paths = [":/"]
+        if not {"-n", "--dry-run"} & set(flags):
+            self.added.setdefault(self.tree, []).append((self.folder, paths, not update))
 
     def git_commit(self, args):
         """Code straight on main. A merge in progress goes on."""
@@ -204,19 +218,19 @@ class Guard:
                                    "--author --date --cleanup --trailer --fixup --squash --pathspec-from-file")
         if self.branch() != MAIN or "--dry-run" in flags or os.path.exists(os.path.join(self.place, "MERGE_HEAD")):
             return
-        files = [git(self.tree, "diff", "--cached", "--name-only")]
-        own = (self.folder, [":/"] if {"-a", "--all"} & set(flags) else paths)
-        for folder, paths in [*self.added.get(self.tree, []), own]:  # what the line adds itself isn't staged yet
-            if paths:
-                files += [git(folder, "diff", "--name-only", "HEAD", "--", *paths),
-                          git(folder, "ls-files", "--others", "--exclude-standard", "--full-name", "--", *paths)]
-        self.code_on_main("\n".join(files))
+        staged = set(git(self.tree, "diff", "--cached", *NAMES).split("\n"))
+        for added in self.added.get(self.tree, []):  # what the line adds itself isn't staged yet
+            staged |= self.changed(*added)
+        if paths and not {"-i", "--include"} & set(flags):  # `git commit FILE` takes that one only
+            staged &= self.changed(self.folder, paths, True)
+        every = [":/"] if {"-a", "--all"} & set(flags) else paths
+        self.code_on_main(staged | self.changed(self.folder, every, False))
 
     def git_cherry_pick(self, args):
         """It and `git revert` are commits too."""
         flags, revs = split(args, "-m --mainline -s --strategy -X --strategy-option")
         if revs and self.branch() == MAIN:
-            self.code_on_main(git(self.tree, "log", "--no-walk", "--format=", "--name-only", *revs, "--"))
+            self.code_on_main(git(self.tree, "log", "--no-walk", "--format=", *NAMES, *revs, "--").split("\n"))
 
     git_revert = git_cherry_pick
 
@@ -260,8 +274,10 @@ class Guard:
             self.refuse(f"{source} has the preview in it, and with it every unfinished feature: such a branch is never "
                         "pushed", f"Bring its own commits to a branch from {MAIN} (git cherry-pick), and push that")
         if force and re.fullmatch(rf"{MAIN}|release/.*", target):
+            back = ("take code back out of it, revert it on a hotfix/<name> branch and merge that" if target == MAIN
+                    else "take something back, revert it on top (git revert)")
             self.refuse(f"A forced push to {target} can drop commits that others build on",
-                        "Merge what is there (git pull), or revert on top of it, and push without force")
+                        f"Merge what is there (git pull) and push without force. To {back}")
 
     def publishes(self, version):
         """Refuses to push a version's tag unless the product owner's yes is noted for it. (A file written by
@@ -347,15 +363,15 @@ class Guard:
                 self.begins(name, rest[1] if len(rest) > 1 else "HEAD", move=False)
 
     def git_stash(self, args):
-        """A stash without a name, or the top one taken or dropped, whosever it is."""
+        """A stash without a name, or the top one taken, applied or dropped, whosever it is."""
         flags, rest = split(args, "-m --message")
-        does = rest[0] if rest else "push"
-        named = {"-m", "--message"} & set(flags) or (does == "save" and len(rest) > 1)
-        if does == "clear" or (does in ("push", "save") and not named) or (does in ("pop", "drop") and len(rest) < 2):
-            self.refuse("The stash is shared by all the worktrees, and a bare git stash, pop or drop can take another "
-                        "agent's changes", "Commit the work in progress on your branch. Or give it a name (git stash "
-                        'push -u -m "<ticket and role>"), find it (git stash list --format="%H %gs") and take it back '
-                        "by its hash (git stash apply <hash>)")
+        does = rest.pop(0) if args and not args[0].startswith("-") else "push"
+        named = {"-m", "--message"} & set(flags) if does == "push" else rest
+        if does == "clear" or (does in ("push", "save", "pop", "apply", "drop") and not named):
+            self.refuse("The stash is shared by all the worktrees, and a bare git stash, pop, apply or drop can take "
+                        "another agent's changes", "Commit the work in progress on your branch. Or give it a name (git "
+                        'stash push -u -m "<ticket and role>"), find it (git stash list --format="%H %gs") and take it '
+                        "back by its hash (git stash apply <hash>)")
 
     # The build slots
 
@@ -376,7 +392,7 @@ class Guard:
             number = re.fullmatch(r"\d", str(flags.get("--slot")))
         else:
             target = split(own, "--target-dir")[0].get("--target-dir") or command.names.get("CARGO_TARGET_DIR")
-            number = kind_of(words, command.names) and re.search(r"(?<=[\\/]bf_slot)\d(?=[\\/]?$)", str(target))
+            number = kind_of(words) and re.search(r"(?<=[\\/]bf_slot)\d(?=[\\/]?$)", str(target))
         tree = places(command.folder)[0] if number and command.folder and os.path.isdir(command.folder) else ""
         owner = tree and slot_owner(number[0])
         if owner and not owner.samefile(tree):

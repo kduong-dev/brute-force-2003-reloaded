@@ -11,7 +11,9 @@ usage:
         --slot      builds in slot N (D:/cargo-target/bf_slotN), with the environment CLAUDE.md gives for it, and
                     takes the slot for this worktree. Refused (exit code 3) where another worktree has it
         --threads   another number of threads than its kind has
-        --kind      what it is. Without it: what the command says (cargo build, cargo test, bf_play), or sim
+        --kind      what it is. Without it: what the command says (cargo build or run, cargo test, or a program
+                    whose name begins with bf_play or another of GAMES), or sim. So a copy of the game under
+                    another name needs --kind game
         --timeout   stops it after that many seconds (exit code 124). Waiting in line doesn't count
       From viewer/, as cargo needs it:  python ../tools/heavy.py --slot 1 -- cargo build --bins
       The environment goes in front:    BF_MAP=e34 python tools/heavy.py -- bf_play.exe
@@ -51,10 +53,13 @@ from pathlib import Path
 # every worktree, from the next run on
 LIMITS = {"build": 4, "test": 8, "sim": 8, "game": 2, "games at once": 3, "free": 4}
 KINDS = ("build", "test", "sim", "game")
+# How the names of the project's programs begin, also those of the copies agents keep (bf_play_old.exe), and the
+# game's own in a release (tools/package.ps1): a run of one counts as a game
+GAMES = ("bf_play", "bf_level", "bf_viewer", "glb_viewer", "bruteforcereloaded")
 # What the launchers of all worktrees share, in a folder beside the build slots (CLAUDE.md, "Building and running"):
 # run-<pid>.json for each run, recording-<pid>.json for each xemu that records, limits.json, and slot<N>.txt with
-# the path of the worktree that has slot N (it may be written by hand). BF_HEAVY_DIR names another folder, for a
-# test that must not get in the real line
+# the path of the worktree that has slot N (it may be written by hand), and for how long. BF_HEAVY_DIR names another
+# folder, for a test that must not get in the real line
 SHARED = Path(os.environ.get("BF_HEAVY_DIR") or "D:/cargo-target/heavy")
 if not SHARED.parent.is_dir():
     SHARED = Path(tempfile.gettempdir()) / "bf-heavy"
@@ -272,17 +277,18 @@ def job_name(run):
     return f"bf-heavy-{run['pid']}-{run['born']}"
 
 
-def confine(run):
+def confine(run=None):
     """Keeps this process, and every one it starts from now on, on the run's threads and below normal priority.
     Windows ends those that are left when this process ends, whatever ends it: the job's only handle goes with it.
+    Without a run it does only that (branches.py).
 
     The job holds the priority itself: an inherited one is lowered once more, to idle, by a script's own `nice`."""
     # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, _AFFINITY and _PRIORITY_CLASS; BELOW_NORMAL_PRIORITY_CLASS
-    flags, below_normal = 0x2000 | 0x10 | 0x20, 0x4000
-    threads = sum(1 << t for t in run["cpus"])
+    flags, below_normal = 0x2000 | (0x10 | 0x20 if run else 0), 0x4000 if run else 0
+    threads = sum(1 << t for t in run["cpus"]) if run else 0
     # JOBOBJECT_EXTENDED_LIMIT_INFORMATION: the basic limits, then counters and memory limits we leave out
     limit = struct.pack("<qqI4xQQI4xQII", 0, 0, flags, 0, 0, 0, threads, below_normal, 0) + bytes(80)
-    job = checked(CreateJobObject(None, job_name(run)))
+    job = checked(CreateJobObject(None, job_name(run) if run else None))
     checked(SetInformationJobObject(job, 9, limit, len(limit)))
     checked(AssignProcessToJobObject(job, GetCurrentProcess()))
 
@@ -299,25 +305,21 @@ def processor_time(run):
         CloseHandle(job)
 
 
-def kind_of(command, env):
+def kind_of(command):
     """What a command is by its own words: "build", "test" or "game", or None where they don't say, or where it is
     light (`cargo --version`, `cargo tree`). The reminder hook asks it too (.claude/hooks/remind_heavy.py)."""
-    folder, file = os.path.split(command[0].replace("\\", "/").lower())
-    name = file.removesuffix(".exe")
+    name = command[0].replace("\\", "/").split("/")[-1].lower().removesuffix(".exe")
     if name != "cargo":
-        # agents keep the exes of several builds under other names: one called by its path, with a map, is a game too
-        other = folder and env.get("BF_MAP") and (name != file or "." not in name)
-        return "game" if name.startswith("bf_play") or other else None
+        return "game" if name.startswith(GAMES) else None
     words = command[1:command.index("--")] if "--" in command else command[1:]
     # what cargo is to do comes after a +toolchain and its own options, four of which take a word
     while words and words[0].startswith(("-", "+")):
         words = words[2 if words[0] in ("-C", "-Z", "--config", "--color") else 1:]
     if not words or "-h" in words or "--help" in words:
         return None
-    if words[0] in ("run", "r"):
-        return "game" if "bf_play" in words or "--bin=bf_play" in words else "build"
+    # `cargo run` counts as a build, also where the game comes after it: what it builds first is the heavier part
     return {"test": "test", "t": "test", "bench": "test"}.get(words[0]) or (
-        "build" if words[0] in ("build", "b", "check", "c", "clippy", "rustc", "doc", "fix") else None)
+        "build" if words[0] in ("build", "b", "check", "c", "clippy", "rustc", "doc", "fix", "run", "r") else None)
 
 
 def here():
@@ -340,20 +342,38 @@ def slot_folder(n):
 
 
 def slot_owner(n):
-    """The worktree that has slot n, or None: nobody has it, or that worktree is gone. The guard of the branch rules
-    asks it too (.claude/hooks/guard_branches.py). (A file written by hand in PowerShell may be UTF-16.)"""
+    """The worktree that has slot n, or None: nobody has it, that worktree is gone, or it had the slot only until a
+    process ended, and that has. The guard of the branch rules asks it too (.claude/hooks/guard_branches.py). (A file
+    written by hand in PowerShell may be UTF-16.)"""
     try:
         data = (SHARED / f"slot{n}.txt").read_bytes()
     except OSError:
         return None
     text = data.decode("utf-16" if data[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig", "replace").strip()
     owner = Path(text.splitlines()[0].strip().strip('"')) if text else None
+    until = re.search(r"^until process (\d+) \((\d+)\) ends", text, re.M)  # its pid, and when it started
+    if until and born(int(until[1])) != int(until[2]):
+        return None
     return owner if owner and owner.is_dir() else None
 
 
-def take_slot(n, tree):
-    """Gives slot n to the worktree `tree`. Call it `locked`."""
-    (SHARED / f"slot{n}.txt").write_text(f"{tree.as_posix()}\n", "utf-8")
+def take_slot(n, tree, by=None):
+    """Gives slot n to the worktree `tree`, or to nobody (None). With `by`, the pid of a process, only until that one
+    ends, whatever ends it. Call it `locked`."""
+    owner, file = slot_owner(n), SHARED / f"slot{n}.txt"
+    if not (tree and owner and owner.samefile(tree)):
+        # `freshen` goes by the mark of who built there last, and a build without this script leaves none
+        built_by(n).unlink(missing_ok=True)
+    if tree:
+        until = f"until process {by} ({born(by)}) ends\n" if by else ""
+        file.write_text(f"{tree.as_posix()}\n{until}", "utf-8")
+    else:
+        file.unlink(missing_ok=True)
+
+
+def built_by(n):
+    """The file in slot n's folder with the worktree that built there last, since the slot last changed hands."""
+    return slot_folder(n) / "built-by.txt"
 
 
 def environment(run, main):
@@ -382,7 +402,7 @@ def environment(run, main):
 def freshen(slot, tree):
     """A slot that another tree built in last can hand back that tree's library, and its build script's output, as
     this one's (CLAUDE.md, "Building and running"; #1058). Their sources count as changed then."""
-    mark = slot_folder(slot) / "built-by.txt"
+    mark = built_by(slot)
     with contextlib.suppress(OSError):
         if mark.read_text("utf-8") == tree.as_posix():
             return
@@ -429,7 +449,7 @@ def stream(number):
 def start(a):
     """Runs a command in its place and returns its exit code."""
     tree, branch, main = here()
-    kind = a.kind or kind_of(a.command, os.environ) or "sim"
+    kind = a.kind or kind_of(a.command) or "sim"
     # a slot named in the environment is one as well
     named = re.search(r"[\\/]bf_slot(\d)[\\/]?$", os.environ.get("CARGO_TARGET_DIR", ""))
     slot = a.slot or (int(named[1]) if named else None)
@@ -505,6 +525,7 @@ def clock(t):
 
 def recording(a):
     """Sets or clears the flag of an xemu that records."""
+    pids = [] if a.state == "off" else [a.pid] if a.pid else xemus()  # not `locked`: tasklist takes its time
     with locked():
         flags = living("recording")
         if a.state == "off":
@@ -514,11 +535,11 @@ def recording(a):
                 if a.pid in (None, r["pid"]):
                     (SHARED / f"recording-{r['pid']}.json").unlink()
             return
-        pids = [a.pid] if a.pid else xemus()
-        if len(pids) != 1 or not born(pids[0]):
+        started = born(pids[0]) if len(pids) == 1 else None
+        if not started:
             sys.exit(f"heavy: {len(pids)} xemu processes run: give --pid, yours" if not a.pid
                      else f"heavy: no process {a.pid} runs")
-        save("recording", {"pid": pids[0], "born": born(pids[0]), "since": time.time()})
+        save("recording", {"pid": pids[0], "born": started, "since": time.time()})
         builds = [r["who"] for r in living("run") if r["started"] and r["kind"] in ("build", "test")]
     if len(builds) > 1:
         print(f"{len(builds)} builds still run; wait until one is left: " + ", ".join(builds))
@@ -581,10 +602,7 @@ def give(a):
         busy = next((r for r in living("run") if r["slot"] == a.slot), None)
         if busy and not (tree and owner and owner.samefile(tree)):
             sys.exit(f"heavy: {busy['who']} is building in slot {a.slot}")
-        if tree:
-            take_slot(a.slot, tree)
-        else:
-            (SHARED / f"slot{a.slot}.txt").unlink(missing_ok=True)
+        take_slot(a.slot, tree)
     print(f"slot {a.slot}: {tree or 'nobody'}" + (f" (had it: {owner})" if owner and owner != tree else ""))
 
 

@@ -43,7 +43,6 @@ MAIN = "main"
 # the branch folders of CLAUDE.md's "Branches"; ai/ is older than the rule
 KINDS = ("feature", "bugfix", "hotfix", "ai", "chore", "release")
 PREVIEW = "chore/unreleased-preview"
-SLOTS = Path("D:/cargo-target")
 # the order of a version's headings in CHANGELOG.md. Not `### Known issues`: what becomes of those at a
 # release is for a person to say
 HEADINGS = ("### Added", "### Changed", "### Removed", "### Fixed")
@@ -280,14 +279,20 @@ def build_and_test(slot, names):
     import heavy  # beside this script, and for Windows only: the other commands do without it
     root = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir")[1].strip()).parent
     tree, logs = root / f".claude/worktrees/branches-test-{slot}", Path(tempfile.gettempdir()) / "bf-branches"
-    if not re.fullmatch(r"bf_slot[1-5]", slot) or not (SLOTS / slot).is_dir():
+    if not re.fullmatch(r"bf_slot[1-5]", slot):
         sys.exit(f"no build slot {slot}: bf_slot1 ... bf_slot5")
     number = slot[-1]
-    owner = heavy.slot_owner(number)
-    if owner and not (tree.is_dir() and owner.samefile(tree)):
-        sys.exit(f"{slot} is taken by {owner}: name a free one (python tools/heavy.py status lists those taken)")
+    heavy.slot_folder(number)  # which ends the program if there is none
+    # however this script ends, what it started ends with it, and the slot is free again
+    heavy.confine()
+    with heavy.locked():
+        owner = heavy.slot_owner(number)
+        if owner:
+            sys.exit(f"{slot} is taken by {owner}: name a free one (python tools/heavy.py status lists those taken)")
+        tree.mkdir(parents=True, exist_ok=True)
+        heavy.take_slot(number, tree, os.getpid())
     logs.mkdir(exist_ok=True)
-    if not tree.is_dir():
+    if not any(tree.iterdir()):
         git("worktree", "add", "--detach", str(tree), MAIN, cwd=root)
     # a folder left behind by a removed worktree would have git act on the repository round it
     top = Path(git("rev-parse", "--path-format=absolute", "--show-toplevel", cwd=tree)[1].strip())
@@ -299,30 +304,27 @@ def build_and_test(slot, names):
     launcher = [sys.executable, heavy.__file__, "--slot", number, "--"]
     env = os.environ | {"BF_MUTE": "1", "CARGO_TERM_COLOR": "never"}
     failed = []
-    try:
-        for name in names:
-            commit = git("rev-parse", f"refs/heads/{name}")[1].strip()
-            git("checkout", "--quiet", "--detach", commit, cwd=tree)
-            # a slot another tree used last can hand back that tree's library as fresh (CLAUDE.md, "Building")
-            (tree / "viewer/src/lib.rs").touch()
-            # ... and its build script's output, an exe without the manifest of its own branch (#1058)
-            (tree / "viewer/build.rs").touch()
-            log, good = logs / f"{slot}-{name.replace('/', '-')}.log", True
-            with open(log, "w", encoding="utf-8") as f:
-                for args in (["build", "--bins"], ["test", "--no-fail-fast", "--lib", "--bin", "bf_play"]):
-                    good = good and subprocess.run([*launcher, "cargo", *args, "--locked"], cwd=tree / "viewer",
-                                                   env=env, stdout=f, stderr=subprocess.STDOUT).returncode == 0
-            text = log.read_text(encoding="utf-8", errors="replace").splitlines()
-            warnings = sum(line.startswith("warning") for line in text)
-            results = [line for line in text if line.startswith("test result:")]
-            good = good and not warnings and len(results) == 2
-            print(f"{name} {commit[:8]}: {'pass' if good else 'FAIL'}, {warnings} warnings, {log}", flush=True)
-            for line in results:
-                print(f"    {line}", flush=True)
-            if not good:
-                failed.append(name)
-    finally:
-        subprocess.run([sys.executable, heavy.__file__, "free", number], stdout=subprocess.DEVNULL)
+    for name in names:
+        commit = git("rev-parse", f"refs/heads/{name}")[1].strip()
+        git("checkout", "--quiet", "--detach", commit, cwd=tree)
+        # a slot another tree used last can hand back that tree's library as fresh (CLAUDE.md, "Building")
+        (tree / "viewer/src/lib.rs").touch()
+        # ... and its build script's output, an exe without the manifest of its own branch (#1058)
+        (tree / "viewer/build.rs").touch()
+        log, good = logs / f"{slot}-{name.replace('/', '-')}.log", True
+        with open(log, "w", encoding="utf-8") as f:
+            for args in (["build", "--bins"], ["test", "--no-fail-fast", "--lib", "--bin", "bf_play"]):
+                good = good and subprocess.run([*launcher, "cargo", *args, "--locked"], cwd=tree / "viewer", env=env,
+                                               stdout=f, stderr=subprocess.STDOUT).returncode == 0
+        text = log.read_text(encoding="utf-8", errors="replace").splitlines()
+        warnings = sum(line.startswith("warning") for line in text)
+        results = [line for line in text if line.startswith("test result:")]
+        good = good and not warnings and len(results) == 2
+        print(f"{name} {commit[:8]}: {'pass' if good else 'FAIL'}, {warnings} warnings, {log}", flush=True)
+        for line in results:
+            print(f"    {line}", flush=True)
+        if not good:
+            failed.append(name)
     return failed
 
 

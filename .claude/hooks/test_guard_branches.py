@@ -138,14 +138,21 @@ BLOCKED = (
     ("ticket", "git branch -q --delete --force feature/done", "git branch -D deletes"),
     ("main", "git branch -df feature/done", "git branch -D deletes"),
     ("main", "git push --force origin main", "A forced push to main"),
+    ("main", "git push --force origin main", "revert it on a hotfix/<name> branch"),
     ("main", "git push -f", "A forced push to main"),
     ("main", "git push origin +main", "A forced push to main"),
     ("release", "git push origin release/v0.2.3 --force-with-lease", "A forced push to release/v0.2.3"),
+    ("release", "git push -f origin release/v0.2.3", "revert it on top (git revert)"),
     ("ticket", "git push --force origin HEAD:refs/heads/release/v0.2.3", "A forced push to release/v0.2.3"),
     ("ticket", "git stash", "The stash is shared"),
     ("ticket", "git stash pop", "The stash is shared"),
     ("ticket", "git stash -u", "The stash is shared"),
     ("ticket", "git stash push --include-untracked", "The stash is shared"),
+    ("ticket", "git stash -- viewer/src/open.rs", "The stash is shared"),
+    ("ticket", "git stash push -- viewer/src/open.rs", "The stash is shared"),
+    ("ticket", "git stash save", "The stash is shared"),
+    ("ticket", "git stash apply", "The stash is shared"),
+    ("ticket", "git stash apply --index", "The stash is shared"),
     ("ticket", "git stash drop", "The stash is shared"),
     ("ticket", "git stash clear", "The stash is shared"),
     ("main", "git push origin v0.2.3", "the product owner's yes to it isn't noted"),
@@ -155,6 +162,7 @@ BLOCKED = (
     ("main", "git push --tags", "--tags pushes every one"),
     ("main", "git push --follow-tags origin main", "--follow-tags pushes every one"),
     ("main", "git cherry-pick feature/open", "viewer/src/open.rs straight on it"),
+    ("main", "git revert feature/open", "hotfix/<name> for what can't wait"),
     ("ticket", "cargo build --bins --target-dir " + SLOTS + "/bf_slot2", "Build slot 2 is taken"),
     ("ticket", "python tools/heavy.py --slot 2 -- cargo build --bins", "Build slot 2 is taken"),
 )
@@ -180,8 +188,11 @@ PASSES = (
     ("ticket", "git checkout chore/unreleased-preview -- viewer/src/other.rs"),
     ("ticket", "git log --oneline chore/unreleased-preview..HEAD"),
     ("ticket", "git stash push -u -m 't1072 dev'"),
+    ("ticket", "git stash -m 't1072 dev' -- viewer/src/open.rs"),
+    ("ticket", "git stash save 't1072 dev'"),
+    ("ticket", "git stash show -p"),
     ("ticket", "git stash list --format='%H %gs'"),
-    ("ticket", "git stash apply 1a2b3c4"),
+    ("ticket", "git stash apply --index 1a2b3c4"),
     ("ticket", "git stash drop 'stash@{1}'"),
     ("ticket", "git stash pop 'stash@{1}'"),
     ("ticket", "git stash --help"),
@@ -270,29 +281,48 @@ class Rules(unittest.TestCase):
                     self.assertEqual(self.blocked(tool, line, folder), "")
 
     def test_code_on_main(self):
+        def check(refused, passes):
+            """What the worktree of main holds right now, committed by these lines."""
+            guard_branches.git.cache_clear()
+            for command in refused:
+                for tool, line, folder in forms("main", command):
+                    with self.subTest(line, tool=tool):
+                        self.assertIn("straight on it", self.blocked(tool, line, folder))
+            for command in passes:
+                with self.subTest(command):
+                    self.assertEqual(self.blocked("Bash", command, REPO), "")
+
         write("main", "viewer/src/lib.rs", "changed")
         write("main", "viewer/src/new.rs")
         write("main", "viewer/docs/play.md", "changed")
         write("main", "tools/new.py")
         try:
-            for command in ("git commit -am 'Fix'", "git add -A && git commit -m 'Fix'", "git commit -m x -- viewer",
-                            "git add viewer/src/new.rs; git commit -m x", "git commit -m x viewer/src/lib.rs",
-                            "cd viewer && git add src && git commit -m x"):
-                for tool, line, folder in forms("main", command):
-                    with self.subTest(line, tool=tool):
-                        self.assertIn("straight on it", self.blocked(tool, line, folder))
-            for command in ("git add tools/new.py viewer/docs && git commit -m 'Docs'", "git commit -m x",
-                            "git switch -c feature/new && git add -A && git commit -m x",
-                            "git switch --detach main && git add -A && git commit -m x",
-                            "git add -A && git switch ticket-branch-from-elsewhere && git commit -m x"):
-                with self.subTest(command):
-                    self.assertEqual(self.blocked("Bash", command, REPO), "")
+            check(("git commit -am 'Fix'", "git add -A && git commit -m 'Fix'", "git commit -m x -- viewer",
+                   "git add viewer/src/new.rs; git commit -m x", "git commit -m x viewer/src/lib.rs",
+                   "cd viewer && git add src && git commit -m x", "git add -u && git commit -m x",
+                   "git add viewer/src/new.rs && git commit -m x viewer/src/new.rs",
+                   "git add viewer/src/new.rs && git commit -i -m x viewer/docs"),
+                  ("git add tools/new.py viewer/docs && git commit -m 'Docs'", "git commit -m x",
+                   "git commit -m Docs viewer/docs/play.md", "git add -A && git commit -m Docs -- viewer/docs tools",
+                   "git add -u viewer/docs && git commit -m Docs", "git add -n . && git commit -m x",
+                   "git switch -c feature/new && git add -A && git commit -m x",
+                   "git switch --detach main && git add -A && git commit -m x",
+                   "git add -A && git switch ticket-branch-from-elsewhere && git commit -m x"))
+            # the only code is a file git doesn't know: no commit takes that along before it is added
+            git("main", "checkout -- viewer/src/lib.rs")
+            check(("git add viewer && git commit -m x", "git add . && git commit -m x"),
+                  ("git commit -am Docs", "git commit -m Docs viewer", "git add -u && git commit -m Docs",
+                   "git add --update viewer && git commit -m Docs"))
             git("main", "add viewer/src/new.rs")
-            guard_branches.git.cache_clear()
-            self.assertIn("viewer/src/new.rs straight on it", self.blocked("Bash", "git commit -m x", REPO))
+            check(("git commit -m x", "git commit --include -m x viewer/docs"),
+                  ("git commit -m Docs viewer/docs/play.md",))
+            # code that moves out of viewer/ goes too
+            git("main", "reset -q --hard")
+            git("main", "mv viewer/src/lib.rs tools/lib.rs")
+            check(("git commit -m 'Move a file'",), ("git commit -m x tools/heavy.py",))
             # a merge that waits for its commit
             (REPO / ".git/MERGE_HEAD").write_text("")
-            self.assertEqual(self.blocked("Bash", "git commit -m 'Merge release/v0.2.3'", REPO), "")
+            check((), ("git commit -m 'Merge release/v0.2.3'",))
         finally:
             (REPO / ".git/MERGE_HEAD").unlink(missing_ok=True)
             git("main", "reset -q --hard")

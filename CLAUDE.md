@@ -245,11 +245,11 @@ covered here.
 - **A hook blocks the commands that slip against these rules** (`.claude/hooks/guard_branches.py`, #1072),
   and says what to do instead: a commit of code straight on `main`; a push of the preview, of `tmp/*` or of
   a branch that has the preview in it; merging the preview into another branch, or starting one from it;
-  `git branch -D`; a forced push to `main` or a release branch; a bare `git stash` or `git stash pop`, as all
-  worktrees share the stash; a build in a slot that another worktree has. A `v*` tag publishes its release,
-  so pushing one is blocked until the lead has noted the user's yes to that version in
-  `todo/release-yes.md` (`v0.2.3: yes, <date>, <their words>`). It doesn't look into scripts: what one of
-  yours does has to keep to the rules by itself.
+  `git branch -D`; a forced push to `main` or a release branch; a bare `git stash`, `git stash pop` or
+  `git stash apply`, as all worktrees share the stash; a build in a slot that another worktree has. A `v*`
+  tag publishes its release, so pushing one is blocked until the lead has noted the user's yes to that
+  version in `todo/release-yes.md` (`v0.2.3: yes, <date>, <their words>`). It doesn't look into scripts:
+  what one of yours does has to keep to the rules by itself.
 
 **Checks after a merge.** The checks are `cargo build --bins` without warnings, both test suites on the
 PC (the only place with the game data) and GitHub's own run, which builds with the release's compiler.

@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
-"""test_heavy.py - checks tools/heavy.py: the line's order, and real runs of small stand-in programs that mostly
-sleep, in a shared folder and build slots of their own. It takes about half a minute:  python tools/test_heavy.py
+"""test_heavy.py - checks tools/heavy.py, and the `test` of tools/branches.py, which goes through it: the line's
+order, and real runs of small stand-in programs that mostly sleep, in a shared folder and build slots of their own.
+It takes about half a minute:  python tools/test_heavy.py
 """
+import argparse
+import contextlib
 import json
 import os
 import subprocess
@@ -10,6 +13,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 TMP = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
 SHARED = Path(TMP.name) / "heavy"
@@ -94,12 +98,13 @@ class Line(unittest.TestCase):
     def test_the_kind_comes_from_the_command(self):
         for command, kind in {
                 "cargo build --bins": "build", "cargo +stable --config x check": "build", "cargo test --lib": "test",
-                "cargo run -q --bin bf_play -- --test": "game", "cargo run --bin bf_level": "build",
+                "cargo run -q --bin bf_play -- --test": "build", "cargo +nightly r --bin bf_level": "build",
                 "D:\\cargo-target\\bf_slot1\\debug\\bf_play.exe": "game", "exe/bf_play_old.exe --test": "game",
+                "./bf_level": "game", "bf_viewer.exe": "game", "zip/BruteForceReloaded.exe": "game",
                 "cargo --version": None, "cargo tree -p build": None, "cargo build --help": None, "cargo": None,
-                "python sim.py": None, "old/new.exe": None}.items():
-            self.assertEqual(heavy.kind_of(command.split(), {}), kind, command)
-        self.assertEqual(heavy.kind_of(["old/new.exe"], {"BF_MAP": "e34"}), "game")
+                "python sim.py": None, "C:/Python/python.exe sim.py": None, "/usr/bin/tail -5 bf_play.log": None,
+                "old/new.exe": None}.items():
+            self.assertEqual(heavy.kind_of(command.split()), kind, command)
 
 
 class Runs(unittest.TestCase):
@@ -207,6 +212,25 @@ class Runs(unittest.TestCase):
             p.communicate()
         self.assertEqual(run("recording", "on", "--pid", str(xemu.pid)).returncode, 1)
 
+    def test_recording_looks_for_xemu_before_it_takes_the_lock(self):
+        """And asks when it started only once: it may end in between."""
+        inside, saved, started = [], [], iter([123])
+
+        @contextlib.contextmanager
+        def locked():
+            inside.append(True)
+            yield
+            inside.clear()
+
+        def xemus():
+            self.assertFalse(inside, "the others wait for tasklist")
+            return [7]
+
+        with mock.patch.multiple(heavy, locked=locked, xemus=xemus, born=lambda pid: next(started, None),
+                                 living=lambda kind: [], save=lambda kind, entry: saved.append(entry)):
+            heavy.recording(argparse.Namespace(state="on", pid=None))
+        self.assertEqual([(e["pid"], e["born"]) for e in saved], [(7, 123)])
+
 
 class Slots(unittest.TestCase):
     """Who has a build slot. Two repositories stand in for two worktrees."""
@@ -256,12 +280,115 @@ class Slots(unittest.TestCase):
 
     def test_another_trees_products_are_not_taken_for_fresh(self):
         one, other = self.trees
-        library = one / "viewer/src/lib.rs"
-        for tree, touched in (one, True), (one, False), (other, False), (one, True):
+
+        def built(tree):
+            """Builds in `tree` through the launcher, and says whether that tree's library counted as changed."""
+            library = tree / "viewer/src/lib.rs"
             os.utime(library, (0, 0))
-            run("take", "1", cwd=tree)
             self.assertEqual(run("--slot", "1", "--", *LOOK, cwd=tree).returncode, 0)
-            self.assertEqual(library.stat().st_mtime > 0, touched)
+            return library.stat().st_mtime > 0
+
+        self.assertEqual((built(one), built(one)), (True, False))
+        run("take", "1", cwd=one)  # it has the slot already
+        self.assertFalse(built(one))
+        run("take", "1", cwd=other)
+        self.assertEqual((built(other), built(other)), (True, False))
+        run("take", "1", cwd=one)
+        self.assertEqual((built(one), built(one)), (True, False))
+        # the other one builds with cargo alone, which leaves no mark, or anybody does while the slot is free
+        for away in ("take", "1", str(other)), ("free", "1"):
+            self.assertEqual(run(*away).returncode, 0)
+            run("take", "1", cwd=one)
+            self.assertEqual((built(one), built(one)), (True, False), away)
+
+    def test_a_slot_for_the_time_of_a_process(self):
+        one, other = self.trees
+        holder = subprocess.Popen([*SLEEP, "30"], stdout=subprocess.DEVNULL)
+        with heavy.locked():
+            heavy.take_slot(1, one, holder.pid)
+        self.assertTrue(heavy.slot_owner(1).samefile(one))
+        self.assertEqual(run("--slot", "1", "--", *LOOK, cwd=other).returncode, 3)
+        # Windows gives a pid again: one that started at another time is another process
+        file = SHARED / "slot1.txt"
+        text = file.read_text("utf-8")
+        file.write_text(text.replace(str(heavy.born(holder.pid)), "1"), "utf-8")
+        self.assertIsNone(heavy.slot_owner(1))
+        file.write_text(text, "utf-8")
+        self.assertTrue(heavy.slot_owner(1).samefile(one))
+        holder.kill()
+        holder.wait()
+        self.assertIsNone(heavy.slot_owner(1))
+        self.assertNotIn("slot 1", run("status").stdout)
+        self.assertEqual(run("--slot", "1", "--", *LOOK, cwd=other).returncode, 0)
+        self.assertTrue(heavy.slot_owner(1).samefile(other))
+
+
+class Branches(unittest.TestCase):
+    """`branches.py test`, with a stand-in for cargo."""
+
+    # notes its pid, its slot and its words, prints what a good test run does, and sleeps while there is a file "hold"
+    CARGO = ("import os, sys, time; from pathlib import Path; here = Path(__file__).parent\n"
+             "call = [os.getpid(), os.environ['CARGO_TARGET_DIR'], *sys.argv[1:]]\n"
+             "with open(here / 'log', 'a') as f: print(*call, file=f)\n"
+             "if 'test' in sys.argv: print('test result: ok. 1 passed\\ntest result: ok. 2 passed')\n"
+             "if (here / 'hold').exists(): time.sleep(60)\n")
+
+    def setUp(self):
+        SHARED.mkdir(exist_ok=True)
+        (SHARED / "limits.json").unlink(missing_ok=True)
+        (SHARED / "slot1.txt").unlink(missing_ok=True)
+        folder = Path(TMP.name)
+        self.repo, self.bin, self.slot = folder / "repository", folder / "bin", folder / "bf_slot1"
+        self.slot.mkdir(exist_ok=True)
+        if not self.repo.exists():
+            (self.repo / "viewer/src").mkdir(parents=True)
+            for name in "viewer/src/lib.rs", "viewer/build.rs":
+                (self.repo / name).write_text("")
+            for words in ("init -q -b main .", "add .", "-c user.name=t -c user.email=t commit -q -m x",
+                          "branch feature/x"):
+                subprocess.run(["git", *words.split()], cwd=self.repo, check=True, capture_output=True)
+            self.bin.mkdir()
+            (self.bin / "cargo.py").write_text(self.CARGO)
+            (self.bin / "cargo.cmd").write_text(f'@"{sys.executable}" "{self.bin / "cargo.py"}" %*\n')
+        (self.bin / "log").unlink(missing_ok=True)
+
+    def start(self):
+        """`branches.py test` of one branch; its output can be read."""
+        env = os.environ | {"PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}", "TEMP": TMP.name, "TMP": TMP.name}
+        return subprocess.Popen([sys.executable, Path(heavy.__file__).with_name("branches.py"), "test", "bf_slot1",
+                                 "feature/x"], cwd=self.repo, env=env, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, text=True)
+
+    def calls(self):
+        """What the stand-in was called with: its pid, the slot's folder and its words."""
+        log = self.bin / "log"
+        return [line.split(" ", 2) for line in log.read_text().splitlines()] if log.exists() else []
+
+    def test_it_builds_and_tests_a_branch(self):
+        p = self.start()
+        out, err = p.communicate()
+        self.assertEqual((p.returncode, err), (0, ""))
+        self.assertRegex(out, r"^feature/x \w{8}: pass, 0 warnings")
+        self.assertEqual([words for _, _, words in self.calls()],
+                         ["build --bins --locked", "test --no-fail-fast --lib --bin bf_play --locked"])
+        self.assertEqual({Path(slot) for _, slot, _ in self.calls()}, {self.slot})
+        self.assertIsNone(heavy.slot_owner(1))
+
+    def test_killed_it_leaves_nothing_behind(self):
+        (self.bin / "hold").touch()
+        try:
+            p = self.start()
+            self.assertTrue(soon(self.calls), "it didn't start")
+            self.assertEqual(heavy.slot_owner(1).name, "branches-test-bf_slot1")
+            second = self.start()
+            self.assertIn("bf_slot1 is taken by", second.communicate()[1])
+            p.kill()
+            p.communicate()
+            self.assertIsNone(heavy.slot_owner(1))
+            self.assertTrue(soon(lambda: not heavy.born(int(self.calls()[0][0]))), "what it started runs on")
+            self.assertEqual(runs(), [])
+        finally:
+            (self.bin / "hold").unlink()
 
 
 if __name__ == "__main__":
