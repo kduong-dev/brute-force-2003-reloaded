@@ -24,8 +24,9 @@ someone has already mapped.
   uses, then follow its callers and callees. Ghidra scripts are in `tools/`.
 - **Reloaded's dumps:** you may run an existing `bf_play` / `bf_level` exe from a target dir
   for its logs and dumps (`BF_DUMP_SOUND_IDS`, `BF_ANIM_PROBE`, `BF_LEVEL_DUMP`,
-  `BF_PART_DUMP`, `BF_DUMP_WEAPONS`...). Don't build, and don't run long Reloaded sessions: those
-  are the heavy jobs the lead schedules.
+  `BF_PART_DUMP`, `BF_DUMP_WEAPONS`...), through `tools/heavy.py` (CLAUDE.md, "Building and
+  running"). Don't build, and don't run long Reloaded sessions: those are the heavy jobs the lead
+  schedules.
 - **The footage notes** in `todo/` (`notes.md` per ticket): what earlier takes saw, and the
   live memory layouts the `xemu` agent confirmed (offsets of characters, weapons, skills).
 

@@ -65,6 +65,9 @@ or "Reloaded", never "the demo".
   own team, and nothing shows when one of them is in use.
 - Before your first build in a folder that last built another clone or branch, run
   `touch viewer/src/lib.rs`. Otherwise cargo can hand back that tree's compiled library as fresh.
+- Others build and test on the same PC. Put the launcher in front of each `cargo` command and game run
+  below: `python ../tools/heavy.py -- cargo build --bins --locked`. It limits the run's threads, and may have
+  it wait in line first (`python tools/heavy.py status` shows the line).
 - Run these from `viewer/`. **All of them must pass with no errors and no warnings**, because the
   project's CI runs the same checks and fails on any warning, the test build's included:
 

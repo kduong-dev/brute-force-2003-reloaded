@@ -44,6 +44,8 @@ building, test hooks and conventions.
    On the final code run everything once: `cargo build --bins` in `viewer/` with no errors and no
    warnings, both test suites, and the full set of matches or sweeps. Nothing is left out for speed, and
    a full run on code that has changed since doesn't count.
+   Each of these runs goes through `tools/heavy.py`, in the background, as it may have to wait in line
+   (CLAUDE.md, "Building and running").
 6. Verify in the game with `BF_CAPTURE`. Look at the frames yourself and compare them with the
    xemu footage. Iterate until it matches. Keep scratch small, as CLAUDE.md says ("Keep scratch
    small"): delete a run's frames once you've looked at them, keeping the sheets, crops and logs
