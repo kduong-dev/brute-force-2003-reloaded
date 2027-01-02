@@ -235,17 +235,19 @@ PC (the only place with the game data) and GitHub's own run, which builds with t
   goes behind the product owner's shortcut.
 
 **The board.** Tickets are tracked on the project "Brute Force Reloaded Project" (#4,
-owner `kduong-dev`). Its statuses are Backlog → Ready → In progress → In review → Ready to ship → Done,
+owner `kduong-dev`). Its statuses are Backlog → Ready → In progress → In review → Done → Released,
 with Blocked beside them. The lead moves a ticket's card:
 - to **Blocked** when it waits for a decision of the user's, for footage or for another ticket (a comment
   says which), and back to Ready when that is there;
 - to **In progress** when a developer starts it, or when the review sends it back;
 - to **In review** when the reviewer and tester start on it;
-- to **Ready to ship** once both pass it, with the label `built`. **The ticket stays open** until its
-  release is out, also when its branch is in the release branch already.
-
-**Done** means released: the `Closes #N` in the commits closes the ticket when the release reaches
-`main`, and closing it moves the card by itself (the board's "Item closed" workflow).
+- to **Done** once both pass it, by closing the ticket with a comment that names its release ("Built,
+  reviewed and tested. It reaches players with the release v0.2.3."): the board moves a closed ticket's
+  card by itself, and GitHub's own progress bar on the milestone counts it. **A player's report
+  (`player-report`) stays open** in In review until its release is out, so that nobody reads "closed" and
+  finds the bug still there;
+- to **Released** when the version is out: every Done ticket of its milestones. A ticket closed without a
+  change (not planned, duplicate) stays in Done.
 
 ```sh
 # the ticket's item id on the board
@@ -263,8 +265,8 @@ gh project item-edit --project-id PVT_kwHOAje2rc4Bl_qf --id "$ITEM" \
 | Blocked | `ec92778a` |
 | In progress | `47fc9ee4` |
 | In review | `df73e18b` |
-| Ready to ship | `80804824` |
 | Done | `98236657` |
+| Released | `80804824` |
 
 New issues are added to the board automatically. The `gh` login needs the `project` scope
 (`gh auth refresh -s project`).
