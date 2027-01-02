@@ -20,8 +20,9 @@ usage:
       name a branch somebody is building from, and --skip another person's (Codex's).
   branches.py test SLOT BRANCH ...
       Builds each branch with no warnings allowed and runs both test suites, one branch after the
-      other, in the build slot SLOT (bf_slot1 ... bf_slot5, which must be free) and a worktree of the
-      slot's own, `.claude/worktrees/branches-test-<slot>`. Needs the game data. The logs are in the system's
+      other, through tools/heavy.py (which may have it wait in line), in the build slot SLOT (bf_slot1 ...
+      bf_slot5, which must be free: it takes the slot for the time) and a worktree of the slot's own,
+      `.claude/worktrees/branches-test-<slot>`. Needs the game data. The logs are in the system's
       temporary folder, in bf-branches/.
 
 Working branches are feature/, bugfix/, hotfix/, ai/, chore/ and release/, without the preview
@@ -42,7 +43,6 @@ MAIN = "main"
 # the branch folders of CLAUDE.md's "Branches"; ai/ is older than the rule
 KINDS = ("feature", "bugfix", "hotfix", "ai", "chore", "release")
 PREVIEW = "chore/unreleased-preview"
-SLOTS = Path("D:/cargo-target")
 # the order of a version's headings in CHANGELOG.md. Not `### Known issues`: what becomes of those at a
 # release is for a person to say
 HEADINGS = ("### Added", "### Changed", "### Removed", "### Fixed")
@@ -275,13 +275,24 @@ def merge(states):
 
 
 def build_and_test(slot, names):
-    """Builds and tests each branch in `slot`; returns the ones that failed."""
+    """Builds and tests each branch in `slot`, through tools/heavy.py; returns the ones that failed."""
+    import heavy  # beside this script, and for Windows only: the other commands do without it
     root = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir")[1].strip()).parent
     tree, logs = root / f".claude/worktrees/branches-test-{slot}", Path(tempfile.gettempdir()) / "bf-branches"
-    if not re.fullmatch(r"bf_slot[1-5]", slot) or not (SLOTS / slot).is_dir():
+    if not re.fullmatch(r"bf_slot[1-5]", slot):
         sys.exit(f"no build slot {slot}: bf_slot1 ... bf_slot5")
+    number = slot[-1]
+    heavy.slot_folder(number)  # which ends the program if there is none
+    # however this script ends, what it started ends with it, and the slot is free again
+    heavy.confine()
+    with heavy.locked():
+        owner = heavy.slot_owner(number)
+        if owner:
+            sys.exit(f"{slot} is taken by {owner}: name a free one (python tools/heavy.py status lists those taken)")
+        tree.mkdir(parents=True, exist_ok=True)
+        heavy.take_slot(number, tree, os.getpid())
     logs.mkdir(exist_ok=True)
-    if not tree.is_dir():
+    if not any(tree.iterdir()):
         git("worktree", "add", "--detach", str(tree), MAIN, cwd=root)
     # a folder left behind by a removed worktree would have git act on the repository round it
     top = Path(git("rev-parse", "--path-format=absolute", "--show-toplevel", cwd=tree)[1].strip())
@@ -289,8 +300,9 @@ def build_and_test(slot, names):
         sys.exit(f"{tree} isn't a worktree: remove the folder")
     if busy(tree):
         sys.exit(f"{tree}: {busy(tree)}")
-    env = os.environ | {"CARGO_TARGET_DIR": str(SLOTS / slot), "CARGO_INCREMENTAL": "0", "BF_MUTE": "1",
-                        "CARGO_TERM_COLOR": "never", "BF_DATA_DIR": str(root / "Brute Force/data")}
+    # --slot gives the run the slot's environment and the limits
+    launcher = [sys.executable, heavy.__file__, "--slot", number, "--"]
+    env = os.environ | {"BF_MUTE": "1", "CARGO_TERM_COLOR": "never"}
     failed = []
     for name in names:
         commit = git("rev-parse", f"refs/heads/{name}")[1].strip()
@@ -302,7 +314,7 @@ def build_and_test(slot, names):
         log, good = logs / f"{slot}-{name.replace('/', '-')}.log", True
         with open(log, "w", encoding="utf-8") as f:
             for args in (["build", "--bins"], ["test", "--no-fail-fast", "--lib", "--bin", "bf_play"]):
-                good = good and subprocess.run(["cargo", *args, "--locked", "-j", "4"], cwd=tree / "viewer", env=env,
+                good = good and subprocess.run([*launcher, "cargo", *args, "--locked"], cwd=tree / "viewer", env=env,
                                                stdout=f, stderr=subprocess.STDOUT).returncode == 0
         text = log.read_text(encoding="utf-8", errors="replace").splitlines()
         warnings = sum(line.startswith("warning") for line in text)

@@ -229,6 +229,12 @@ tutorial, up to half a level on sdm_e34), which hid small regressions and made e
   *A hummer's death scene* (#559, m08_b's ride kill, 130 frames) comes out in two versions that differ at four pixels (1 pixel in each of four
   frames, 7 to 9 levels), 4 runs of 8 each, with every `state` line the same and a frozen state drawn the same every time: not traced,
   with the recipe and what was ruled out in [play/vehicles.md](../play/vehicles.md#vehicles-7-a-hummers-damage-and-death-559) (Verified, "Open").
+  *A match with bots on few threads* (#1071): the LOADING cover goes when the render thread's count of pipelines says so, and
+  the main thread reads that count beside it (`play_warmup.rs` `probe` and `wait`), so now and then the warm-up is a frame
+  shorter. Single-player maps came out the same, but a bot match depends on that number of frames (on which counter isn't traced):
+  mp1 with seven bots gave the same 300 pictures, and other `state` lines from t = 5.07 s on. It was so in 3 of 47 runs held to two or
+  three threads by `tools/heavy.py`, and in none of 44 without a limit. Before you compare two bot matches, look at the `f=` of their
+  `state` lines: if it isn't the same at the same `t`, run one of them again.
 * **A change to the crate's dependencies** can shift a capture by single pixels with no game code
   changed (#849: adding the `windows` crate as a direct dependency, with its features, moved one pixel
   on 7 to 10 of 60 mp1 deathmatch frames, by up to 9 of 255; main's code with only the branch's

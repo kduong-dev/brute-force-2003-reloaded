@@ -279,8 +279,10 @@ deathmatch with bots play, and a map is made, saved, loaded and played in the ed
 1. Bump `viewer/Cargo.toml`'s `version`; move `CHANGELOG.md`'s `## [Unreleased]` entries under
    `## [X.Y.Z] - <date>` and update the link references (`The changelog`, below). The root README
    names no version, so it needs no change; update the version's words if the stage changed;
-2. merge to `main`, then push the tag: `git tag vX.Y.Z` and `git push origin vX.Y.Z` (no manual
-   release step after it);
+2. merge to `main`. Note the product owner's yes to this version in `todo/release-yes.md`
+   (`vX.Y.Z: yes, <date>, <their words>`): a hook blocks the tag's push without it
+   (`.claude/hooks/guard_branches.py`, #1072). Then push the tag: `git tag vX.Y.Z` and
+   `git push origin vX.Y.Z` (no manual release step after it);
 3. watch the run: the tag check, the notes, the package and the publish. A tag that doesn't match
    the version, isn't on main, or has no changelog section fails before anything is published.
 
