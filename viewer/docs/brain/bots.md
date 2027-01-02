@@ -1091,7 +1091,7 @@ from a plate) and `a_bot_held_at_an_edge_tests_its_way_again` (each look); play.
   fight, for 2.2 s; and on v0.2.3's tree mp3's Hawk (seed 104, 115.0 s) at (-27.6, 25.3), so too, for 2.0 s.
 * **In the arch over sdm_e34's low plate** the feelers, back after 1.5 s, cost a bot time. (No pad counts for a squad's bots, #936, so the look there is this one, not `leave_plate`.) Held by the
   arch's pillar at (-77.6, -5.8) it has to turn right round to come out, is half way when they are back, and they turn it out by the arch's back, where it is stuck at (-83.0, -4.0) and goes round
-  by the doors. Of 44 that the hook put down in there 16 went so, and 8 s after the put the middle one was 9.9 m off. With the feelers off at each look none went so and it was 22.7 m off, one
+  by the doors. Of 44 that the hook put down in there 16 went so, and 8 s after the put the middle one was 9.9 m off. With the feelers off at each look none went so and it was 22.7 m off, three
   of them held for 2 s or more; without #1057 one went so and it was 24.1 m off, seven of them held, for up to 5.6 s; now none is. In the four matches there a bot came within 4.5 m of the plate
   twice, and went by. Taken off once more at the hold's second look, where the bot is still turning to its way (as `setting_off` asks), they cost nothing there, in a build made to try it: 22 m
   again, and six matches played as they were. That isn't in: it wants the whole set of matches again.
