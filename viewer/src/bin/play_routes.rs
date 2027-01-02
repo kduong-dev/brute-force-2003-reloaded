@@ -1254,11 +1254,17 @@ fn take_back(w: &mut Walker, p: u32, at: Vec3, was: (f32, Option<u32>), s: &mut 
 /// `hold_to_link` has no hold there. It lets a bot go that comes no nearer to the point, as this one does while it turns, sliding along what it is pressed against, and it asks for a
 /// link whose way is clear of walls, where a link that leads past a post mostly touches it. Here the body need only get along the link from the point (`body_link`): with one it doesn't
 /// get along, the bot would come back to the same place from the point each time. One that something holds on its way to the point is held at one spot still, and its way is looked at
-/// again there (`leave_edge`). The point, the next one and why, for the log.
+/// again there (`leave_edge`).
+///
+/// A door's point is gone back to as well, unlike in `hold_corner` and `hold_to_link`. It counts as reached within 0.5 m, but also from any distance once it lies behind the move
+/// (FUN_00025870, `nav::passed`), and so it mostly does for a bot that runs at the wall past the door. So sdm_e34's Feral Outcast, of the other squad at 60 frames a second, had swung
+/// 3 m wide of h_19cc230c: each look planned his route from there again, each time he had reached it 0.05 to 0.15 s later where he stood, at (-71.0, 3.6), and he ran on at the wall till
+/// `walk_held` put him through the door. The point, the next one and why, for the log.
 fn hold_to_itself(a: &world::Arena, w: &mut Walker, g: &Graph, (me, grace): (Vec3, f32), was: (f32, Option<u32>), s: &mut Step) -> Option<Refused> {
     let (p, kind) = s.reached.and_then(|(p, kind)| Some((p.filter(|&p| w.itself == Some(p))?, kind)))?;
     let point = &g.nodes[p as usize];
-    let there = s.skipped.is_some() || nav::special(kind) || g.pad_entry(p).is_some() || me.xz().distance(point.at.xz()) <= nav::CORNER_RADIUS;
+    let apart = nav::special(kind) && kind != nav::kind::DOOR || g.pad_entry(p).is_some();
+    let there = s.skipped.is_some() || apart || me.xz().distance(point.at.xz()) <= nav::CORNER_RADIUS;
     let held = w.current().filter(|_| !there).and_then(|on| {
         let (next, whose) = (&g.nodes[on as usize], floor_to(g, on));
         let why = super::nav::body_on(a, me.xz(), me.y + GROUND, next, grace, whose).1.err()?;
@@ -1663,15 +1669,17 @@ impl std::fmt::Display for HeldBy {
     }
 }
 
-/// Whether a deathmatch bot `m`'s way on is to be looked at now, and for what holds it (`leave_edge`). Beside a plate what isn't an edge is `leave_plate`'s.
-fn held_by(m: &mut Player, g: &Graph) -> Option<HeldBy> {
+/// Whether a deathmatch bot `m`'s way on is to be looked at now, for what holds it, and whether the hold that goes on there has had a look before (`leave_edge`). Beside a plate what
+/// isn't an edge is `leave_plate`'s.
+fn held_by(m: &mut Player, g: &Graph) -> Option<(HeldBy, bool)> {
+    let again = m.router.holds[0].is_some_and(|h| h.looked > 0.0 && h.goes_on(m.sim_time, m.position.xz()));
     let spot = m.router.holds[0].filter(|h| h.due(m) && m.router.walking() && beside(m, g).is_none()).map(|h| HeldBy::Spot(h.held));
     let edge = (m.router.edge >= EDGE_OUT).then_some(HeldBy::Edge);
     // (the edge's look is the spot's too)
     if spot.is_some() {
         looked_at(m);
     }
-    edge.or(spot)
+    Some((edge.or(spot)?, again))
 }
 
 /// A deathmatch bot `m`'s way on has been looked at where it's held (`leave_edge`, `leave_plate`): the next look is SPOT_OUT of its hold later. Marked on the second hold too, which
@@ -1710,8 +1718,11 @@ fn looked_at(m: &mut Player) {
 /// So it goes at each look while the way isn't walkable, where #943 had it once at a spot. Planned again once, a bot that came to the same thing once more was left to the stuck rule:
 /// so, before `hold_to_itself`, Brutus, the Feral Outcast and Hawk ran for 2.2 s at that trunk on mp4, put down by it at (-1.7, 12.6).
 ///
-/// Where nothing of this gets it away the stuck rule and `walk_held` go on as they did. `a`: the level's arena; `held`: what holds it.
-fn leave_edge(a: &world::Arena, m: &mut Player, g: &mut Graph, held: HeldBy) {
+/// But the feelers go off at the first look of a hold alone: DOOR_FEELERS_OFF is time enough for a half turn (PLATE_TURN). Taken off anew each SPOT_OUT they stayed off for as long as
+/// the hold went on, and a bot that had come to run against a wall without them had nothing left to turn it off that (`hold_to_itself` has such a one).
+///
+/// Where nothing of this gets it away the stuck rule and `walk_held` go on as they did. `a`: the level's arena; `held`: what holds it; `again`: the hold has had a look before.
+fn leave_edge(a: &world::Arena, m: &mut Player, g: &mut Graph, (held, again): (HeldBy, bool)) {
     m.router.edge = 0.0;
     if !m.router.walking() {
         return;
@@ -1746,9 +1757,12 @@ fn leave_edge(a: &world::Arena, m: &mut Player, g: &mut Graph, held: HeldBy) {
         on = way(m, g);
     }
     if on.is_ok() {
-        m.router.avoid.feelers_off = DOOR_FEELERS_OFF;
+        if !again {
+            m.router.avoid.feelers_off = DOOR_FEELERS_OFF;
+        }
         if log_level() > 0 {
-            println!("t {:.2}: {}: {held} at ({:.1}, {:.1}): its way on is walkable: its feelers off {DOOR_FEELERS_OFF} s (#943)", m.sim_time, unit_name(m), at.x, at.y);
+            let feelers = if again { "left as they are, looked at before (#1057)".to_string() } else { format!("off {DOOR_FEELERS_OFF} s (#943)") };
+            println!("t {:.2}: {}: {held} at ({:.1}, {:.1}): its way on is walkable: its feelers {feelers}", m.sim_time, unit_name(m), at.x, at.y);
         }
     }
 }
@@ -2149,13 +2163,13 @@ fn put_at(m: &mut Player, g: &Graph, p: u32) {
 
 /// A deathmatch bot `m` that a warp has just put down facing `yaw` (Reloaded's; play_triggers.rs `warp`, #1057) walks on the way it faces there. The
 /// game's place call for a warp to a direction-point (FUN_001159c0) gives the character the point's orientation (its vtable +0x4c, FUN_00115940), which
-/// makes the view frame char+0x5bc the new one (the interface's +0x24, 0x11e5a0), and its speed is zeroed (FUN_00115830). The commanded move char+0x5e8 is
-/// left as it is, and that is kept in the view's axes (0x11e620), so in the world it turns with the view (FUN_0011e680): one that ran straight onto a plate
-/// runs on straight out from the other. Reloaded keeps the move in the world (`Avoid::moved`), and a bot went on the way it had run onto the first plate,
-/// turning from that at 200 degrees a second: off the side or the back of the second, whose arch or rock stands there. mp6's Flint, sent round by the pad
-/// behind him, turned off the back of both plates in turn and went round twice (4 warps in 5 s), and mp2's Edward Kingman ran up on the rock beside the pad
-/// at (-47.2, 30.9) and was held there. Here the move is straight along the facing whatever it was to the view before, so one that stepped aside or backed
-/// off as it was warped comes out at the front too: Reloaded's own.
+/// makes the view frame char+0x5bc the new one (the interface's +0x24, 0x11e5a0), and its speed is zeroed (FUN_00115830; the place call for a point with no
+/// orientation, FUN_001158f0, does that too). The commanded move char+0x5e8 is left as it is, and that is kept in the view's axes (0x11e620), so in the world it
+/// turns with the view (FUN_0011e680): one that ran straight onto a plate runs on straight out from the other. Reloaded keeps the move in the world
+/// (`Avoid::moved`), and a bot went on the way it had run onto the first plate, turning from that at 200 degrees a second: off the side or the back of the
+/// second, whose arch or rock stands there. mp6's Flint, sent round by the pad behind him, turned off the back of both plates in turn and went round twice
+/// (4 warps in 5 s), and mp2's Edward Kingman ran up on the rock beside the pad at (-47.2, 30.9) and was held there. Here the move is straight along the facing
+/// whatever it was to the view before, so one that stepped aside or backed off as it was warped comes out at the front too: Reloaded's own.
 ///
 /// What was counted of its walk where it was before is over too: the holds (`walk_held`, `leave_plate`), and the place an edge held it at. Where it is now tells its next AI update
 /// the pad (`went_through`).
@@ -2166,6 +2180,7 @@ pub fn warped(m: &mut Player, yaw: Option<f32>) {
     let r = &mut m.router;
     (r.holds, r.passed, r.stood, r.no_way) = ([None; 2], None, None, None);
     (r.edge, r.edge_tried, r.landed) = (0.0, None, Some(m.position));
+    m.enemy.velocity = Vec3::ZERO;
     let Some(yaw) = yaw else { return };
     let ahead = Vec2::new(-yaw.sin(), -yaw.cos());
     for v in [&mut r.avoid.moved, &mut r.avoid.moved_was] {
@@ -2174,7 +2189,6 @@ pub fn warped(m: &mut Player, yaw: Option<f32>) {
     if let Some(v) = r.avoid.view.as_mut() {
         v.yaw = yaw;
     }
-    m.enemy.velocity = Vec3::ZERO;
 }
 
 /// Whether the way a character's legs go is its own (#869, `walk_held`): a move it asks for (`Router::asked` 2 or more, as
@@ -2317,10 +2331,12 @@ pub fn held_on(m: &Player, to: Dest) -> bool {
 /// and a bot was put on 0.3 to 0.7 s into its turn: at mp1's corner, 6 of the 91 times one of 17 types left a player behind the wall alone,
 /// up to 5.2 m on, past the wall and beside him. With nothing in the way each is half a metre off there within 0.8 s. (Not the whole of
 /// HELD_OUT again: with that a bot whose new way another one stood in was at mp1's wall for 5.6 s.) Any passing over of it is done too
-/// (#970), or it would be put as soon as it stood.
+/// (#970), or it would be put as soon as it stood. The mark of its last look (`Hold::looked`) is cut back with the count: left where it was, the next look (`Hold::due`, #1057) at a
+/// bot held again on its new way was SPOT_OUT after the old count came round again, as late as the put.
 pub fn set_off(m: &mut Player, room: f32) {
     for h in m.router.holds.iter_mut().flatten() {
         h.held = h.held.min(HELD_OUT - room);
+        h.looked = h.looked.min(h.held);
     }
     m.router.passed = None;
 }
@@ -2752,16 +2768,24 @@ mod tests {
         }
     }
 
-    /// #951: as a bot sets off by another way the counts of both its spots are cut back to leave it the time asked; a shorter one stays as it is.
+    /// #951: as a bot sets off by another way the counts of both its spots are cut back to leave it the time asked; a shorter one stays as it is. #1057: the mark of the last look at it
+    /// with them, so the next is SPOT_OUT later as at any time; one before that stays.
     #[test]
     fn setting_off_by_another_way_cuts_a_hold_back() {
-        let hold = |held: f32| Some(Hold { at: Vec2::ZERO, held, last: 0.0, looked: 0.0 });
+        let hold = |held: f32, looked: f32| Some(Hold { at: Vec2::ZERO, held, last: 0.0, looked });
         let most = HELD_OUT - 1.5;
-        for (counts, then) in [([hold(2.4), hold(1.15)], [hold(most), hold(most)]), ([hold(1.6), hold(0.35)], [hold(most), hold(0.35)]), ([hold(0.5), None], [hold(0.5), None])] {
+        for (counts, then) in [([hold(2.4, 2.0), hold(1.15, 1.0)], [hold(most, most), hold(most, most)]), ([hold(1.6, 0.5), hold(0.35, 0.0)], [hold(most, 0.5), hold(0.35, 0.0)]),
+                               ([hold(0.5, 0.5), None], [hold(0.5, 0.5), None])] {
             let mut m = Player::new(2);
             m.router.holds = counts;
             set_off(&mut m, 1.5);
             assert_eq!(m.router.holds, then, "{counts:?}");
+            // (the next look at the first, its time to run)
+            let first = |m: &Player| m.router.holds[0].unwrap();
+            let left = first(&m).looked + SPOT_OUT - first(&m).held;
+            assert!((0.0..=SPOT_OUT).contains(&left), "the next look in {left} s");
+            m.router.holds[0].as_mut().unwrap().held += left;
+            assert!(first(&m).due(&m), "{counts:?}");
         }
     }
 
@@ -3680,15 +3704,22 @@ mod tests {
 
     /// #1057: a route planned again where a deathmatch bot was held goes to its first point itself (`hold_to_itself`). In the corner of `pocket`'s boxes, 1.96 m from 2, which the step
     /// counts as reached, its body doesn't get on to 3: its walk stays at 2 while it drifts off from it, as it turns, and on the way there, to the corner rule's 0.6 m, and that's told
-    /// once. With `hold_to_link` alone it's let go as it comes no nearer. So it is with point 4 next, whose link from 2 takes its body along the boxes' side. With a wall across the link
-    /// to 3 it isn't held to 2: it would get no farther from there.
+    /// once. With `hold_to_link` alone it's let go at once, as it comes no nearer. Held too with point 4 next, whose link from 2 takes its body along the boxes' side. With a wall across
+    /// the link to 3 it isn't held to 2: it would get no farther from there. A door's point, 0.5 m, is reached from there by the walk's pass rule, as the move goes straight away from
+    /// it, and is gone back to too; a jump's isn't.
     #[test]
     fn a_bot_planned_again_where_it_was_held_goes_to_its_first_point_itself() {
+        use nav::kind::{DOOR, JUMP, WORLD};
+        // (where it was before, and then)
+        let before = Vec3::new(3.82, -GROUND, 1.525);
         let places = [(3.8, 1.55), (3.78, 1.57), (3.7, 1.5), (3.9, 1.0), (4.7, 0.3)].map(|(x, z)| Vec3::new(x, -GROUND, z));
-        let held = ([0, 0, 0, 0, 1], 1);
-        for (what, itself, to, wall, (at, told)) in [("held", true, 2, false, held), ("by the link's hold alone", false, 2, false, ([0, 1, 1, 1, 1], 0)),
-                                                     ("a link along the boxes", true, 3, false, held), ("no way from 2 either", true, 2, true, ([1; 5], 0))] {
+        let (held, gone) = (([0, 0, 0, 0, 1], 1), ([1; 5], 0));
+        for (what, kind, itself, to, wall, (at, told)) in [("held", WORLD, true, 2, false, held), ("by the link's hold alone", WORLD, false, 2, false, gone),
+                                                           ("a link along the boxes", WORLD, true, 3, false, held), ("no way from 2 either", WORLD, true, 2, true, gone),
+                                                           ("a door's", DOOR, true, 2, false, held), ("a door's, by its reach alone", DOOR, false, 2, false, gone),
+                                                           ("a jump's", JUMP, true, 2, false, gone)] {
             let (a, mut g) = pocket();
+            (g.nodes[1].kind, g.nodes[1].radius) = (kind, if kind == DOOR { 0.5 } else { g.nodes[1].radius });
             let a = if wall { a.with_piece(&sides(Vec2::new(3.5, 3.0), Vec2::new(8.0, 3.2)), Mat4::IDENTITY).0 } else { a };
             on_ground(a, || {
                 let mut m = Player::new(2);
@@ -3699,7 +3730,7 @@ mod tests {
                 let w = m.router.walker.as_mut().unwrap();
                 assert_eq!((names(&g, w), w.itself), (vec![2, to + 1], Some(1)), "{what}");
                 w.itself = w.itself.filter(|_| itself);
-                let (mut last, mut lines) = (places[0], 0);
+                let (mut last, mut lines) = (before, 0);
                 let went = places.map(|me| {
                     let corner = w.corner;
                     let (_, taken) = bot_step(&a, w, &mut g, (me, last), GRACE, false, nav::ARRIVE, 0.0, &|_, _, _| true);
@@ -4135,7 +4166,7 @@ mod tests {
         let held = |m: &mut Player, g: &mut Graph, (x, z): (f32, f32)| {
             m.position = Vec3::new(x, 3.5 - GROUND, z);
             (m.router.avoid.feelers_off, m.router.edge) = (0.0, EDGE_OUT);
-            leave_edge(&a, m, g, HeldBy::Edge);
+            leave_edge(&a, m, g, (HeldBy::Edge, false));
             assert_eq!(m.router.edge, 0.0, "counted anew");
         };
         let round = route_of(&g, &[2, 3], None).entries;
@@ -4192,7 +4223,7 @@ mod tests {
             let entries = route_of(&g, &[1], None).entries;
             start(&mut m, &mut g, entries, "test");
             m.router.edge = EDGE_OUT;
-            leave_edge(&a, &mut m, &mut g, HeldBy::Edge);
+            leave_edge(&a, &mut m, &mut g, (HeldBy::Edge, false));
             assert_eq!(m.router.edge_tried.is_none(), corner, "held at an edge");
         }
     }
@@ -4209,7 +4240,7 @@ mod tests {
             let entries = route_of(&g, &[to], None).entries;
             start(&mut m, &mut g, entries, "test");
             (m.position, m.router.edge) = (Vec3::new(x, 3.5 - GROUND, z), EDGE_OUT);
-            leave_edge(&a, &mut m, &mut g, HeldBy::Edge);
+            leave_edge(&a, &mut m, &mut g, (HeldBy::Edge, false));
             assert_eq!((m.router.own.point, m.router.edge_tried.is_some()), (Some(own), tried), "from ({x}, {z}) to {to}");
         }
     }
@@ -4249,7 +4280,7 @@ mod tests {
             let way = if takes { vec![1, entry, 3] } else { vec![1] };
             let entries = route_of(&g, &way, None).entries;
             start(&mut m, &mut g, entries, "test");
-            leave_edge(&a, &mut m, &mut g, HeldBy::Edge);
+            leave_edge(&a, &mut m, &mut g, (HeldBy::Edge, false));
             assert_eq!(m.router.edge_tried.is_some(), tried, "the plate {what}");
         }
     }
@@ -4553,8 +4584,43 @@ mod tests {
         }
     }
 
+    /// #1057: a look takes the feelers off once in a hold (`held_by`, `leave_edge`): the next ones, each SPOT_OUT, leave them as they are, off still or on again, while the hold goes on,
+    /// an edge's too. In the corner of `pocket`'s boxes those plan the route again all the same. A hold begun anew, at another place or long after, has its own.
+    #[test]
+    fn a_look_takes_the_feelers_off_once_in_a_hold() {
+        for (what, at, want) in [("on the leg", (5.0, 1.6), vec![3]), ("in the corner", (3.8, 1.6), vec![2, 3])] {
+            let (a, mut g) = pocket();
+            on_ground(a, || {
+                let mut m = Player::new(2);
+                (m.router.bot, m.router.own.point, m.position) = (true, Some(1), Vec3::new(at.0, -GROUND, at.1));
+                // (a look at `held` s of a hold begun at `from` and counted till `last` s ago, its feelers off for `off` s yet: the seconds after it)
+                let mut look = |(held, looked): (f32, f32), (from, last): (Vec2, f32), edge: bool, off: f32| {
+                    let straight = route_of(&g, &[2], None).entries;
+                    start(&mut m, &mut g, straight, "test");
+                    m.router.holds = [Some(Hold { at: from, held, last: m.sim_time - last, looked }), None];
+                    (m.router.avoid.feelers_off, m.router.edge, m.router.edge_tried) = (off, if edge { EDGE_OUT } else { 0.0 }, None);
+                    ai_update(&mut m, &[], &mut g, FRAME);
+                    let had = if edge { m.router.edge == 0.0 } else { m.router.holds[0].unwrap().looked == held };
+                    assert!(had && names(&g, m.router.walker.as_ref().unwrap()) == want, "{what}, {held} s: looked at");
+                    m.router.avoid.feelers_off
+                };
+                let here = Vec2::new(at.0, at.1);
+                for edge in [false, true] {
+                    assert_eq!(look((SPOT_OUT, 0.0), (here, 0.0), edge, 0.0), DOOR_FEELERS_OFF, "{what}, edge {edge}: the first");
+                    for (k, off) in [(2.0, 1.0), (3.0, 0.5), (4.0, 0.0)] {
+                        assert_eq!(look((k * SPOT_OUT, (k - 1.0) * SPOT_OUT), (here, 0.0), edge, off), off, "{what}, edge {edge}: look {k}");
+                    }
+                }
+                // (an edge's look, where the hold counted last is over)
+                for over in [(here + Vec2::X * (HELD_ROOM + 0.1), 0.0), (here, HELD_GAP + 0.1)] {
+                    assert_eq!(look((SPOT_OUT, SPOT_OUT), over, true, 0.0), DOOR_FEELERS_OFF, "{what}: another's look, {over:?}");
+                }
+            });
+        }
+    }
+
     /// #1057: `warped`, a deathmatch bot put down by a teleporter pad walks on the way it faces there, whichever way it went and looked before, its speed gone; what was counted of its
-    /// hold where it was is gone too, and it's known where it came down. Put at a place with no facing of its own it keeps its way. Nobody but a bot's is touched.
+    /// hold where it was is gone too, and it's known where it came down. Put at a place with no facing of its own it keeps its way, but not its speed. Nobody but a bot's is touched.
     #[test]
     fn a_bot_a_warp_puts_down_walks_on_the_way_it_faces() {
         // (the yaw -90 faces +x)
@@ -4572,7 +4638,7 @@ mod tests {
             let (now, was) = if turned { (Vec2::X, Vec2::X * 0.5) } else { (Vec2::Y, Vec2::new(0.3, 0.4)) };
             assert!(r.avoid.moved.distance(now) < 1e-5 && r.avoid.moved_was.distance(was) < 1e-5, "{:?}, {:?}", r.avoid.moved, r.avoid.moved_was);
             assert_eq!(r.avoid.view.unwrap().yaw, if turned { east } else { 2.0 });
-            assert_eq!(m.enemy.velocity == Vec3::ZERO, turned);
+            assert_eq!(m.enemy.velocity == Vec3::ZERO, bot);
             assert_eq!((r.holds[0].is_none(), r.edge_tried.is_none(), r.landed), (bot, bot, bot.then_some(m.position)));
         }
     }
