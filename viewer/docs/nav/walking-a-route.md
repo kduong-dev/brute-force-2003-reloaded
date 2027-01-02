@@ -30,7 +30,8 @@ landing (0x1b / 0x1c) gets its own point put first, so the jump is made. Then ea
    the tested link"). Only while it comes nearer to the point: one behind it, as step 2's pass counts
    one at any distance, it leaves behind. On a route planned again where a bot was held it goes to the
    first point itself, nearer or not, to 0.6 m of it, where its body doesn't get on to the next from where
-   the first would count as reached but does along the link from the point (#1057, Reloaded's own:
+   the first would count as reached but does along the link from the point. A door's point is taken so
+   too, to its own 0.5 m, not to the 3 m it counts as reached from; a jump's isn't (#1057, Reloaded's own:
    play_routes.rs `hold_to_itself`; [brain/bots.md](../brain/bots.md#held-at-one-spot-by-anything-1057)).
 4. **The point is reached**: its kind's own step is the caller's (doors FUN_00026820, patrol
    points FUN_00026940, jumps FUN_00026520 / FUN_000267b0: `Step::reached` reports the kind). The

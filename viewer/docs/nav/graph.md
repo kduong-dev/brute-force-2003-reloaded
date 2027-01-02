@@ -587,7 +587,8 @@ AI never walks an arena, so how a route takes a pad is Reloaded's own:
   move in the world, so a bot went on the way it had run onto the first plate and turned from that at 200 degrees a second: off the side
   or the back of the second, into its arch or up the rock beside it. Now a deathmatch bot's move goes straight along the facing after a
   warp. (However it was to the view before, so one that stepped aside comes out at the front too: that is Reloaded's own.) Its speed is
-  gone, as the game's is (FUN_00115830), and so is what was counted of a hold where it was before. The player's move is the stick's, in
+  gone, whether the other end has an orientation or not, as the game's is (FUN_00115830, which both of its place calls run), and so is what
+  was counted of a hold where it was before. The player's move is the stick's, in
   the view's axes already. The other characters that the AI steers, a mission's and the player's own squad, keep theirs in the world still ("Not done").
   "A bot" is whoever `routes::bot` says: a deathmatch's, and with #936 also those of a squad deathmatch's other squads.
 * **A pair gone through twice is left out** (#1057, Reloaded's own; play_routes.rs `went_through`, `find_way`). Once one pair of pads has
