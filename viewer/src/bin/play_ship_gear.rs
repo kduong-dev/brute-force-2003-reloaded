@@ -355,22 +355,57 @@ struct Rest {
     pitch: f32,
 }
 
+/// The faces of the hull's collision with its legs folded and its ramp shut, in the ship's frame.
+fn folded(body: &Body, model: Model) -> Vec<[Vec3; 3]> {
+    let solid = body.solid.iter().map(|&(tri, _)| {
+        let lo = tri[0].min(tri[1]).min(tri[2]);
+        let hi = tri[0].max(tri[1]).max(tri[2]);
+        match leg(model, lo, hi) {
+            Some(i) => {
+                let stowed = moved(model, i, 1.);
+                tri.map(|v| stowed.transform_point3(v))
+            }
+            None => tri,
+        }
+    });
+    solid.chain(body.ramp.solid(0.).into_iter().map(|(tri, _)| tri)).collect()
+}
+
+/// Points of the underside of the folded hull, in the ship's frame: the lowest in each half metre square of the faces of `folded`, which
+/// are gone over no farther apart than that. The half metre is Reloaded's own: something thinner can slip between two of them.
+fn underside(faces: &[[Vec3; 3]]) -> Vec<Vec3> {
+    const APART: f32 = 0.5;
+    let mut low = std::collections::HashMap::new();
+    for &[a, b, c] in faces {
+        let n = (a.distance(b).max(b.distance(c)).max(c.distance(a)) / APART).ceil().max(1.) as u32;
+        for i in 0..=n {
+            for j in 0..=n - i {
+                let p = a + (b - a) * (i as f32 / n as f32) + (c - a) * (j as f32 / n as f32);
+                let lowest = low.entry(((p.x / APART).floor() as i32, (p.z / APART).floor() as i32)).or_insert(p);
+                if p.y < lowest.y { *lowest = p; }
+            }
+        }
+    }
+    low.into_values().collect()
+}
+
+/// How much of the way down on its belly (`rest`) a ship whose entity is at `root` and frame at `place` goes as its legs fold: to the first
+/// thing under its hull, which it then rests on (#983: a rock beside her came up into the rooms). Its own `object` doesn't count.
+fn give(arena: &world::Arena, object: u32, body: &Body, model: Model, root: &Transform, place: &Transform, rest: Rest) -> f32 {
+    // (as `animate` lowers it: down by the drop, and rocked about the entity's own cross axis)
+    let mut lowered = *root;
+    lowered.translation.y -= rest.drop;
+    lowered.rotate_local_x(rest.pitch);
+    let after = lowered.mul_transform(under(root, place));
+    let paths: Vec<_> = underside(&folded(body, model)).into_iter().map(|p| (place.transform_point(p), after.transform_point(p))).collect();
+    arena.hull_stop(&paths, object).unwrap_or(1.)
+}
+
 /// Find the attitude at which the forward and aft halves of the actual collision
 /// hull both bear weight. Use the origin as the balance point and limit rocking to
 /// eight degrees (Reloaded estimates). Exclude the legs in their extended positions.
 fn hull_rest(body: &Body, model: Model) -> Rest {
-    let mut points = Vec::new();
-    for (tri, _) in &body.solid {
-        let lo = tri[0].min(tri[1]).min(tri[2]);
-        let hi = tri[0].max(tri[1]).max(tri[2]);
-        if let Some(i) = leg(model, lo, hi) {
-            let stowed = moved(model, i, 1.);
-            points.extend(tri.map(|v| stowed.transform_point3(v)));
-        } else {
-            points.extend(*tri);
-        }
-    }
-    points.extend(body.ramp.solid(0.).into_iter().flat_map(|(tri, _)| tri));
+    let points = folded(body, model).concat();
     let rest = balance(&points, body.sole);
     if std::env::var_os("BF_VEHICLE_LOG").is_some() {
         let rotation = Quat::from_rotation_x(rest.pitch);
@@ -426,6 +461,7 @@ impl Gear {
             Model::Atlas => eased(gear.legs),
             Model::Phoenix => phase(gear.legs, 0.35, 2.75),
         };
+        let t = t.min(gear.give.unwrap_or(1.));
         (rest.drop * t, rest.pitch * t)
     }
 }
@@ -448,6 +484,8 @@ pub(super) struct Gear {
     motion: [i8; 2],
     /// Someone under the hull holds the legs from folding on the ground.
     held_up: bool,
+    /// How much of the way down on its belly the hull can go where it stands: something under it may stop it (`give`). None: all of it.
+    give: Option<f32>,
     /// The drawn ramp has moved on from its collision, which follows once it stops.
     stale: bool,
     ramp: f32,
@@ -847,8 +885,22 @@ pub(super) fn animate(mut commands: Commands, pilot: Res<ship_flight::Pilot>, ke
             if gear.panel_closed && !piloted && !airborne && !crew.clone().any(|p| aboard(ship.model, p)) {
                 gear.panel_closed = false;
             }
+            // As the legs start to fold on the ground, how far down the hull can go before it rests on what is under it.
+            if airborne || (!gear.closed && gear.legs == 0.) {
+                gear.give = None;
+            } else if gear.closed && gear.legs == 0. && gear.give.is_none() {
+                if let (Some(arena), Some(rest)) = (world::arena(), gear.rest) {
+                    let begun = std::time::Instant::now();
+                    let share = give(&arena, ship.object, body, ship.model, &root_pose, &place, rest);
+                    if std::env::var_os("BF_VEHICLE_LOG").is_some() {
+                        println!("ship gear: {:?} can come down {share:.2} of its drop before its hull meets something (found in {:.1} ms)",
+                                 ship.model, begun.elapsed().as_secs_f32() * 1000.);
+                    }
+                    gear.give = Some(share);
+                }
+            }
             // On the ground folding the legs lets the whole hull down: not onto anyone, as with the ramp.
-            let left = gear.rest.unwrap_or_default().drop - gear.landing(ship.model).0;
+            let left = gear.rest.unwrap_or_default().drop * gear.give.unwrap_or(1.) - gear.landing(ship.model).0;
             let was_held = gear.held_up;
             gear.held_up = gear.closed && !airborne && gear.legs < 1.
                 && crew.clone().any(|p| !aboard(ship.model, p) && beneath(&body.solid, ship.model, p, left));

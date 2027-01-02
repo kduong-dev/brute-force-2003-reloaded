@@ -6525,6 +6525,13 @@ contacts showed zero clearance at +2.74 degrees for Atlas and -5.34 for Phoenix.
 With `BF_TEST_KEYS="3,w,3;5,v,10;7,g,0.4;10,s,5;15,g,0.35"` the second G raised
 each ship back to its original height and level attitude.
 
+A ship that folds its legs over something under its hull, a rock beside it, comes down onto that and rests there (`give`): as the
+legs start to fold on the ground the underside of the folded hull, a point in each half metre square of it, is followed down
+(`Arena::hull_stop`), and the hull goes no farther than the first of them meets; the level's invisible blockers don't count. The
+legs fold up all the same. Before, the rock came up through the floor into the rooms. Checked on made ground with a 3.5 m column
+beside a parked ship's middle and a 2.5 m block under it: `BF_TROOP_SHIP=0,0`, `BF_TEST_SHIP_WALK=0,-9.5,8.8`,
+`BF_TEST_USE=2,0.6`, `BF_TEST_KEYS=5,g,0.4`, `BF_VEHICLE_LOG=1` (the line `can come down ... of its drop`).
+
 ### Large aircraft sound
 
 The Atlas and Phoenix use the three m09_c effects from #983. The player's bank supplies

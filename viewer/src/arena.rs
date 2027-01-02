@@ -3701,6 +3701,74 @@ impl Arena {
         self.ray_past_objects(origin, dir, max, &[object])
     }
 
+    /// How far points fixed to a craft's hull get along their ways (`paths`, from and to) before a face stands in one: the share of the way
+    /// that all of them can go, None if they all go the whole of it (#983). The craft's own placed object `skip` doesn't count, and a face
+    /// counts only for a point that starts on its front: a solid is met from outside, and what the hull is in already doesn't hold it there.
+    /// A floor is touched (`FLOOR_NORMAL`), anything else kept HULL_GAP off. The level's blockers, which are invisible, don't count:
+    /// they hold characters alone (`Body`, #298), and a ship resting on one would hang in the air.
+    pub fn hull_stop(&self, paths: &[(Vec3, Vec3)], skip: u32) -> Option<f32> {
+        if paths.is_empty() {
+            return None;
+        }
+        let round = Vec3::splat(HULL_GAP);
+        let (lo, hi) = paths.iter().fold((Vec3::MAX, Vec3::MIN), |(lo, hi), &(a, b)| (lo.min(a).min(b), hi.max(a).max(b)));
+        let (lo, hi) = (lo - round, hi + round);
+        let meets = |t: &Tri| {
+            let (a, b) = (t.v[0].min(t.v[1]).min(t.v[2]), t.v[0].max(t.v[1]).max(t.v[2]));
+            a.cmple(hi).all() && b.cmpge(lo).all()
+        };
+        let wanted = |t: &Tri| t.object != Some(skip) && !t.inner && !t.blocker && meets(t);
+        // the faces within the box round all the ways, by the cells that they lie in, so that each way is tried against those beside it
+        let mut faces: Vec<Tri> = vec![];
+        let mut seen = HashSet::new();
+        let (from, to) = (cell(lo.x, lo.z), cell(hi.x, hi.z));
+        for x in from.0..=to.0 {
+            for z in from.1..=to.1 {
+                for &i in self.cells.get(&(x, z)).map_or(&[][..], Vec::as_slice) {
+                    if seen.insert(i) && self.solid(&self.tris[i as usize]) && wanted(&self.tris[i as usize]) {
+                        faces.push(self.tris[i as usize]);
+                    }
+                }
+            }
+        }
+        if let Some(moving) = self.movers() {
+            for o in moving.iter().filter(|o| o.meets(lo, hi)) {
+                faces.extend(o.tris.iter().filter(|t| self.live(t) && wanted(t)).copied());
+            }
+        }
+        let mut near: HashMap<(i32, i32), Vec<u32>> = HashMap::new();
+        for (i, t) in faces.iter().enumerate() {
+            let (a, b) = (t.v[0].min(t.v[1]).min(t.v[2]), t.v[0].max(t.v[1]).max(t.v[2]));
+            let (a, b) = (cell(a.x.max(lo.x), a.z.max(lo.z)), cell(b.x.min(hi.x), b.z.min(hi.z)));
+            for x in a.0..=b.0 {
+                for z in a.1..=b.1 {
+                    near.entry((x, z)).or_default().push(i as u32);
+                }
+            }
+        }
+        // (the flat test floor is no face of the index's)
+        let floor = self.plane();
+        let mut least: Option<f32> = None;
+        for &(from, to) in paths {
+            let mut share = floor.filter(|&g| from.y >= g - 0.01 && to.y < g - 0.002).map(|g| ((from.y - g) / (from.y - to.y)).max(0.));
+            let (a, b) = (cell(from.x.min(to.x) - HULL_GAP, from.z.min(to.z) - HULL_GAP), cell(from.x.max(to.x) + HULL_GAP, from.z.max(to.z) + HULL_GAP));
+            for x in a.0..=b.0 {
+                for z in a.1..=b.1 {
+                    for &i in near.get(&(x, z)).map_or(&[][..], Vec::as_slice) {
+                        if let Some(met) = hull_meets(&faces[i as usize], from, to) {
+                            share = Some(share.map_or(met, |s| s.min(met)));
+                        }
+                    }
+                }
+            }
+            least = match (least, share) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
+            };
+        }
+        least
+    }
+
     /// `ray_past_object` for several placed objects at once (#614): a turret the map editor put on
     /// its stand has its use point at the stand's foot, inside the stand's collision as well as the
     /// turret's own, so its use check passes both.
@@ -4243,6 +4311,28 @@ impl Arena {
     }
 }
 
+/// How far a hull's point keeps off a face that is no floor (m, `Arena::hull_stop`). Reloaded's own.
+const HULL_GAP: f32 = 0.01;
+
+/// The share of its way from `from` to `to` that a hull's point goes before it meets the face `t` from its front (`Arena::hull_stop`):
+/// None where it doesn't.
+fn hull_meets(t: &Tri, from: Vec3, to: Vec3) -> Option<f32> {
+    let mut n = t.front;
+    let mut before = (from - t.v[0]).dot(n);
+    if t.two_sided && before < 0.0 {
+        (n, before) = (-n, -before);
+    }
+    let after = (to - t.v[0]).dot(n);
+    // (a floor is rested on; what a hull has come down on may be under it by a hair)
+    let keep = if n.y >= FLOOR_NORMAL { -0.002 } else { HULL_GAP };
+    if before < -0.01 || after >= before || after >= keep {
+        return None;
+    }
+    // where the way, carried on to the face's plane, crosses it: in the face, or it passes by
+    ray_triangle(&t.v, from, to - from)?;
+    Some(((before - keep.max(0.0)) / (before - after)).clamp(0.0, 1.0))
+}
+
 /// Where a ray (from `origin` along unit `dir`) crosses triangle `v`, met from either side
 /// (Moller-Trumbore): how far along, if it does. A door's rig asks its frame with it too (door_rig.rs).
 pub(crate) fn ray_triangle(v: &[Vec3; 3], origin: Vec3, dir: Vec3) -> Option<f32> {
@@ -4442,6 +4532,33 @@ mod anew;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A hull's points stop short of a wall that they come to from its front and rest on a floor they come down on; what they are behind
+    /// doesn't hold them, and their own object doesn't count (#983).
+    #[test]
+    fn a_hull_stops_at_what_it_meets() {
+        // a wall at x = 5 that faces -x, and a top of something at y = 2 that faces up
+        let wall = ([Vec3::new(5., 0., -5.), Vec3::new(5., 0., 5.), Vec3::new(5., 5., 5.)], 2u8);
+        let top = ([Vec3::new(-9., 2., -2.), Vec3::new(-7., 2., 2.), Vec3::new(-7., 2., -2.)], 2u8);
+        let (a, piece) = Arena::flat(0.).with_piece(&[wall, top], Mat4::IDENTITY);
+        let stop = |from: Vec3, to: Vec3, skip: u32| a.hull_stop(&[(from, to)], skip);
+        let on = stop(Vec3::new(0., 1., 2.), Vec3::new(10., 1., 2.), u32::MAX).unwrap();
+        assert!((on - 0.499).abs() < 1e-4, "{on}");
+        assert_eq!(stop(Vec3::new(10., 1., 2.), Vec3::new(0., 1., 2.), u32::MAX), None);
+        assert_eq!(stop(Vec3::new(0., 1., 2.), Vec3::new(10., 1., 2.), piece), None);
+        let down = stop(Vec3::new(-7.5, 5., 0.), Vec3::new(-7.5, 0.5, 0.), u32::MAX).unwrap();
+        assert!((down - 3. / 4.5).abs() < 1e-4, "{down}");
+        // (resting on it, it goes on nowhere; and the flat floor holds it as any floor)
+        assert_eq!(stop(Vec3::new(-7.5, 2., 0.), Vec3::new(-7.5, 1., 0.), u32::MAX), Some(0.));
+        assert_eq!(stop(Vec3::new(-7.5, 2., 0.), Vec3::new(-7.5, 3., 0.), u32::MAX), None);
+        assert_eq!(stop(Vec3::new(0., 1., 0.), Vec3::new(0., -1., 0.), u32::MAX), Some(0.5));
+        // an invisible wall in front of the wall at x = 5 holds nothing of a hull's
+        let mut a = a;
+        a.add([Vec3::new(3., 0., -5.), Vec3::new(3., 0., 5.), Vec3::new(3., 5., 5.)], false, None, 2);
+        a.tris.last_mut().unwrap().blocker = true;
+        let on = a.hull_stop(&[(Vec3::new(0., 1., 2.), Vec3::new(10., 1., 2.))], u32::MAX).unwrap();
+        assert!((on - 0.499).abs() < 1e-4, "{on}");
+    }
 
     /// A box's twelve triangles from `lo` to `hi`, each wound to face out ((v1 - v0) x (v2 - v0)
     /// away from its middle).
