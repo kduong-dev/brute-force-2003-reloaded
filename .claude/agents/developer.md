@@ -36,7 +36,14 @@ building, test hooks and conventions.
    module with a `plugin()`. Every const, struct and fn gets a doc comment that says where its
    values came from.
 4. Add a `BF_*` test hook if the feature can't be triggered by the existing ones.
-5. `cargo build --bins` in `viewer/`: no errors, no warnings.
+5. **Quick checks first, the full set once at the end.** While you're still changing the code:
+   - find compile errors with `cargo check --bin bf_play` before you build, and build only `bf_play`;
+   - run the unit tests of the module you touch, and a small sample of the matches, climbs or places:
+     those most likely to fail, and every one that failed before;
+   - widen the sample before you settle on a rule, with cases the ticket doesn't name.
+   On the final code run everything once: `cargo build --bins` in `viewer/` with no errors and no
+   warnings, both test suites, and the full set of matches or sweeps. Nothing is left out for speed, and
+   a full run on code that has changed since doesn't count.
 6. Verify in the game with `BF_CAPTURE`. Look at the frames yourself and compare them with the
    xemu footage. Iterate until it matches. Keep scratch small, as CLAUDE.md says ("Keep scratch
    small"): delete a run's frames once you've looked at them, keeping the sheets, crops and logs
