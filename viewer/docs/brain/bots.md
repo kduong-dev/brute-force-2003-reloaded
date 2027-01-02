@@ -1058,6 +1058,20 @@ one it was after stood): of the 1,875 put down, 131 were held for 2 s or more on
 trunk, where a body can't move at all. At mp4's trunk 38 of 240 were held, now 4; at mp6's edge at (-27.0, 5.8) 9, now none; by mp3's rock at (8.5, 13.9) 32, now none; in mp7's gap 15, now
 none. And by mp2's dips at 60 frames a second (five characters, nine places round each of three spots): of 135 put down without the rule 41 were held for 2 s or more, with it none of 133.
 
+**The feelers once in a hold, a door's point, and the speed after a warp** came after those counts and were checked on v0.2.3's tree, whose other fixes change the arenas' matches too. With the
+three in, two of the same 46 matches at 60 frames a second go another way, and the counts stay: 2 held for 2 s or more (the longest 2.2 s), 1 put on, 32 stuck and 2 dead with no killer, and
+1,466 kills for 1,463. What they are for is the squad deathmatch: 22 of 180 s (`BF_MATCH=4,-,0,0,1` and `4,-,0,1,0`; 14 at 15 frames a second, on sdm_m03, sdm_e34, sdm_m07, sdm_e13, sdm_e01,
+sdm_e10 and sdm_e40, and eight at 60, on the first four).
+
+| The other squad | v0.2.3 without #1057 | the feelers off at each look | now |
+|---|---|---|---|
+| held 2 s or more | 1, for 2.0 s | 2, for 2.6 s | 0 |
+| put on | 5 | 2 | 0 |
+| stuck 2 s | 49 | 41 | 37 |
+| rounds won, of those finished | 25 of 40 | 25 of 39 | 23 of 39 |
+
+Twenty of the 22 are line for line what they were with the feelers off at each look. Behind three of mp6's pads (`BF_TEST_WARP`, twelve runs of five put down each) nothing differs at all.
+
 Without #936 only a deathmatch has bots, and nothing else changes: e34, the tutorial, e23, m05_c, e06 and m04_a (with its warp), 150 to 450 frames each, two squad deathmatches on sdm_e34 (`BF_MATCH=0.5,-,0,1,2` and `0.5,-,1,1,2`, 450 each),
 in which the player stands 64 m and more from the others and sees nobody, and three with a fight from the start (`BF_MATCH=2,-,0,0,1 BF_TEST_FIRE=1`, the player set down some 17 m from the other
 squad on sdm_e34, sdm_e40 and sdm_m03, 1,350 each, 26 deaths in all) are v0.2.2's: all 6,750 pictures, every `state` line but for the entity ids, which vary from run to run
@@ -1074,7 +1088,13 @@ from a plate) and `a_bot_held_at_an_edge_tests_its_way_again` (each look); play.
   can walk to, for 2.4 s as before, and put on; a Supermutant (seed 109) in mp7's gap between the spikes at (-49.3, 40.9), for 2.2 s, out by himself; and on mp2 the Hunter Lord (seed 110), for
   2.2 s as before, and the Filthy Mutant (seed 108), for the match's last 2.0 s. These two are the captures' step: a dash of 0.47 m a frame that ended each time where the ground has no floor, a
   hole that the way's test, 0.2 m at a time, steps over. At 60 a dash's step is 0.12 m. The one left at 60: mp7's Corporal Stout (seed 111, 37.2 s) at (26.1, -14.1), stepping aside in a
-  fight, for 2.2 s.
+  fight, for 2.2 s; and on v0.2.3's tree mp3's Hawk (seed 104, 115.0 s) at (-27.6, 25.3), so too, for 2.0 s.
+* **In the arch over sdm_e34's low plate** the feelers, back after 1.5 s, cost a bot time. (No pad counts for a squad's bots, #936, so the look there is this one, not `leave_plate`.) Held by the
+  arch's pillar at (-77.6, -5.8) it has to turn right round to come out, is half way when they are back, and they turn it out by the arch's back, where it is stuck at (-83.0, -4.0) and goes round
+  by the doors. Of 44 that the hook put down in there 16 went so, and 8 s after the put the middle one was 9.9 m off. With the feelers off at each look none went so and it was 22.7 m off, one
+  of them held for 2 s or more; without #1057 one went so and it was 24.1 m off, seven of them held, for up to 5.6 s; now none is. In the four matches there a bot came within 4.5 m of the plate
+  twice, and went by. Taken off once more at the hold's second look, where the bot is still turning to its way (as `setting_off` asks), they cost nothing there, in a build made to try it: 22 m
+  again, and six matches played as they were. That isn't in: it wants the whole set of matches again.
 * **A dodge down a bank** can leave a bot where it can walk to no point, and `relevel` (#942) puts it at its own point after 3 s, on v0.2.2 as now: at 60 frames a second mp1's Seer
   Priest (seed 104, 111.2 s) from the slide at (-39.4, -5.3), and mp6's Hunter Lord (seed 101, 77.0 s) and Shrike Heavy (seed 102, 127.8 s) from the pit at (17, 24), and at 15
   mp6's Militia (seed 107, 105.5 s) from there.
@@ -1089,9 +1109,10 @@ from a plate) and `a_bot_held_at_an_edge_tests_its_way_again` (each look); play.
   [maps/rocks-and-boulders.md](../maps/rocks-and-boulders.md), "object 164's trunk"). By that trunk Edward Kingman was held for 2.0 to 2.5 s in three puts of 24 and the Molotov Mutant in one.
 * A Red Hand put up on the rock by mp2's pad, at (-51.0, 31.5) with no floor round it, ran on the spot for 2.8 s. Nobody gets up there from the pad any more ([nav/graph.md](../nav/graph.md),
   "Out at the front").
-* At the very edge of a liquid that burns the walk's own stop can hold a bot (play_routes.rs `shore`, which looks 0.4 to 1.2 m ahead) where the look finds its way walkable each time, so
-  that only #869's rule gets it on: a Subversive that a dodge had taken down to mp7's pool at (28.0, -27.5) (seed 102 at 60 frames a second, 147.3 s). v0.2.2's 81 matches have two such
-  by that pool.
+* At the very edge of a liquid that burns the walk's own stop can hold a bot (play_routes.rs `shore`, which looks 0.4 to 1.2 m ahead) where the look finds its way walkable each time. Once its
+  feelers are back they may turn it off the shore, as they do the other squad's Tex on sdm_m07, 2 s on, at (54.0, 64.7). Else only #869's rule gets it on: a Subversive that a dodge had taken
+  down to mp7's pool at (28.0, -27.5) (seed 102 at 60 frames a second, 147.3 s; on v0.2.3's tree he dodged another way). v0.2.2's 81 matches have two such by that pool. Nor does the look help
+  where the stop at an edge holds a bot for such a liquid: Tex at (-34.3, -45.3) on mp6, for 2.7 s, the player flipped between the two ends of a pair of pads.
 * GOAL_INVESTIGATE's first turn has no route to plan again, so its own limit ends it (above and [nav/graph.md](../nav/graph.md)).
 
 ## The hunt and the roam (#810)
