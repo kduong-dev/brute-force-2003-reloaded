@@ -6,6 +6,11 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ## [Unreleased]
 
+## [0.2.3] - 2027-01-03
+
+Fixes: squad deathmatch's other team comes out to fight, bots get stuck far less, replaying matches no longer
+uses more and more memory, and guns and pickups show their detailed models up close.
+
 ### Changed
 
 - In multiplayer, squads and players now start with the ammunition their characters carry, as in the original, instead of a full stack of every type: the Feral Shaman's Minigun has 400 rounds in reserve, not 600, and a gun of a type nobody carries reads 0 until you find ammo. Reloaded's own squads also get some rounds for any such gun, so none starts empty.
@@ -29,6 +34,17 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 - A deathmatch bot that runs into something beside its way, such as a post or a tree trunk, goes back and round it after half a second. Before, it often ran in place there for two seconds or more, or was moved along its route.
 - Deathmatch bots no longer catch in the narrow dips where a bank meets the foot of a rock, as on mp2, where they ran in place for two to four seconds at a time.
 - A hummer driven through water at a steep bank with a run-up now gets over its crest, forwards or backwards. Before, it could stop on top of the bank and stay there with the throttle held, where a dry one goes over.
+
+### Known issues
+
+- **Only the European (PAL) disc is supported.** A Japanese/Asian disc imports with a warning, but its
+  menu text comes out garbled. US discs haven't been tested.
+- English only, for both text and voices.
+- On foot, you play with a keyboard and mouse. A gamepad works in the menus, the hummer and turrets,
+  but not on foot yet.
+- No online play, and no split-screen yet. Matches are you against bots.
+- The exe isn't signed, so Windows SmartScreen warns you the first time: click "More info", then
+  "Run anyway".
 
 ## [0.2.2] - 2027-01-01
 
@@ -373,7 +389,8 @@ drivable hummer, a flyable chopper, a first-person view, new squads and characte
   are missing scripted events, enemies or effects. The
   [open issues](https://github.com/kduong-dev/brute-force-2003-reloaded/issues) list what's known.
 
-[Unreleased]: https://github.com/kduong-dev/brute-force-2003-reloaded/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/kduong-dev/brute-force-2003-reloaded/compare/v0.2.3...HEAD
+[0.2.3]: https://github.com/kduong-dev/brute-force-2003-reloaded/releases/tag/v0.2.3
 [0.2.2]: https://github.com/kduong-dev/brute-force-2003-reloaded/releases/tag/v0.2.2
 [0.2.1]: https://github.com/kduong-dev/brute-force-2003-reloaded/releases/tag/v0.2.1
 [0.2.0]: https://github.com/kduong-dev/brute-force-2003-reloaded/releases/tag/v0.2.0
