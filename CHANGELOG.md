@@ -6,6 +6,10 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ## [Unreleased]
 
+### Fixed
+
+- A hummer driven through water at a steep bank with a run-up now gets over its crest, forwards or backwards. Before, it could stop on top of the bank and stay there with the throttle held, where a dry one goes over.
+
 ## [0.2.2] - 2027-01-01
 
 Menus, profiles and fixes: a Profile tab in Options, names typed on your keyboard, and bots that keep off
