@@ -117,6 +117,10 @@ exist, new assets), you may build a modified copy of the game:
   title, at 60 fps), plus the system sound (WASAPI loopback, e.g. the `soundcard` Python
   package, or a dshow loopback device), muxed into one `.mp4`. Check the first take's file has
   both picture and sound before recording the rest.
+- While you record, builds go one at a time: tell the launcher with
+  `python tools/heavy.py recording on --pid <your xemu's pid>`, and `off --pid <pid>` when the takes are
+  done (the flag also ends with that xemu). It says so if more than one build still runs: wait until one is
+  left.
 - Hold still about 2 s before and after each action, so events are easy to find and measure.
 - Measure the recording's audio/video offset once per session (e.g. a menu click) and put it in
   the notes.

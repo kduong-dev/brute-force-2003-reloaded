@@ -23,6 +23,20 @@ them is tracked separately.
 
 ## Building and running
 
+- **Every heavy run goes through the launcher, `tools/heavy.py`** (#1071): a build, a test suite, a
+  simulation, a render, a game run, also each one a script of yours starts. It gives a build 4 threads, a
+  test suite or simulation 8 and a game 2, below normal priority, lets three games run at once and leaves
+  4 threads to the person at the PC. What doesn't fit waits in line, so start it in the background:
+
+  ```sh
+  cd viewer && python ../tools/heavy.py --slot 1 -- cargo build --bins
+  BF_MAP=e34 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=90 python tools/heavy.py -- D:/cargo-target/bf_slot1/debug/bf_play.exe
+  ```
+
+  `--slot N` builds in slot N with the environment below, and takes the slot for your worktree: another
+  one can't build in it then. `python tools/heavy.py status` shows what runs, what waits and who has the
+  slots. The lead gives a slot away with `take N <worktree>` or `free N`. A hook reminds an agent that
+  starts `cargo` or the game without the launcher (`.claude/hooks/remind_heavy.py`).
 - The GNU toolchain's dlltool fails on paths with spaces ("XBE Mod"), so build outside the
   repo. `viewer/.cargo/config.toml` (ignored, per machine) sets
   `target-dir = "D:/cargo-target/bf_viewer"`. A git worktree has no copy of it:
@@ -34,7 +48,7 @@ them is tracked separately.
   minute or two) instead of a fresh folder's ~15 minutes. Never give two agents the same slot at
   once. A slot last used by another tree can hand back that tree's build products as fresh
   (cargo saw 135 library tests where the tree had 127): before a worktree's first build in a
-  slot, `touch viewer/src/lib.rs` (or `cargo clean -p bf_viewer`).
+  slot, `touch viewer/src/lib.rs` (or `cargo clean -p bf_viewer`). The launcher's `--slot` does it.
 - The same ignored config sets `incremental = false`, so a worktree build also sets
   `CARGO_INCREMENTAL=0`. Without it cargo builds the package again as another profile and
   replaces the slot's exes with a build that renders differently (#914: a reviewer's build in a
@@ -50,10 +64,13 @@ them is tracked separately.
   a small sample of the tests, matches or sweeps; everything once on the final code. No check is dropped
   for speed.
 - Builds go through sccache (machine-wide `~/.cargo/config.toml`, cache on `D:\sccache`), so a
-  new worktree's build reuses the compiled dependencies. Leave it on.
+  new worktree's build reuses the compiled dependencies. Leave it on. Its server runs the compilers, so
+  the launcher gives each run a server of its own, on the same cache: one that is shared compiles on up
+  to 20 threads, whatever `-j` says.
 - **xemu runs at above-normal priority**, so builds and Reloaded's runs don't make the game stutter
   (which spoils footage): the `xemu` agent raises its own xemu process when it starts it.
-- **While an xemu session is recording, run at most one build** at a time; queue the others.
+- **While an xemu session is recording, run at most one build** at a time; queue the others. The `xemu`
+  agent tells the launcher (`heavy.py recording on`), which has them wait.
 
 ## Verifying in the game (required for any visible change)
 
@@ -61,7 +78,8 @@ Reloaded has environment-variable test hooks; each is listed on its area's page 
 used most:
 
 ```sh
-BF_MAP=sdm_e34 BF_TEST_GOTO=x,z,x2,z2[,height] BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=<n> cargo run -q --bin bf_play
+BF_MAP=sdm_e34 BF_TEST_GOTO=x,z,x2,z2[,height] BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=<n> \
+  python tools/heavy.py -- D:/cargo-target/bf_slot1/debug/bf_play.exe
 ```
 
 - `BF_TEST_GOTO`: start at (x, z) and run toward (x2, z2). A goal equal to the start stands
@@ -224,6 +242,14 @@ covered here.
   `chore/unreleased-preview`: from the new `main`, every branch still in progress merged in anew, not
   more merges on top of the old one. Git remembers how a conflict was settled (`rerere`, on in the
   repository on this PC); check what it filled in before committing.
+- **A hook blocks the commands that slip against these rules** (`.claude/hooks/guard_branches.py`, #1072),
+  and says what to do instead: a commit of code straight on `main`; a push of the preview, of `tmp/*` or of
+  a branch that has the preview in it; merging the preview into another branch, or starting one from it;
+  `git branch -D`; a forced push to `main` or a release branch; a bare `git stash`, `git stash pop` or
+  `git stash apply`, as all worktrees share the stash; a build in a slot that another worktree has. A `v*`
+  tag publishes its release, so pushing one is blocked until the lead has noted the user's yes to that
+  version in `todo/release-yes.md` (`v0.2.3: yes, <date>, <their words>`). It doesn't look into scripts:
+  what one of yours does has to keep to the rules by itself.
 
 **Checks after a merge.** The checks are `cargo build --bins` without warnings, both test suites on the
 PC (the only place with the game data) and GitHub's own run, which builds with the release's compiler.
@@ -235,17 +261,19 @@ PC (the only place with the game data) and GitHub's own run, which builds with t
   goes behind the product owner's shortcut.
 
 **The board.** Tickets are tracked on the project "Brute Force Reloaded Project" (#4,
-owner `kduong-dev`). Its statuses are Backlog → Ready → In progress → In review → Ready to ship → Done,
+owner `kduong-dev`). Its statuses are Backlog → Ready → In progress → In review → Done → Released,
 with Blocked beside them. The lead moves a ticket's card:
 - to **Blocked** when it waits for a decision of the user's, for footage or for another ticket (a comment
   says which), and back to Ready when that is there;
 - to **In progress** when a developer starts it, or when the review sends it back;
 - to **In review** when the reviewer and tester start on it;
-- to **Ready to ship** once both pass it, with the label `built`. **The ticket stays open** until its
-  release is out, also when its branch is in the release branch already.
-
-**Done** means released: the `Closes #N` in the commits closes the ticket when the release reaches
-`main`, and closing it moves the card by itself (the board's "Item closed" workflow).
+- to **Done** once both pass it, by closing the ticket with a comment that names its release ("Built,
+  reviewed and tested. It reaches players with the release v0.2.3."): the board moves a closed ticket's
+  card by itself, and GitHub's own progress bar on the milestone counts it. **A player's report
+  (`player-report`) stays open** in In review until its release is out, so that nobody reads "closed" and
+  finds the bug still there;
+- to **Released** when the version is out: every Done ticket of its milestones. A ticket closed without a
+  change (not planned, duplicate) stays in Done.
 
 ```sh
 # the ticket's item id on the board
@@ -263,8 +291,8 @@ gh project item-edit --project-id PVT_kwHOAje2rc4Bl_qf --id "$ITEM" \
 | Blocked | `ec92778a` |
 | In progress | `47fc9ee4` |
 | In review | `df73e18b` |
-| Ready to ship | `80804824` |
 | Done | `98236657` |
+| Released | `80804824` |
 
 New issues are added to the board automatically. The `gh` login needs the `project` scope
 (`gh auth refresh -s project`).

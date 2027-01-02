@@ -8,6 +8,16 @@
             "type": "command",
             "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard_game_data.py\"",
             "timeout": 30
+          },
+          {
+            "type": "command",
+            "command": "[ ! -f \"$CLAUDE_PROJECT_DIR/.claude/hooks/remind_heavy.py\" ] || python \"$CLAUDE_PROJECT_DIR/.claude/hooks/remind_heavy.py\"",
+            "timeout": 30
+          },
+          {
+            "type": "command",
+            "command": "[ ! -f \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard_branches.py\" ] || python \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard_branches.py\"",
+            "timeout": 30
           }
         ]
       }
