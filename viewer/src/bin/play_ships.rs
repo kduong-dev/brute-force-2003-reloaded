@@ -330,7 +330,7 @@ pub(super) struct ShipsUpdate;
 pub fn plugin(app: &mut App) {
     app.init_schedule(ShipsUpdate);
     app.world_mut().resource_mut::<MainScheduleOrder>().insert_after(LightingUpdate, ShipsUpdate);
-    app.add_systems(ShipsUpdate, (settle, follow_the_suns).chain().run_if(in_state(AppState::Playing).and(any_with_component::<Ship>)));
+    app.add_systems(ShipsUpdate, (set_down, settle, follow_the_suns).chain().run_if(in_state(AppState::Playing).and(any_with_component::<Ship>)));
     placed_ships::plugin(app);
     ship_flight::plugin(app);
     app.add_systems(ShipsUpdate, gear::animate.after(ship_flight::fly).run_if(in_state(AppState::Playing)));
@@ -834,17 +834,116 @@ fn aboard_lights(mut ships: Query<(&mut Ship, &Sunlit, &Transform), (With<ship_f
             Lying::Root(_) => at.mul_transform(*frame),
             Lying::Berth(_) => *at,
         };
-        ship.lamps = stock.body.for_characters(&place);
-        for (i, handle) in lit.rooms.iter().enumerate() {
-            if let Some(buffer) = buffers.get_mut(handle) {
-                *buffer = stock.body.room(i, &place, &lit.suns);
-            }
+        relight(&mut ship, lit, &stock.body, &place, &mut buffers, &mut materials);
+    }
+}
+
+/// Takes a moving cabin's lights, ceiling checks and ramp along with the hull, whose frame is at `place`.
+fn relight(ship: &mut Ship, lit: &Sunlit, body: &Body, place: &Transform, buffers: &mut Assets<ShaderStorageBuffer>,
+           materials: &mut Assets<LevelMaterial>) {
+    ship.lamps = body.for_characters(place);
+    for (i, handle) in lit.rooms.iter().enumerate() {
+        if let Some(buffer) = buffers.get_mut(handle) {
+            *buffer = body.room(i, place, &lit.suns);
         }
-        touch(&mut materials, &lit.rooms);
-        let mut parked = SHIPS.write().unwrap_or_else(|e| e.into_inner());
-        if let Some(entry) = parked.iter_mut().find(|x| x.object == ship.object) {
-            entry.middle = place.translation;
-            entry.ramp = None;
+    }
+    touch(materials, &lit.rooms);
+    let mut parked = SHIPS.write().unwrap_or_else(|e| e.into_inner());
+    if let Some(entry) = parked.iter_mut().find(|x| x.object == ship.object) {
+        entry.middle = place.translation;
+        entry.ramp = None;
+    }
+}
+
+/// A ship that has been off the ground since it last stood: in the air, or on its way onto its feet (`set_down`). `settle` leaves it be.
+#[derive(Component, Default)]
+pub(super) struct Descent(Option<Settling>);
+
+/// A ship that has landed, on its way onto its feet (`set_down`).
+struct Settling {
+    /// its frame in the world where the flight left it, and where it is now
+    from: Transform,
+    now: Transform,
+    /// the frame under its entity (nothing for a hook's ship, whose entity is its frame): the arena moves it as the entity moves, as in flight
+    local: Transform,
+    /// how it stands at the end, and where it lies then
+    stand: Stand,
+    lies: Lying,
+    /// the angle its ramp opened by as it touched down (rad), and how long it has had and takes (s)
+    down: f32,
+    time: f32,
+    takes: f32,
+}
+
+/// How fast the farthest-going foot of a landed ship comes to its place (m/s), and the least and the most that takes (s). Reloaded's own.
+const SET_DOWN_SPEED: f32 = 2.0;
+const SET_DOWN_TIME: (f32, f32) = (0.4, 1.5);
+
+/// A ship that has flown comes onto its feet as it lands: from where the flight left it, level, to where it stands on the ground under its
+/// legs, in about a second and with whoever is aboard. Without it the ship lay level until it had lain still (`settle`) and then stood
+/// anew at a stroke (#983). The flight moves a ship on its feet only as it takes off again (`ship_flight::fly`).
+#[allow(clippy::too_many_arguments)]
+fn set_down(mut yard: Yard, time: Res<Time>, mut squad: ResMut<Squad>,
+            mut ships: Query<(Entity, &mut Ship, &Sunlit, Has<ship_flight::Airborne>, Has<pickups::Held>, Option<&mut Descent>)>,
+            kits: Query<&Kit>, mut places: Query<&'static mut Transform, (Without<MainCamera>, Without<DirectionalLight>)>,
+            mut cameras: Query<&mut Transform, (With<MainCamera>, Without<DirectionalLight>)>, mut status: ResMut<UsePanel>) {
+    let dt = frame_dt(&time);
+    for (root, mut ship, lit, airborne, held, descent) in &mut ships {
+        let ship = &mut *ship;
+        if airborne {
+            match descent {
+                Some(mut descent) => descent.0 = None,
+                None => { yard.commands.entity(root).insert(Descent::default()); }
+            }
+            continue;
+        }
+        let Some(mut descent) = descent else { continue };
+        // One without its legs lies on its belly as the flight put it (`settle` leaves it so too), and one that is dragged is the editor's.
+        if held || ship.stowing() || ship.landing().0 > 0. {
+            yard.commands.entity(root).remove::<Descent>();
+            continue;
+        }
+        let Some(stock) = kits.iter().find(|k| k.model == ship.model).and_then(Kit::ready) else { continue };
+        let Ok(&entity) = places.get(root) else { continue };
+        let local = if ship.frame == root { Transform::IDENTITY } else if let Ok(&local) = places.get(ship.frame) { local } else { continue };
+        let settling = descent.0.get_or_insert_with(|| {
+            let lies = ship.lies_at(&entity, stock.body.sole);
+            let stand = stock.body.at(world::arena().as_deref(), lies, ship.object);
+            let from = entity.mul_transform(local);
+            let far = stock.body.feet.iter().map(|&f| from.transform_point(f).distance(stand.at.transform_point(f))).fold(0., f32::max);
+            if std::env::var_os("BF_VEHICLE_LOG").is_some() {
+                println!("{}: settles from {:.2}, leaning {:.1} deg, onto its feet at {:.2}, leaning {:.1} deg: {far:.2} m at most",
+                         ship.model.name(), from.translation, lean(&from), stand.at.translation, lean(&stand.at));
+            }
+            let takes = (far / SET_DOWN_SPEED).clamp(SET_DOWN_TIME.0, SET_DOWN_TIME.1);
+            Settling { from, now: from, local, lies, down: *ship.gear.turns(), time: 0., takes, stand }
+        });
+        settling.time += dt;
+        let t = (settling.time / settling.takes).min(1.);
+        let t = t * t * (3. - 2. * t);
+        let (from, to) = (settling.from, settling.stand.at);
+        let place = Transform { translation: from.translation.lerp(to.translation, t), rotation: from.rotation.slerp(to.rotation, t), ..default() };
+        if let Some(arena) = world::arena() {
+            // The arena and whoever is aboard go by the entity's move, as in flight (`ship_flight::shift`).
+            let under_it = Transform::from_matrix(settling.local.compute_matrix().inverse());
+            let (was, is) = (settling.now.mul_transform(under_it), place.mul_transform(under_it));
+            let height = yard.player.position.y;
+            ship_flight::lift(&arena, ship.object, &was, &is, std::iter::once(&mut *yard.player).chain(squad.0.iter_mut()), Some(&mut places));
+            ship_flight::shift(&arena, ship.object, &was, &is);
+            let dy = yard.player.position.y - height;
+            if let Some(mut view) = cameras.single_mut().ok().filter(|_| dy != 0.) { camera::carry_deck(&mut yard.player, &mut view, dy); }
+        }
+        settling.now = place;
+        *ship.gear.turns() = settling.down + (settling.stand.down - settling.down) * t;
+        if let Ok(mut at) = places.get_mut(ship.frame) { *at = if ship.frame == root { place } else { under(&entity, &place) }; }
+        relight(ship, lit, &stock.body, &place, &mut yard.buffers, &mut yard.materials);
+        if settling.time >= settling.takes {
+            let (stand, lies) = (settling.stand.clone(), settling.lies);
+            yard.again(root, ship, lit, stock, &stand, lies);
+            yard.commands.entity(root).remove::<Descent>();
+            if let Some(faults) = stand.said() {
+                status.message = Some((format!("{}: {faults}", ship.model.name()), FAULT_TIME));
+            }
         }
     }
 }
@@ -858,11 +957,11 @@ const LOOK_EVERY: u32 = 8;
 /// Stands a ship anew that no longer lies as it was stood: the editor has moved or turned it, or its ground has changed, by the editor's brushes or
 /// because a made map's own ground came in after the ship. Not before it has been let go of (`pickups::Held`, a drag's mark) and has lain still for
 /// STILL_FRAMES. The status line says what is wrong with its new place, if the editor moved it there.
-pub(super) fn settle(airborne: Query<(), With<ship_flight::Airborne>>, mut yard: Yard, mut ships: Query<(Entity, &mut Ship, &Sunlit, &Transform, Has<pickups::Held>)>, kits: Query<&Kit>, mut status: ResMut<UsePanel>,
+pub(super) fn settle(airborne: Query<(), With<ship_flight::Airborne>>, descending: Query<(), With<Descent>>, mut yard: Yard, mut ships: Query<(Entity, &mut Ship, &Sunlit, &Transform, Has<pickups::Held>)>, kits: Query<&Kit>, mut status: ResMut<UsePanel>,
           mut frame: Local<u32>) {
     *frame = frame.wrapping_add(1);
     for (k, (root, mut ship, lit, at, held)) in (0..).zip(&mut ships) {
-        if airborne.contains(root) || ship.stowing() || ship.landing().0 > 0. { continue; }
+        if airborne.contains(root) || descending.contains(root) || ship.stowing() || ship.landing().0 > 0. { continue; }
         let ship = &mut *ship;
         let Some(stock) = kits.iter().find(|kit| kit.model == ship.model).and_then(Kit::ready) else { continue };
         let lies = ship.lies_at(at, stock.body.sole);

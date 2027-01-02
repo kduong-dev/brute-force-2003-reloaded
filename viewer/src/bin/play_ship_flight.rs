@@ -132,6 +132,8 @@ struct Ride {
     jets: JetLoad,
     /// Rotation before applying pitch and bank, kept so a pilot can walk on the deck after leaving.
     level: Option<Quat>,
+    /// Where a ship that stood below the ground under its middle took off from: its floor until it is up to that ground (`fly`).
+    footing: Option<f32>,
 }
 
 /// The controlled ship and the use hold, cleared between maps.
@@ -257,8 +259,8 @@ const JUMP_REACH: f32 = 3.;
 /// Take whoever stands on the hull along with its move, before the arena moves it: `Arena::carry` gives them the root's own travel
 /// across the ground on the next step, and this the rest, the height and the swing of a turn or a bank. Without it a deck that sinks
 /// or climbs over half a metre in a frame (STEP_UP) leaves them behind. Someone in a jump gets the whole move, as `carry` passes them by.
-fn lift<'a>(a: &world::Arena, object: u32, from: &Transform, to: &Transform, units: impl Iterator<Item = &'a mut Player>,
-            mut bodies: Option<&mut Bodies>) {
+pub(super) fn lift<'a, F: bevy::ecs::query::QueryFilter>(a: &world::Arena, object: u32, from: &Transform, to: &Transform,
+        units: impl Iterator<Item = &'a mut Player>, mut bodies: Option<&mut Query<&'static mut Transform, F>>) {
     if from == to { return; }
     let back = from.compute_affine().inverse();
     for u in units {
@@ -336,7 +338,7 @@ fn station(mut commands: Commands, mut pilot: ResMut<Pilot>, (mut player, mut sq
         if let (Some(level), Ok((_, s, mut at))) = (r.level.filter(|_| airborne.contains(r.root)), stations.get_mut(r.root)) {
             let from = *at;
             at.rotation = level;
-            lift(&arena, s.object, &from, &at, std::iter::once(&mut *player).chain(squad.0.iter_mut()), None);
+            lift(&arena, s.object, &from, &at, std::iter::once(&mut *player).chain(squad.0.iter_mut()), None::<&mut Bodies>);
             shift(&arena, s.object, &from, &at);
         }
         // Shrikes can be exactly at their powered hover floor with no Airborne marker.
@@ -414,7 +416,7 @@ fn station(mut commands: Commands, mut pilot: ResMut<Pilot>, (mut player, mut sq
         return;
     }
     let (back, yaw) = if bridge { (feet, player.yaw) } else { (at.compute_matrix().inverse().transform_point3(feet), player.yaw - heading(at)) };
-    pilot.ride = Some(Ride { root, back, yaw, flying: !bridge, released: false, velocity: Vec3::ZERO, space: false, home_y: at.translation.y, throttle: 0., aim: default(), jets: default(), level: None });
+    pilot.ride = Some(Ride { root, back, yaw, flying: !bridge, released: false, velocity: Vec3::ZERO, space: false, home_y: at.translation.y, throttle: 0., aim: default(), jets: default(), level: None, footing: None });
     *PILOT.lock().unwrap() = Some(player.who());
     player.use_held = false;
     player.leave_scope();
@@ -445,6 +447,7 @@ fn steer(at: &mut Transform, r: &mut Ride, craft: Craft, c: chopper::Controls, d
         r.velocity = Vec3::ZERO;
         return;
     }
+    at.rotation = upright(at.rotation, TILT_BACK * dt);
     at.rotate_y(-c.turn * turn * dt);
     at.translation += r.velocity * dt;
     at.translation.y = at.translation.y.clamp(floor, floor.max(r.home_y + 90.0));
@@ -519,12 +522,34 @@ fn vtol(at: &mut Transform, r: &mut Ride, craft: Craft, input: flight_aim::Push,
         r.velocity.y = 0.;
         if !craft.shrike() { r.velocity = Vec3::ZERO; }
     }
-    let level = Quat::from_rotation_y(delta) * r.level.unwrap_or(at.rotation);
+    // (one that took off from a slope comes upright: `upright`)
+    let level = upright(Quat::from_rotation_y(delta) * r.level.unwrap_or(at.rotation), TILT_BACK * dt);
     r.level = Some(level.normalize());
     let clearance = ((at.translation.y - floor) / 10.).clamp(0., 1.);
     let pitch = -r.aim.nose(0.19 - 0.11 * wing, at.translation.y - floor, span) * clearance;
     let roll = -r.aim.roll * (0.18 + 0.27 * wing) * clearance;
     at.rotation = (level * Quat::from_rotation_x(pitch) * Quat::from_rotation_z(roll)).normalize();
+}
+
+/// How far over its entity the ground under the middle of a standing ship is looked for (m, `fly`): more than it sinks on its feet into a
+/// trench, and a floor any nearer to it would be in the hull. Reloaded's own.
+const FOOTING_REACH: f32 = 12.0;
+
+/// How fast a ship that took off from where it stood on a slope comes upright (rad/s): 20 degrees a second. Reloaded's own.
+const TILT_BACK: f32 = 0.35;
+
+/// A level with the lean before its turn about the world's up left off: what `upright` turns a level toward.
+fn turn_alone(level: Quat) -> Quat { Quat::from_xyzw(0., level.y, 0., level.w).normalize() }
+
+/// Whether a level leans, by a thousandth of a radian or more: the ship is still coming upright off the slope it stood on.
+fn leaning(level: Quat) -> bool { level.angle_between(turn_alone(level)) >= 0.001 }
+
+/// A ship's level turned toward upright by at most `step` (rad), its heading kept; one that is upright is left as it is. A ship that takes
+/// off from its feet on a slope (`ships::set_down`) would else fly at that slant for good.
+fn upright(level: Quat, step: f32) -> Quat {
+    if !leaning(level) { return level; }
+    let heading = turn_alone(level);
+    level.slerp(heading, (step / level.angle_between(heading)).min(1.))
 }
 
 /// World velocity handed off by the pilot. Each hull can fall independently.
@@ -562,17 +587,18 @@ fn coast(mut commands: Commands, time: Res<Time>, mut pilot: ResMut<Pilot>, mut 
         let mut next = *at;
         next.translation += step.with_y(0.);
         // A wall stops forward travel but the ship can still drop alongside it.
-        if blocked(&a, s, *at, next, drop) {
+        if blocked(&a, s, *at, next, drop, false) {
             next.translation = start;
             fall.0 = Vec3::Y * fall.0.y;
         }
         let p = next.translation;
         let floor = a.floor_below_except(p.x, p.z, start.y + drop + 0.5, world::Body::Player, &[s.object])
             .map_or(f32::NEG_INFINITY, |(y, _)| y + s.bottom - drop);
-        next.translation.y = (start.y + step.y).max(floor);
+        // (never up: one that left the seat below that floor, taking off out of a trench, falls from where it is)
+        next.translation.y = (start.y + step.y).max(floor.min(start.y));
         // Keep 5 mm of clearance, including on the next probe. Arena rays
         // ignore the first millimetre and would lose a closer support at rest.
-        if let Some(fraction) = sweep(&a, s, *at, next, drop, 0.005) {
+        if let Some(fraction) = sweep(&a, s, *at, next, drop, 0.005, false) {
             // A wing can rest on a neighbour well above the ground under the gear.
             // Keep checking for support in case it moves. Fitting to the ground here
             // would drop the deck out from under the pilot.
@@ -596,14 +622,16 @@ fn coast(mut commands: Commands, time: Res<Time>, mut pilot: ResMut<Pilot>, mut 
     }
 }
 
-/// A piloted move is refused if any part of its sweep meets an obstacle.
-fn blocked(a: &world::Arena, s: &Station, from: Transform, to: Transform, drop: f32) -> bool {
-    sweep(a, s, from, to, drop, 0.).is_some()
+/// A piloted move is refused if any part of its sweep meets an obstacle. `lifting` as for `sweep`.
+fn blocked(a: &world::Arena, s: &Station, from: Transform, to: Transform, drop: f32, lifting: bool) -> bool {
+    sweep(a, s, from, to, drop, 0., lifting).is_some()
 }
 
 /// First obstructed fraction of the step across nose, tail, centre and wing tips.
 /// Half spans are conservative estimates from the exterior sizes in #974, #982 and #983.
-fn sweep(a: &world::Arena, s: &Station, from: Transform, to: Transform, drop: f32, clearance: f32) -> Option<f32> {
+/// While the ship is `lifting` off a slope it stood on (it still leans, `upright`), a point that is in the ground, as a low wing's can be,
+/// comes up out of it (`Arena::ray_out_of_ground`): else the hill the ship stands against would refuse its take-off (#983).
+fn sweep(a: &world::Arena, s: &Station, from: Transform, to: Transform, drop: f32, clearance: f32, lifting: bool) -> Option<f32> {
     if from == to { return None; }
     let (width, length) = match s.craft {
         Craft::Atlas => (19.0, 26.0),
@@ -618,7 +646,8 @@ fn sweep(a: &world::Arena, s: &Station, from: Transform, to: Transform, drop: f3
         let step = to.transform_point(p) - start;
         let length = step.length();
         if length == 0. || (clearance == 0. && length <= 0.0001) { return None; }
-        let hit = a.ray_past_object(start, step / length, length + clearance, s.object)?;
+        let ray = if lifting && step.y > 0. { world::Arena::ray_out_of_ground } else { world::Arena::ray_past_object };
+        let hit = ray(a, start, step / length, length + clearance, s.object)?;
         Some(((hit - clearance) / length).clamp(0., 1.))
     }).reduce(f32::min)
 }
@@ -642,6 +671,16 @@ pub(super) fn fly(aim_input: flight_aim::Input, mut commands: Commands, mut pilo
     let (drop, pitch) = hull.map_or((0., 0.), ships::Ship::landing);
     let ground = arena.floor_below_except(p.x, p.z, p.y + drop + 0.5, world::Body::Player, &[s.object]).map(|a| a.0);
     let floor = ground.map_or(r.home_y - 30.0, |y| y + s.bottom - drop + if s.craft.shrike() { 3.0 } else { 0.0 });
+    // A crew ship that stands below the ground under its middle (`ships::set_down`: its feet down a trench) takes off from where it is,
+    // not with a jump up to that floor once it climbs near it: till then its floor is where it stood. The ground may be out of the
+    // query's reach from down there, so it is looked for from FOOTING_REACH up as the ship stands.
+    if !airborne {
+        let over = arena.floor_below_except(p.x, p.z, p.y + drop + FOOTING_REACH, world::Body::Player, &[s.object])
+            .map(|(y, _)| y + s.bottom - drop);
+        r.footing = (!s.craft.shrike() && over.is_some_and(|y| p.y < y - 0.01)).then_some(p.y);
+    }
+    if ground.is_some() && p.y >= floor - 0.01 { r.footing = None; }
+    let floor = r.footing.unwrap_or(floor);
     if r.flying && dt > 0.0 && held == driving::Held::None {
         r.space = chopper::space_climbs(r.space, &keys, true);
         let schedule = hook.get_or_insert_with(|| chopper::parse_fly(&std::env::var("BF_TEST_PILOT").unwrap_or_default()));
@@ -671,7 +710,21 @@ pub(super) fn fly(aim_input: flight_aim::Input, mut commands: Commands, mut pilo
             let t = (1. - (next.translation.y - floor) / 4.).clamp(0., 1.);
             next.rotate_local_x(pitch * t * t * (3. - 2. * t));
         }
-        if blocked(&arena, s, before, next, drop) {
+        // A ship on its feet stays as it stands until it climbs: on a slope it isn't level with the flight's floor (`ships::set_down`), and
+        // the hover's step would take it back level.
+        if !s.craft.shrike() && !airborne && r.velocity.y <= 0. {
+            next = before;
+            r.velocity = Vec3::ZERO;
+            r.level = None;
+        }
+        // Off a slope it stood on the ship comes upright as it climbs (`upright`). A low wing's point may still be in the hill, which `sweep`
+        // lets it out of; the high wing may have no room to turn down yet, so that till there is the ship climbs as it stands.
+        let lifting = !s.craft.shrike() && leaning(level.unwrap_or(before.rotation));
+        if lifting && blocked(&arena, s, before, next, drop, lifting) {
+            next.rotation = before.rotation;
+            r.level = level;
+        }
+        if blocked(&arena, s, before, next, drop, lifting) {
             r.level = level;
             r.velocity = Vec3::ZERO;
         } else if next != before {
@@ -725,6 +778,17 @@ pub(super) fn fly(aim_input: flight_aim::Input, mut commands: Commands, mut pilo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A ship that takes off from a lean comes upright at TILT_BACK, its heading kept; an upright one is left as it is, to the bit.
+    #[test]
+    fn a_leaning_ship_comes_upright() {
+        let level = Quat::from_rotation_y(1.2);
+        assert_eq!(upright(level, 0.1), level);
+        let leaning = level * Quat::from_rotation_z(0.14);
+        let once = upright(leaning, 0.05);
+        assert!((once.angle_between(level) - 0.09).abs() < 1e-3, "{}", once.angle_between(level));
+        assert!(upright(leaning, 1.0).angle_between(level) < 1e-3);
+    }
 
     /// One second of free flight preserves lateral drift and integrates the climb through its apex.
     #[test]
@@ -804,7 +868,7 @@ mod tests {
         for craft in [Craft::Atlas, Craft::Phoenix, Craft::Dropship, Craft::ShipX] {
             for fps in [15, 30, 60] {
                 let mut r = Ride { root: Entity::PLACEHOLDER, back: Vec3::ZERO, yaw: 0., flying: true, released: true,
-                    space: false, velocity: Vec3::ZERO, home_y: 0., throttle: 0.5, aim: default(), jets: default(), level: None };
+                    space: false, velocity: Vec3::ZERO, home_y: 0., throttle: 0.5, aim: default(), jets: default(), level: None, footing: None };
                 let mut at = Transform::from_xyz(0., 40., 0.);
                 let dt = 1. / fps as f32;
                 for _ in 0..5 * fps { vtol(&mut at, &mut r, craft, default(), dt, 0.); }
@@ -843,7 +907,7 @@ mod tests {
     fn vertical_dive_keeps_course() {
         for craft in [Craft::Atlas, Craft::Phoenix, Craft::Dropship, Craft::ShipX] {
             let mut r = Ride { root: Entity::PLACEHOLDER, back: Vec3::ZERO, yaw: 0., flying: true, released: true,
-                space: false, velocity: Vec3::ZERO, home_y: 0., throttle: 0., aim: default(), jets: default(), level: None };
+                space: false, velocity: Vec3::ZERO, home_y: 0., throttle: 0., aim: default(), jets: default(), level: None, footing: None };
             let mut at = Transform::from_xyz(0., 90., 0.).with_rotation(Quat::from_rotation_y(1.2));
             for _ in 0..90 {
                 vtol(&mut at, &mut r, craft, flight_aim::Push::dive_test(0.), 1. / 30., 0.);
@@ -874,7 +938,7 @@ mod tests {
         for craft in [Craft::Atlas, Craft::Phoenix, Craft::Dropship, Craft::ShipX] {
             for fps in [15, 30, 60] {
                 let mut r = Ride { root: Entity::PLACEHOLDER, back: Vec3::ZERO, yaw: 0., flying: true, released: true,
-                    space: false, velocity: Vec3::ZERO, home_y: 0., throttle: 0., aim: default(), jets: default(), level: None };
+                    space: false, velocity: Vec3::ZERO, home_y: 0., throttle: 0., aim: default(), jets: default(), level: None, footing: None };
                 let mut at = Transform::IDENTITY;
                 let mut fly = |lift, forward, slide, seconds| {
                     let input = flight_aim::Push::test(lift, forward, slide);
@@ -901,7 +965,7 @@ mod tests {
     fn all_four_ships_respond_to_the_pilot() {
         for craft in [Craft::Atlas, Craft::Phoenix, Craft::Dropship, Craft::ShipX] {
             let mut r = Ride { root: Entity::PLACEHOLDER, back: Vec3::ZERO, yaw: 0.0, flying: true, released: true,
-                               space: false, velocity: Vec3::ZERO, home_y: 0.0, throttle: 0., aim: default(), jets: default(), level: None };
+                               space: false, velocity: Vec3::ZERO, home_y: 0.0, throttle: 0., aim: default(), jets: default(), level: None, footing: None };
             let mut at = Transform::IDENTITY;
             let mut push = |c: chopper::Controls, seconds: usize| {
                 for _ in 0..seconds * 30 { steer(&mut at, &mut r, craft, c, 1.0 / 30.0, 0.0); }

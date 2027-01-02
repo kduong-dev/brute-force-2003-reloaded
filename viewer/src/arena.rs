@@ -3708,6 +3708,14 @@ impl Arena {
         self.ray_tri_where(origin, dir, max, |t| !t.object.is_some_and(|o| objects.contains(&o))).map(|(t, _)| t)
     }
 
+    /// `ray_past_object` for a point that may be in the ground, as a low wing's is when a ship stands leaning on a slope: where terrain
+    /// lies straight over `origin` (within 30 m, Reloaded's own), the terrain is left out of the ray, so the point can come up out of it.
+    /// What bf_play's play_ship_flight.rs sweeps a ship with while it comes upright off a slope (#983).
+    pub fn ray_out_of_ground(&self, origin: Vec3, dir: Vec3, max: f32, object: u32) -> Option<f32> {
+        let under = self.ray_tri_where(origin, Vec3::Y, 30.0, |t| t.terrain).is_some();
+        self.ray_tri_where(origin, dir, max, |t| t.object != Some(object) && !(under && t.terrain)).map(|(t, _)| t)
+    }
+
     /// How far along the ray the nearest face one can see is: `ray_past_objects` with the level's
     /// blockers and hinters, which are invisible walls, left out too. What a switch the map editor hangs
     /// beside a door looks for its wall with (#725, bf_play's play_door_switches.rs).
@@ -5816,6 +5824,22 @@ mod tests {
         let mut a = Arena::flat(0.0).with_ground(grid, &[1.0]);
         a.reshape_ground(&[2.0], (0, 0), (0, 0));
         assert_eq!((a.ground(0.0, 0.0), a.ground(3.0, 3.0)), (Some(0.0), Some(0.0)));
+    }
+
+    /// #983: a point under the ground, coming up out of it, isn't stopped by the ground it is in, only by what else is over it;
+    /// going down onto the ground from above it is met as `ray_past_object` meets it.
+    #[test]
+    fn a_point_in_the_ground_comes_out_of_it() {
+        let mut a = Arena::flat(-10.0);
+        let sheet = |y: f32| [Vec3::new(-4.0, y, -4.0), Vec3::new(4.0, y, -4.0), Vec3::new(0.0, y, 4.0)];
+        a.add(sheet(0.0), true, None, 0); // the ground
+        a.add(sheet(3.0), false, None, 0); // something over it
+        a.new_body(0);
+        let at = |y: f32| Vec3::new(0.0, y, 0.0);
+        let met = |d: Option<f32>, want: f32| assert!(d.is_some_and(|d| (d - want).abs() < 1e-4), "{d:?}, not {want}");
+        met(a.ray_past_object(at(-2.0), Vec3::Y, 10.0, 7), 2.0);
+        met(a.ray_out_of_ground(at(-2.0), Vec3::Y, 10.0, 7), 5.0);
+        met(a.ray_out_of_ground(at(2.0), Vec3::NEG_Y, 10.0, 7), 2.0);
     }
 
     /// #186: the map editor's pools are liquids as a level's are: in a pool's volume a point is in its

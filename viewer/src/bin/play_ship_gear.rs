@@ -486,6 +486,10 @@ impl Gear {
         if let Some(i) = PARTS.iter().position(|&n| n == name) { self.parts.push((i, e)); }
     }
 
+    /// The angle its ramp opens by (rad), as `Gear::fitted` last set it: `ships::set_down` turns it to the ground's while a landed ship
+    /// comes onto its feet.
+    pub(super) fn turns(&mut self) -> &mut f32 { &mut self.down }
+
     /// Settlement may change the open angle after landing on a slope.
     pub(super) fn fitted(&mut self, down: f32) {
         self.down = down;

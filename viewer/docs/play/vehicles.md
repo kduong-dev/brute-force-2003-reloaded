@@ -6371,6 +6371,24 @@ See [Rifle aim and Classic flight](#rifle-aim-and-classic-flight-1006) for the t
 Press E or X to leave the controls. A crew ship returns the player to the deck beside the seat.
 A Shrike pilot returns to the boarding pad. The editor keeps the original placements. Campaign scenery ships stay scripted.
 
+### Landing on uneven ground (#983)
+
+A crew ship comes down level and then settles onto its feet: from where the flight left it to where `ship_rooms::stand` has it on the
+ground under its legs, eased over 0.4 to 1.5 s (`set_down`, 2 m/s at its farthest foot) with whoever is aboard. Before, it lay level for
+20 frames and then stood anew at a stroke, and with the pilot still in the seat the hover's step took it back level at once. On its feet
+a ship stays as it stands until it climbs, and one that stands below the ground under its middle, its feet down a trench, climbs from
+where it is instead of jumping up to that floor. A belly landing lies as the flight puts it, as before.
+
+A ship that the test hooks park comes upright as it takes off from a slope, at 20 degrees a second (`upright`): a low wing's sweep point
+that is still in the hill comes up out of it (`Arena::ray_out_of_ground`), and where the high wing has no room to turn down yet the ship
+climbs as it stands. A ship that a map or the editor places flies on with the lean that it stood with, as before: its lean is that of its
+frame, under an upright entity that the flight moves.
+
+Checked on made ground at 15 fps, from the flat onto 8 degrees and onto a 6 m trench under the right feet (also with a ledge under
+the high wing), and off again:
+`BF_TEST_MAP_FILE` a map with the sculpted ground, `BF_TROOP_SHIP=0,40`, `BF_TEST_SHIP_WALK=0,-9.5,8.8`, `BF_TEST_USE=2,0.6`,
+`BF_TEST_PILOT=4,1,0,0;6,0,1,0;11.5,0,0,0;12,-1,0,0;16,1,0,0;18,0,0,0`, `BF_VEHICLE_LOG=1` (the line `settles from ... onto its feet`).
+
 ### Leaving the controls in flight (#1006)
 
 In either layout an unpiloted aircraft keeps its world velocity. A hover turns into a vertical drop. A climb
