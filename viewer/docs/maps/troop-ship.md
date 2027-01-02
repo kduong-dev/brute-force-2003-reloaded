@@ -329,6 +329,8 @@ where the foot hangs 0.4 to 1 m over the ground under the levels' ships.
 
 A hook's ship stands on the terrain, else on the highest floor there; one of the editor's on what it was put on. Both stand anew when the
 ground under them changes, as a made map's own ground does after the start (`settle`, [editor.md](../editor.md), "Ships").
+A hook's ship that has moved is stood again from the place under the middle of its soles (`berth_of`): its entity is off that place
+by as far as the lean carries it downhill, and taken from there it crept down an 8 degree slope, 3.26 m in half a minute (#983).
 
 It wants 54 x 37 m of open ground, level, dry and empty between its feet: nothing of the map's is cleared away, and
 a tree on the spot grows through its rooms (sdm_e10 at 85,85 has one). Places on the deathmatch maps where nothing of the map's

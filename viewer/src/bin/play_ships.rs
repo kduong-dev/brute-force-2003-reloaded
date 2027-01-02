@@ -543,6 +543,20 @@ impl Ship {
         (self.lies, self.terrain, self.seen, self.fault) = (lies, terrain.clone(), (lies, terrain, 0), stand.faults.first().cloned());
     }
 
+    /// Where it lies if its entity is at `at` now: there, for one that the map editor put down; for one that a hook parked, its berth, or
+    /// the one that stands it at `at` if that is another than it was stood at (it has flown). `sole` is its body's (`Body::sole`).
+    fn lies_at(&self, at: &Transform, sole: f32) -> Lying {
+        match self.lies {
+            Lying::Root(_) => Lying::Root(*at),
+            Lying::Berth(was) => {
+                let now = berth_of(at, sole);
+                let turn = now.yaw - was.yaw;
+                // (the numbers of one that hasn't moved come out of its entity again to a few millionths)
+                if was.at.distance(now.at) > 0.01 || turn.sin().abs() > 0.001 || turn.cos() < 0. { Lying::Berth(now) } else { self.lies }
+            }
+        }
+    }
+
     /// Where its `wreck` lies when it is brought down where it is now: turned as it is, on the ground that it stands on, its own floors
     /// left out.
     pub(super) fn felled<P>(&self, wreck: &Wreck<P>) -> Transform {
@@ -850,18 +864,13 @@ pub(super) fn settle(airborne: Query<(), With<ship_flight::Airborne>>, mut yard:
     for (k, (root, mut ship, lit, at, held)) in (0..).zip(&mut ships) {
         if airborne.contains(root) || ship.stowing() || ship.landing().0 > 0. { continue; }
         let ship = &mut *ship;
-        let lies = match ship.lies {
-            Lying::Root(_) => Lying::Root(*at),
-            Lying::Berth(b) if b.at.distance(at.translation.xz()) > 0.01 || (b.yaw - turned(at)).sin().abs() > 0.001 =>
-                Lying::Berth(Berth { at: at.translation.xz(), yaw: turned(at) }),
-            _ => ship.lies,
-        };
+        let Some(stock) = kits.iter().find(|kit| kit.model == ship.model).and_then(Kit::ready) else { continue };
+        let lies = ship.lies_at(at, stock.body.sole);
         let calm = ship.seen.2 == 0 && lies == ship.lies;
         if held || (calm && (*frame + k) % LOOK_EVERY != 0) {
             ship.seen.2 = 0;
             continue;
         }
-        let Some(stock) = kits.iter().find(|kit| kit.model == ship.model).and_then(Kit::ready) else { continue };
         let arena = world::arena();
         let stand = stock.body.at(arena.as_deref(), lies, ship.object);
         // (the terrain where it lies now is where its legs and its ramp come to stand there)
@@ -897,6 +906,14 @@ impl Body {
             Lying::Root(at) => self.over(a, at.translation, turned(&at), &[object]),
         }
     }
+}
+
+/// The berth that `ship_rooms::stand` lays a ship out from where its frame is at `at`: the place under the middle of its soles, which are
+/// `sole` under the frame's origin (a lean carries the origin downhill off that place), and its turn about the world's up alone (on a
+/// slope that is not where its nose points across the ground).
+fn berth_of(at: &Transform, sole: f32) -> Berth {
+    let over = at.translation + at.rotation * (Vec3::Y * sole);
+    Berth { at: over.xz(), yaw: 2. * at.rotation.y.atan2(at.rotation.w) }
 }
 
 /// How far what stands at `at` is turned, counterclockwise seen from above (rad): by where its nose points.
@@ -1066,6 +1083,24 @@ pub(super) fn eyes_under_ceiling(column: Vec2, at: Vec3, feet: f32) -> Vec3 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A stood ship gives back the berth that it stands at, on any slope and turned any way. Taken from where its entity is, which a lean
+    /// carries downhill off that place, it would stand anew a step further down the slope for ever (#983).
+    #[test]
+    fn a_stood_ship_gives_back_its_berth() {
+        let feet = [Vec3::new(-9., 0., -12.), Vec3::new(9., 0., -12.), Vec3::new(-9., 0., 8.), Vec3::new(9., 0., 8.)];
+        let sole = -6.63;
+        let ground = |p: Vec2| -1.05 + 0.14 * p.x - 0.05 * p.y;
+        for yaw in [0., 0.45, 1.7, 3.1, -2.2] {
+            let berth = Berth { at: Vec2::new(3., -30.), yaw };
+            let stood = bf_viewer::ship_rooms::stand(berth.at, berth.yaw, &feet, sole, ground);
+            let back = berth_of(&stood, sole);
+            let turn = back.yaw - yaw;
+            assert!(back.at.distance(berth.at) < 0.001 && turn.sin().abs() < 0.0001 && turn.cos() > 0., "{yaw}: {back:?}");
+            // (the slope is steep enough that the entity's own place is far off the berth's)
+            assert!(stood.translation.xz().distance(berth.at) > 0.5);
+        }
+    }
 
     /// The two hooks read as their docs say, and a value that doesn't read is none.
     #[test]
