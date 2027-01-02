@@ -340,8 +340,8 @@ def slot_folder(n):
 
 
 def slot_owner(n):
-    """The worktree that has slot n, or None: nobody has it, or that worktree is gone. (A file written by hand in
-    PowerShell may be UTF-16.)"""
+    """The worktree that has slot n, or None: nobody has it, or that worktree is gone. The guard of the branch rules
+    asks it too (.claude/hooks/guard_branches.py). (A file written by hand in PowerShell may be UTF-16.)"""
     try:
         data = (SHARED / f"slot{n}.txt").read_bytes()
     except OSError:

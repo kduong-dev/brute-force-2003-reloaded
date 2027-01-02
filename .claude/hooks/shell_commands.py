@@ -1,4 +1,4 @@
-"""What a shell line runs, command by command, for the hooks beside this file (remind_heavy.py).
+"""What a shell line runs, command by command, for the hooks beside this file (remind_heavy.py, guard_branches.py).
 
 It follows a Bash or PowerShell line as far as the hooks need it: quotes, variables set in the line, `cd`, loops
 over a list, $(...), `bash -c "..."`, and programs that only start another (env, nice, timeout, tools/heavy.py). Text
