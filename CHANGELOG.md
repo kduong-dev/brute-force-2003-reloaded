@@ -6,6 +6,13 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ## [Unreleased]
 
+### Fixed
+
+- A deathmatch bot that comes out of a teleporter pad runs on straight out from it, as a player does in the original. Before, it kept the direction it had run onto the first pad in, so it could turn off the back of the other one and go round again, as behind mp6's pads, or run up the rock beside mp2's and stick there.
+- Deathmatch bots no longer go to and fro through the same pair of teleporter pads: after a second trip within half a minute, a bot keeps off them for the next half minute unless there is no other way. Nor is one beside a pad sent through it and back for an enemy it can walk to.
+- A deathmatch bot that runs into something beside its way, such as a post or a tree trunk, goes back and round it after half a second. Before, it often ran in place there for two seconds or more, or was moved along its route.
+- Deathmatch bots no longer catch in the narrow dips where a bank meets the foot of a rock, as on mp2, where they ran in place for two to four seconds at a time.
+
 ## [0.2.2] - 2027-01-01
 
 Menus, profiles and fixes: a Profile tab in Options, names typed on your keyboard, and bots that keep off

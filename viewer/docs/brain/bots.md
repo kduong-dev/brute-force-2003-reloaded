@@ -489,7 +489,8 @@ from its wall, as #939 has a hunt's (of ten, nine left it as soon without, the t
 
 * **It's a put, not a way round, and nothing limits its distance.** The bot is moved to the point it was walking to, over
   walls and edges alike, as the game's third stuck moves it: 11.6 m at most in the 132 matches, 10.2 m in the tester's runs
-  (54 puts, 2.2 m at the median).
+  (54 puts, 2.2 m at the median). Since #1057 its way is looked at again from half a second on, and it mostly walks round before the put comes
+  ([below](#held-at-one-spot-by-anything-1057)).
 * **The third stuck puts fewer bots on, but more of them far.** Its put (the game's rule, on main too) came 22 times to main's 43
   in the tester's 132 pairs of runs, but 6 times to 2 over more than 12 m, the longest 15.7 m (main's 16.8 m). All were in the
   hidden-player matches at mp1, and five of the six from the corner (-20.0, -9.3), own point h_05f02d07, to the next point,
@@ -675,8 +676,10 @@ deathmatch's keep the game's rules):
   [nav/ledge-stop.md](../nav/ledge-stop.md)): its feet climb along its move where one test at the end
   finds no floor within a step; a floor in its body's lower half lifts it onto it (the game's body meets
   every floor's triangles, FUN_00152d20); where the floor under its middle is a fall down, the ledge
-  grace's floor round its middle holds it first (the game's probe before a fall, FUN_0012b950); and the
-  drop probe is left off only on a slide surface that takes it down.
+  grace's floor round its middle holds it first (the game's probe before a fall, FUN_0012b950), and since
+  #1057 over a dip no deeper than a step too, where that would hold it
+  ([below](#held-at-one-spot-by-anything-1057)); and the drop probe is left off only on a slide surface that
+  takes it down.
 * **An own point off its level** (play_routes.rs `relevel`): one more than 2.5 m under or 1.5 m over
   the bot (the own point upkeep's widest search's bounds, FUN_0014f860) for over a second is picked
   again, the nearest point in sight within 20 m on its level that its body can walk to and that the
@@ -854,8 +857,8 @@ bots it held that had somewhere to go. Deathmatch bots only and Reloaded's own, 
   floor within a step of its feet goes on. That slide is how the Red Hand came onto the lip.
 * **Its way on tested again** (`leave_edge`): once the stop has taken back the whole of its moves on its route for 0.5 s in a row
   (`EDGE_OUT`), the way to what it walks to is tested from where it stands, for the ground and for its body. Walkable: its feelers go off for 1.5 s, as the
-  game's do at a shut door (brain+0x924, FUN_00026820), and it turns to its point. Not walkable: the route is planned again from there, once
-  at a spot, with its own point kept first where its body can't get to the next one (`keep_first`'s `body`). Since #944 a bot whose walk was
+  game's do at a shut door (brain+0x924, FUN_00026820), and it turns to its point. Not walkable: the route is planned again from there (once
+  at a spot till #1057, each half second it's held there since), with its own point kept first where its body can't get to the next one (`keep_first`'s `body`). Since #944 a bot whose walk was
   to that own point itself plans from the nearest other point its body can walk to first (`unreachable_own`, as the stuck rule does 2 s later), and
   while it is there its walk doesn't catch the route up to a point its body can't get to (`catch_up`, FUN_00041ff0): the upkeep gives it the old one,
   the nearest, again in the next frame. mp6's Feral Meancast (seed 4, 112.0 s) stood between a pad's plate and a pillar of its arch with his own
@@ -906,7 +909,7 @@ and `a_wall_that_turns_a_bot_s_body_at_a_drop_holds_it`; play_routes.rs `a_bot_h
 
 * What the logs still show on mp2 is its ramp's foot: three bots walked at the ramp's collision for 3.4 to 4.0 s at (-21, 19.6), on the way from
   h_07656217 to h_ee91855a (one of them on db880acb too). A wall holds them there and not the stop; the stuck rule gets them off.
-* A route's first leg is tested for the ground alone at a plan (#915's cost): its body is asked for only after an edge has held it. mp6's Confed Marine
+* A route's first leg is tested for the ground alone at a plan (#915's cost): its body is asked for only after an edge (since #1057, anything) has held it. mp6's Confed Marine
   (seed 3, 100.1 s) was turned by a wall on such a leg and came down a bank at (-36.2, 32.1).
 
 ## A slide off a deck, and a place with no way out (#942)
@@ -984,6 +987,105 @@ The unit tests, each of which fails without its rule: play.rs `a_slide_down_a_dr
   0.17 m over the lava, and the roll put a part of him into it: the stop reckons with 0.15 m under the feet (play_liquids.rs `PART_REACH`), a standing body's.
 * The checks are at the captures' 15 frames a second. At 60 a dodge's move is 0.34 m at most, so there the probe looked at each one, and a slope takes no bot off its feet under some 55 degrees.
 * The game's own look for a point at a landing (FUN_0012b740) isn't in Reloaded, as #915 says above; `relevel` stands in for it.
+
+## Held at one spot by anything (#1057)
+
+play_routes.rs (`held_by`, `leave_edge`, `looked_at`, `Hold::due`, `plan_within`, `hold_to_itself`), bf/nav.rs (`Walker::itself`), play.rs (`over_dip`). Half a second after something stops a
+bot, #943 looks at its way again where that is the stop at an edge, and #944 where it's beside a teleporter pad. Anywhere else it was left to the stuck rule's 2 s and #869's 2.5 s.
+Deathmatch bots only and Reloaded's own, as those are.
+
+**The faults**, in 81 matches of v0.2.2 (seven bots, 3 minutes, `BF_BOTS_SEED` 101 on: 14 on mp2 and mp6, 12 on mp1, mp3, mp7 and mp8, 5 on mp4). Bots were held for 2 s or more 19
+times, in a box of 1 m with their legs going, and put on 11 times, none of them at a pad's plate:
+
+* **Beside its leg**, 13 of the 19. A leg is tested along its link, or from where its first point is reached. But a bot takes that corner at a run, and its move turns at 200 degrees a second
+  at the most (`move_turn`), which is a circle of 2.1 to 2.4 m: it comes onto the leg to the side of it, where something stands that the leg passes by. Seven ran straight at that: mp4's Feral
+  Outcast (seed 105, 11.3 s) and Private Cogburn (32.8 s) at the trunk of object 164, mp6's Hawk (seed 104, 77.5 s) at the post of the shed by the pad at (-40.4, 42.8), and one on mp2, two on
+  mp3 and one on mp7. Six were turned left and right there by their feelers, as #943's bots were at an edge: mp1's Flint (seed 105, 5.9 s) in the corner at (0.5, 29.9), where two more were
+  held, two on mp2 and one on mp7.
+* **At an edge**, 4. #943 looked at the way once at a spot, and the new route began with the same leg: mp6's McTavish (seed 103, 81.9 s) at (-27.0, 5.8), mp2's Sgt. Gonzales (seed 106) and mp1's
+  Shrike Soldier (seed 104). To mp2's Hunter Lord (seed 110, 40.4 s) his way was walkable, and his feelers went off three times.
+* **Turning to a noise**, 2: GOAL_INVESTIGATE's first turn has no route (#933's "Not done").
+
+Those matches are at the captures' 15 frames a second. At 60, as the game is played (`BF_CAPTURE_FPS=60`), 46 more (seeds 101 on: 14 on mp2, 12 on mp7, four on each of the others) held bots
+29 times. Two were in mp1's corner again and one at the post by mp6's pad, but 13 were **in a dip** of mp2's ground, where none was held at 15. Where a bank meets the foot of a rock, or of
+the next bank, the ground falls 0.4 to 0.6 m within 0.25 to 0.4 m, and the far side is a face of 0.6 to 0.7 m: at (-20.6, 19.2), on the leg from h_ed785dfa to h_ee91855a, and at (-41.1,
+-13.2) and (-43.8, -10.2), on the ways to h_0bffcf16 and h_1140d287. A bot's floor was the one under its middle, so in steps of 0.05 to 0.13 m its feet went down into the dip. The far side
+was over a step up from there, which is a wall to it, and put it back out, time and again. A step of 0.2 to 0.5 m goes across.
+
+**The rules:**
+
+* **The same look anywhere** (`held_by`, `leave_edge`): a bot whose walk has got it nowhere for half a second in all at one spot (`SPOT_OUT`; `Hold::count`, as #869's rule counts: half a metre,
+  over any change of goal or route), whatever holds it, has its way tested from where it stands, for the ground and for its body, as #943 does. Walkable: its feelers go off for 1.5 s. Not
+  walkable: its route is planned again from there. So it goes each half second that it is held there after, at an edge too. Beside a pad's plate it is #944's `leave_plate`, which has no way by
+  the pad any more where there's a point to walk to ([nav/graph.md](../nav/graph.md#the-teleporter-pads-858-reloadeds-own), "A bot behind a pad"). A hold counts for a look only while it goes
+  on (`Hold::due`: counted in the last 2 s, and within half a metre of where the bot is), and a look marks both of the two that are counted.
+* **The first leg for its body** (`plan_within`): a route planned where the bot was held has to begin with a point its body gets to, or it begins with another that is one (`plan_afoot`). #943
+  asked that for the drop of the own point and #944 beside a plate. mp4's Edward Kingman, put down at (-2.3, 10.3), had his own point across the trunk.
+* **Back to the point itself** (`hold_to_itself`): the corner such a route leads back to is mostly within the 2 m that count as reached (nav.rs `ARRIVE`), so it was reached in the same frame, and
+  the bot ran at the same thing again. Now, where its body doesn't get on to the next point from where the first would count as reached, and does along the link from the point, the walk goes to
+  0.6 m of the point first. mp6's Hawk was held by the post for 2.2 s without it.
+* **Over a dip** (play.rs `over_dip`, by `bot_ground`): where the floor under a bot's middle is over a step lower than the ground on one side of it, within its ledge grace, and that isn't over a
+  step from its feet, the bot stands on the lower of that and the floor across from it, if it is at its feet. #915 had so for a crack deeper than a step alone. The game's body is a cylinder that
+  meets the ground with its whole width (FUN_00152d20), so it doesn't come down into a dip that is narrower. The tests of a bot's way (`Floor::Under`) follow the ground under its middle still, as
+  the links' do, so they can find a way over such a dip not walkable that a bot would get along.
+
+`BF_ROUTE_LOG=1` tells each: `held 0.53 s in all at one spot at (...): its way on is walkable: its feelers off 1.5 s (#943)`, `... isn't walkable from there: <why> (#943)` with the new route's
+line after it (`route (held at one spot (#1057))`), and `goes back to h_ea47b9f2 (...) itself: its body doesn't get on to ... from here: <why> (#1057)`.
+
+**Verified:**
+
+| | 81 matches at 15 frames a second: v0.2.2 | with #1057 | 46 at 60: v0.2.2 | with #1057 |
+|---|---|---|---|---|
+| held 2 s or more (a box of 1 m, the legs going) | 19, the longest 3.6 s | 4, the longest 2.4 s | 29, the longest 4.2 s | 1, the longest 2.2 s |
+| put on, by #869's rule or a third stuck | 7 | 1 | 11 | 1 |
+| ... by `relevel` (#942) | 4 | 1 | 4 | 3 |
+| stuck 2 s | 92 | 65 | 59 | 33 |
+| kills | 2,558 | 2,579 | 1,437 | 1,465 |
+| died with no killer | 5 | 5 | 1 | 3 |
+
+The matches part from each other after the first bot that goes another way, so the counts are of like matches. In the new 81 the look at one spot came 268 times, at 244 of them the first
+half second: the way was walkable 212 times and planned again 56 times, and 7 times the walk went back to the point itself. No bot was sent back to one point three times within 10 s. The
+dip's rule changed nothing in the 67 of them that aren't on mp2.
+
+**Put where v0.2.2's matches held them** (`BF_TEST_WARP`: ten characters, each at 18 such spots and eleven places within half a metre of it, 7 s apiece, hunting someone who stands where the
+one it was after stood): of the 1,875 put down, 131 were held for 2 s or more on v0.2.2 and 281 were put on; now it's 26 and 160. That leaves out 55 and 50 whom the hook put into a wall or a
+trunk, where a body can't move at all. At mp4's trunk 38 of 240 were held, now 4; at mp6's edge at (-27.0, 5.8) 9, now none; by mp3's rock at (8.5, 13.9) 32, now none; in mp7's gap 15, now
+none. And by mp2's dips at 60 frames a second (five characters, nine places round each of three spots): of 135 put down without the rule 41 were held for 2 s or more, with it none of 133.
+
+Deathmatch alone: e34, the tutorial, e23, m05_c, e06 and m04_a (with its warp), 150 to 450 frames each, two squad deathmatches on sdm_e34 (`BF_MATCH=0.5,-,0,1,2` and `0.5,-,1,1,2`, 450 each),
+in which the player stands 64 m and more from the others and sees nobody, and three with a fight from the start (`BF_MATCH=2,-,0,0,1 BF_TEST_FIRE=1`, the player set down some 17 m from the other
+squad on sdm_e34, sdm_e40 and sdm_m03, 1,350 each, 26 deaths in all) are v0.2.2's: all 6,750 pictures, every `state` line but for the entity ids, which vary from run to run
+([testtools/captures.md](../testtools/captures.md)), and in the fights every line of the AI's logs.
+
+The unit tests, each of which fails without its rule: play_routes.rs `a_bot_held_beside_its_leg_goes_back_to_it`, `a_bot_planned_again_where_it_was_held_goes_to_its_first_point_itself`,
+`a_hold_that_goes_on_in_the_place_of_another_isn_t_due_twice`, `a_hold_of_another_time_or_place_isn_t_due`, `a_bot_a_wall_holds_beside_a_plate_takes_its_pad` (the first leg's body
+away from a plate) and `a_bot_held_at_an_edge_tests_its_way_again` (each look); play.rs `a_bot_walks_across_a_dip_that_would_hold_it`.
+
+**Not done, or found on the way:**
+
+* The four holds left at 15 frames a second: mp1's Shrike Soldier (seed 104, 168.9 s) on a rim at (-26.6, -38.2), a slide between him and his own point, 6.4 m off, and no other point that he
+  can walk to, for 2.4 s as before, and put on; a Supermutant (seed 109) in mp7's gap between the spikes at (-49.3, 40.9), for 2.2 s, out by himself; and on mp2 the Hunter Lord (seed 110), for
+  2.2 s as before, and the Filthy Mutant (seed 108), for the match's last 2.0 s. These two are the captures' step: a dash of 0.47 m a frame that ended each time where the ground has no floor, a
+  hole that the way's test, 0.2 m at a time, steps over. At 60 a dash's step is 0.12 m. The one left at 60: mp7's Corporal Stout (seed 111, 37.2 s) at (26.1, -14.1), stepping aside in a
+  fight, for 2.2 s.
+* **A dodge down a bank** can leave a bot where it can walk to no point, and `relevel` (#942) puts it at its own point after 3 s, on v0.2.2 as now: at 60 frames a second mp1's Seer
+  Priest (seed 104, 111.2 s) from the slide at (-39.4, -5.3), and mp6's Hunter Lord (seed 101, 77.0 s) and Shrike Heavy (seed 102, 127.8 s) from the pit at (17, 24), and at 15
+  mp6's Militia (seed 107, 105.5 s) from there.
+* **The deaths with no killer** at 60, three where v0.2.2 had one, were all in a liquid that burns (`BF_LIQUID_LOG`), and none of these rules had sent the bot there: on mp7 a dodge took a
+  Supermutant (seed 112, 28.8 s) into the pool, and another a Seer Follower (seed 108, 172.5 s) to its edge, from which he stepped in as he set off again; mp6's Feral Colonist (seed 103,
+  43.9 s) turned wide at a run, went down the bank by h_ec9b779a and slid into the liquid below it. v0.2.2's one, the Filthy Mutant (seed 101), died at the edge of mp7's pool after a dodge
+  as well.
+* **The player still goes down into such a dip** and is held at its far side, as on v0.2.2: his floor is the one under his middle. Tex, run straight over the first one
+  (`BF_TEST_GOTO=-25.5,22.2,-17,17,36.5`), ran in place at (-20.7, 19.3) from 1.9 s to the run's end, at 60 frames a second and at 15. By the code so would anyone else who
+  isn't a deathmatch bot. In the game everyone's body meets the ground with its whole width; not done here, as it would change how the player and the campaign's characters walk.
+* Where the hook puts a bot into the wall of a trunk or a rock it stays wedged till #869's rule puts it on (mp4's trunk at (-2.1, 12.4): "a step up 0.08 m would raise the body into a wall";
+  [maps/rocks-and-boulders.md](../maps/rocks-and-boulders.md), "object 164's trunk"). By that trunk Edward Kingman was held for 2.0 to 2.5 s in three puts of 24 and the Molotov Mutant in one.
+* A Red Hand put up on the rock by mp2's pad, at (-51.0, 31.5) with no floor round it, ran on the spot for 2.8 s. Nobody gets up there from the pad any more ([nav/graph.md](../nav/graph.md),
+  "Out at the front").
+* At the very edge of a liquid that burns the walk's own stop can hold a bot (play_routes.rs `shore`, which looks 0.4 to 1.2 m ahead) where the look finds its way walkable each time, so
+  that only #869's rule gets it on: a Subversive that a dodge had taken down to mp7's pool at (28.0, -27.5) (seed 102 at 60 frames a second, 147.3 s). v0.2.2's 81 matches have two such
+  by that pool.
+* GOAL_INVESTIGATE's first turn has no route to plan again, so its own limit ends it (above and [nav/graph.md](../nav/graph.md)).
 
 ## The hunt and the roam (#810)
 
