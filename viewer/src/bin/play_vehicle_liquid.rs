@@ -32,13 +32,15 @@
 //!    rests; with nothing pushed it coasts, and the brakes hold it under `HOLD_SPEED`. The hummer's sound stops with it: the engine fades
 //!    out (play_vehicle_sound.rs), the horn is dead (play_vehicle_horn.rs). A wading hummer keeps its engine and its horn; it makes no skid
 //!    while a hub of it is in the liquid, whichever tyre slides (`wet`).
-//!  - **Wading** (`flood`, `wade_drag`, `Driving::slow`): with a hub under and not flooded, the liquid slows the hummer's speeds each frame by
+//!  - **Wading** (`flood`, `wade_drag`, `Driving::wade`): with a hub under and not flooded, the liquid slows the hummer's speeds each frame by
 //!    1 / (1 + (`WADE_LINEAR` + `WADE_QUADRATIC` x speed) x strength x dt), the strength from `WADE_AT_HUBS` with the surface at the hubs to 1
 //!    with it at the hull's top, averaged over the four hubs (`wade_strength`), so that it wades slower the deeper it is: flat out on level
 //!    ground about 8 m/s with the surface at the hubs, 5.4 in 1 m of it, 4.5 in 1.5, 4 in 2 and 3.5 at the top (15 dry). The drag is nothing at
 //!    a standstill, so the engine always moves it, and it **gives way up a slope** (`climb_share`), the more the steeper the ground under its
 //!    wheels rises the way it goes (`Driving::climb`), to nothing from `WADE_CLIMB` on: a bank's rounded crest catches the hull, which gets
-//!    over it on the way it has, and with the whole drag up the bank a hummer in deep water came there too slow and stuck.
+//!    over it on the way it has, and with the whole drag up the bank a hummer in deep water came there too slow and stuck. The
+//!    drag costs it the speed it brings to a bank too, and what it costs is given back as pull over a steep crest (play_driving.rs
+//!    `Car::wade` and `Car::catch_up`, #1021), so that it gets over most steep crests a dry one takes with a run-up.
 //!  - **The drag and the rest of a flooded one** (`drag`): the water drags it to a stop, by 1 / (1 + (`DRAG_LINEAR` + `DRAG_QUADRATIC` x speed) x
 //!    the share of the hubs under x dt), more with the speed (a hummer at 11 m/s with every hub under stops in about 4 m) and with the hubs that
 //!    are under. No buoyancy: the liquids aren't solid (the characters walk on their beds, play_liquids.rs), so the hummer's wheels already
@@ -462,9 +464,9 @@ fn flood(time: Res<Time>, usables: Option<Res<super::usables::Usables>>, mut dri
 /// where it stands, however it is tilted (`hubs_under`), and whether the liquid is over its top (`over_the_top`); it floods if a hub is in
 /// lava (`lava_hubs`) or the liquid is over its top (`floods`, `set_flooded`, logged), or it wades. Each hub going under splashes (if it
 /// moves at the type's `splash_speed`: `liquids::splash`) and rings as it goes (`next_ring`), the bow wave bursts while it is fast enough,
-/// and the liquid drags it: a flooded one (or a wreck) to a stop (`drag`), a wading one as deep as it is in (`wade_drag`,
-/// `Driving::slow`). The effects and sounds are queued on the player's (`Player::splashes`, `world_sounds`: play.rs spawns and plays them
-/// next frame).
+/// and the liquid drags it: a flooded one (or a wreck) to a stop (`drag`, `Driving::slow`), a wading one as deep as it is in
+/// (`wade_drag`, `Driving::wade`). The effects and sounds are queued on the player's (`Player::splashes`, `world_sounds`:
+/// play.rs spawns and plays them next frame).
 fn flood_among<'a>(hummers: impl Iterator<Item = &'a Vehicle>, dt: f32, liquid: impl Fn(Vec3) -> Option<(u32, f32, LiquidType)>,
                    driving: &mut Driving, player: &mut Player, state: &mut Flood) {
     let (now, log) = (player.sim_time, std::env::var("BF_VEHICLE_LOG").is_ok());
@@ -592,8 +594,8 @@ fn flood_among<'a>(hummers: impl Iterator<Item = &'a Vehicle>, dt: f32, liquid: 
         }
         if count > 0 {
             // (a flooded hummer, and a wreck, which has no engine to wade with, are dragged to a stop; a wading one as deep as it is in)
-            let factor = if flooded || driving.wrecked(object) {
-                drag(speed, count as f32 / 4.0, dt)
+            if flooded || driving.wrecked(object) {
+                driving.slow(object, drag(speed, count as f32 / 4.0, dt));
             } else {
                 let (scale, _, _) = place.to_scale_rotation_translation();
                 let strength = wade_strength(&under, top_over_hubs(&rig.axle) * scale.y) * climb_share(driving.climb(object));
@@ -604,9 +606,9 @@ fn flood_among<'a>(hummers: impl Iterator<Item = &'a Vehicle>, dt: f32, liquid: 
                     println!("t {now:.2}: {name} wades at {:.2}: {depth:.2} m over its hubs, its top {short:.2} m over the surface, drag strength {strength:.2}, {speed:.2} m/s",
                              place.w_axis.truncate());
                 }
-                wade_drag(speed, strength, dt)
-            };
-            driving.slow(object, factor);
+                // (`wade`, not `slow`: the water's cost of its run-up is given back over a crest, #1021)
+                driving.wade(object, wade_drag(speed, strength, dt));
+            }
         }
     }
 }
@@ -1024,8 +1026,10 @@ mod tests {
         wet: bool,
         /// what the flood remembers of it, none if it is out of any liquid
         memory: Option<Wet>,
-        /// what the liquid left of its speed (`Driving::slow`), 1 for all of it
+        /// what the liquid left of its speed (`Driving::slow` or `Driving::wade`), 1 for all of it
         kept: f32,
+        /// whether the drag was a wading one's (`Driving::waded`)
+        waded: bool,
         /// the player's queues: the splashes and rings, and the sprays
         player: Player,
     }
@@ -1047,7 +1051,8 @@ mod tests {
         }
         flood_among(std::iter::once(&v), 1.0 / 15.0, |p| inside(p).map(|(surface, t)| (0, surface, t)), &mut driving, &mut player, &mut state);
         let kept = driving.speed_of(object).unwrap() / velocity.length();
-        let seen = Look { flooded: flooded(object), wet: wet(object), memory: state.wet.first().copied(), kept, player };
+        let waded = driving.waded(object);
+        let seen = Look { flooded: flooded(object), wet: wet(object), memory: state.wet.first().copied(), kept, waded, player };
         forget(&mut state);
         seen
     }
@@ -1079,6 +1084,16 @@ mod tests {
         // (half of the roof over the pool is not all of it)
         let half = |p: Vec3| (p.x < 0.0 && p.y < 3.0).then_some((3.0, water()));
         assert_eq!(judge(Mat4::IDENTITY, half), None);
+    }
+
+    /// #1021: the drag on a wading hummer goes to its car as a wade (`Driving::wade`), so that what the water holds of its run-up is
+    /// counted; a flooded one's is a plain slowing (`Driving::slow`).
+    #[test]
+    fn the_flood_wades_a_wading_hummer_and_only_slows_a_flooded_one() {
+        let seen = look(Mat4::IDENTITY, Vec3::NEG_Z * 6.0, level(1, 0.9));
+        assert!(!seen.flooded && seen.kept < 1.0 && seen.waded, "wading: {} kept, waded {}", seen.kept, seen.waded);
+        let seen = look(Mat4::IDENTITY, Vec3::NEG_Z * 6.0, level(1, 3.0));
+        assert!(seen.flooded && seen.kept < 1.0 && !seen.waded, "flooded: {} kept, waded {}", seen.kept, seen.waded);
     }
 
     /// Lava keeps the hub rule: it floods a hummer as soon as a hub is under, and not before.

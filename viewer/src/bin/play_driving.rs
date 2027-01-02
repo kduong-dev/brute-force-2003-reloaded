@@ -48,8 +48,9 @@
 //!  - **Moved by another** (`drive`): a hummer that the map editor or a hook has moved since it last moved itself is taken
 //!    up from there, still; one under the world's floor (the game's -500 m, `OUT_OF_WORLD`, where the editor's deletion
 //!    sinks it too) is driven no more. Its speed is held to what its contacts hold (`MAX_SPEED`), so a fall stays bounded.
-//!  - **In a liquid** (#650, #1003, play_vehicle_liquid.rs): a hummer wades through water, the liquid's drag slowing it (`Driving::slow`) as deep
-//!    as it is in, less up a slope (`Car::climb`), its engine against it. One with the liquid over the top of its hull, or a hub in lava, has
+//!  - **In a liquid** (#650, #1003, play_vehicle_liquid.rs): a hummer wades through water, the liquid's drag slowing it (`Driving::wade`) as deep
+//!    as it is in, less up a slope (`Car::climb`), its engine against it, and what the drag takes of a run-up it has back as pull over a steep
+//!    crest (`Car::catch_up`, #1021). One with the liquid over the top of its hull, or a hub in lava, has
 //!    **flooded**: it has stalled for good. The driver's controls reach it through `vehicle_liquid::engine`, which gives a flooded one none (it
 //!    coasts and the brakes hold it, as with nothing pushed), and the liquid drags it to a stop.
 //!  - **Righted** (#635, play_vehicle_righting.rs): an overturned hummer at rest is set back on its wheels when the player at its wheel asks
@@ -173,6 +174,18 @@ const COAST: f32 = 2.5;
 /// Under this speed (m/s) with nothing pressed the brakes hold the hummer (it doesn't creep or roll down a slope), and the
 /// brake pedal reverses instead of braking: **invented**. The sound reads it too: below it the brake pedal is the engine's reverse pull.
 pub(super) const HOLD_SPEED: f32 = 0.3;
+/// How many times as hard a wading hummer's engine pulls while it goes over a crest with some of the run-up the water held
+/// (`Car::catch_up`, #1021), within its tyres' grip: **Reloaded's own**. With 3 every one of the ticket's climbs gets out, and
+/// with 1.5 not all; 2 and 1.7 get those out too, but free fewer of the physics test's random starts (570 and 518 of the ones a
+/// dry hummer makes and a wading one didn't, against 641).
+const CATCH_UP: f32 = 3.0;
+/// The slope's pull against it (m/s^2: `Car::climb_toward`) under which the ground is the flat of a run-up rather than a bank
+/// (#1021): **Reloaded's own**, 9.6 degrees, so that a bank's rounded foot is still the run-up's.
+const CATCH_FROM: f32 = 3.0;
+/// The steepest bank the pull is given on (m/s^2: 46 degrees under the hummer): **Reloaded's own**, a little over the ticket's
+/// banks (12.7 at most). Without it a wading hummer got over a straight bank of 50 degrees, 2.4 m up, from 9 m before its foot,
+/// where a dry one needs 23 (the physics test's steep banks).
+const CATCH_TO: f32 = 13.0;
 /// The turning circle at full lock and a low speed (m, across the circle the hummer's origin runs round): **invented**,
 /// the ticket's "about 12 m across".
 const TURN_CIRCLE: f32 = 12.0;
@@ -601,6 +614,23 @@ pub(super) struct Heard {
     pub squeal: Squeal,
 }
 
+/// A wading hummer's run-up (#1021, `Car::catch_up`): what a dry one would have of it, and what the water holds of that.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct RunUp {
+    /// the way the engine pushes it: 1 forward, -1 back, 0 nothing pushed (no run-up)
+    way: f32,
+    /// the speed a dry hummer would have here (m/s)
+    dry: f32,
+    /// what the water holds this one short of it ((m/s)^2: `dry` squared less its own speed squared)
+    held: f32,
+    /// how far it has run on the flat since the run-up began (m)
+    ran: f32,
+    /// where its middle was at the last step
+    at: Vec3,
+    /// a liquid has dragged it as a wading hummer since it was last stepped (`Car::wade`)
+    waded: bool,
+}
+
 /// A hummer as it drives: its layout from the model (scaled by its placement) and its body's state. Made at its first
 /// drive (`Car::new`), kept for the map (`Driving`).
 #[derive(Clone, Debug)]
@@ -636,6 +666,10 @@ pub(super) struct Car {
     w: Vec3,
     /// the steering now (radians, the bicycle model's, left +)
     steer: f32,
+    /// a wading hummer's run-up, which a crest gets back as pull (`catch_up`, #1021)
+    run_up: RunUp,
+    /// how many times as hard its engine may pull this frame to give that back (1: as ever)
+    pull: f32,
     wheels: [Wheel; 4],
     /// how long it has been still with nothing asked of it (s), and whether it rests (`settle`)
     still: f32,
@@ -748,7 +782,7 @@ impl Car {
         let wheels = [Wheel { extension: BUMP, ..default() }; 4];
         Car { object: v.object as u32, name: v.name, radius: rig.radius * scale.y, rolling: rig.rolling * scale.y, rig, scale, axle, com, points, lo, hi,
               wheelbase: rear - front, lock: full_lock(front, rear, TURN_CIRCLE), inv_inertia: inertia.recip(), reach, x: at + q * com, q,
-              v: Vec3::ZERO, w: Vec3::ZERO, steer: 0.0, wheels, still: 0.0, asleep: false, touching: 0, written: place, skip: vec![v.object as u32],
+              v: Vec3::ZERO, w: Vec3::ZERO, steer: 0.0, run_up: RunUp::default(), pull: 1.0, wheels, still: 0.0, asleep: false, touching: 0, written: place, skip: vec![v.object as u32],
               cargo: vec![], knocks: vec![], squeal: Squeal::default(), last: Controls::default(), bump: None, flip: None, dying: false, hull: v.hull,
               wreck: None }
     }
@@ -868,6 +902,7 @@ impl Car {
         self.w = Vec3::ZERO;
         self.written = place;
         self.flip = None;
+        self.run_up = RunUp::default();
     }
 
     /// Starts its righting (#635, play_vehicle_righting.rs `Flip`): from where it lies to upright on its heading, its hull's box `hull`
@@ -894,6 +929,7 @@ impl Car {
         self.flip = Some(flip);
         self.v = Vec3::ZERO;
         self.w = Vec3::ZERO;
+        self.run_up = RunUp::default();
         self.asleep = false;
         self.still = 0.0;
         Some(flip)
@@ -1000,6 +1036,11 @@ impl Car {
     /// level, across a slope and down one, whichever end goes first, and with no wheel on the ground. A liquid drags a wading hummer the less,
     /// the more this is (#1003, play_vehicle_liquid.rs `climb_share`).
     pub(super) fn climb(&self) -> f32 {
+        self.climb_toward(if self.speed() < 0.0 { -1.0 } else { 1.0 })
+    }
+
+    /// `climb` for a hummer going `way` along its heading (1 forward, -1 back), whether or not it moves.
+    fn climb_toward(&self, way: f32) -> f32 {
         if self.wheels.iter().all(|w| w.touch.is_none()) {
             return 0.0;
         }
@@ -1007,8 +1048,73 @@ impl Car {
         // (each wheel's middle, as it stands or hangs)
         let middle = |i: usize| self.world(self.axle[i]) + self.q * Vec3::Y * (BUMP - self.wheels[i].extension);
         let between = -GRAVITY * (middle(0) + middle(1) - middle(2) - middle(3)).normalize_or_zero().y;
-        let way = if self.speed() < 0.0 { 1.0 } else { -1.0 };
-        [self.slope_under(front), self.slope_under(rear), between].into_iter().fold(0.0, |most, slope| (way * slope).max(most))
+        [self.slope_under(front), self.slope_under(rear), between].into_iter().fold(0.0, |most, slope| (-way * slope).max(most))
+    }
+
+    /// A wading hummer's run-up (#1021, **Reloaded's own**: the game drives no vehicle), worked out once a frame, before its substeps,
+    /// with the pedals `c`. A dry hummer gets over a steep crest on the speed it brings there; a wading one brings under half of it
+    /// (`wade`), and it stopped on the crest with its body on the edge and its front wheels over the top. So while one pedal is held,
+    /// the speed a dry hummer would have here is worked out alongside (`RunUp::dry`): the engine's pull at that speed over the way
+    /// this one covers, less what it climbs (and as much more going down), never over the pedal's speed. What the water holds this one
+    /// short of it is `held`; out of the water that only drains, as fast as the engine would make it up. Over a crest (the leading
+    /// wheels on ground the engine climbs from a stop, or hanging, the hummer as a whole still on steeper, up to `CATCH_TO`), after a
+    /// run-up of its wheelbase on the flat, the engine pulls `CATCH_UP` times as hard (`tyres`) while the hummer is slower than a dry one would
+    /// be there. So it is given back only at a crest, and never past the speed worked out for the dry one (which, unlike a real one,
+    /// loses nothing to hitting a bank's foot). A pedal let go or changed, rolling back or stopping ends the run-up, as a move or a
+    /// righting does (`put`, `right_among`); a hop over a crest keeps it. A hummer that hasn't waded holds nothing and pulls as it
+    /// did.
+    fn catch_up(&mut self, c: Controls) {
+        self.pull = 1.0;
+        let waded = std::mem::take(&mut self.run_up.waded);
+        // (the one pedal that pushes it: 1 forward, -1 back; none, both, or Space's brake end the run-up)
+        let way = match (c.driver && !c.stop, c.throttle > 0.0, c.brake > 0.0) {
+            (true, true, false) => 1.0,
+            (true, false, true) => -1.0,
+            _ => 0.0,
+        };
+        let along = (self.speed() * way).max(0.0);
+        // (rolling back, or stopped, as against a wall: the run-up is over)
+        if way != self.run_up.way || self.speed() * way < -HOLD_SPEED || self.v.length() < HOLD_SPEED {
+            self.run_up = RunUp { way, dry: along, at: self.x, ..default() };
+        }
+        // (the way it has covered going its pedal's way, and the height it has gained, since the last step)
+        let moved = if along > 0.0 { (self.x - self.run_up.at).length() } else { 0.0 };
+        let rise = self.x.y - self.run_up.at.y;
+        self.run_up.at = self.x;
+        let v2 = self.v.length_squared();
+        // (nothing pushed, or no wheel on the ground, as in a hop over a crest: what is held stays, a fall being the dry one's too)
+        if way == 0.0 || self.wheels.iter().all(|w| w.touch.is_none()) {
+            self.run_up.dry = (v2 + self.run_up.held).sqrt();
+            return;
+        }
+        let (share, top, launch) = if way > 0.0 { (c.throttle.min(1.0), TOP_SPEED, LAUNCH) } else { (c.brake.min(1.0), REVERSE_SPEED, REVERSE_LAUNCH) };
+        // (the engine's pull at `speed`, m/s^2)
+        let pulls = |speed: f32| match engine(share, speed, top, launch, 1.0, 0.0) {
+            Pedal::Drive(f) => f / MASS,
+            _ => 0.0,
+        };
+        let drive = pulls(self.run_up.dry);
+        let dry = (self.run_up.dry.powi(2) + 2.0 * (drive * moved - GRAVITY * rise)).min((share * top).powi(2));
+        let short = (dry - v2).max(0.0);
+        // (out of the water it only drains, by what the engine would make up of it, pulling harder at the lower speed, and never
+        // rises: a hummer that is faster than its dry one gets nothing added, so one that never waded holds 0)
+        let made_up = (2.0 * (pulls(v2.sqrt()) - drive) * moved).max(0.0);
+        self.run_up.held = if waded { short } else { short.min((self.run_up.held - made_up).max(0.0)) };
+        let climb = self.climb_toward(way);
+        let ahead = if way > 0.0 { &self.wheels[..2] } else { &self.wheels[2..] };
+        if climb < CATCH_FROM {
+            self.run_up.ran += moved;
+        } else if self.run_up.held > 0.0 && self.run_up.ran >= self.wheelbase && (launch..=CATCH_TO).contains(&climb) && -way * self.slope_under(ahead) < launch {
+            self.pull = CATCH_UP;
+        }
+        self.run_up.dry = (v2 + self.run_up.held).sqrt();
+    }
+
+    /// A liquid's drag on a wading hummer (#1003, play_vehicle_liquid.rs `flood_among`): `slow`, and marks it as wading, so that
+    /// what it then falls short of a dry one's speed is counted to its run-up (#1021, `catch_up`).
+    fn wade(&mut self, factor: f32) {
+        self.slow(factor);
+        self.run_up.waded = true;
     }
 
     /// A frame of `dt` s with controls `c`, in equal substeps of at most `MAX_STEP`, against `faces` (the world round it, its
@@ -1031,6 +1137,7 @@ impl Car {
             }
             return;
         }
+        self.catch_up(c);
         let n = ((dt / MAX_STEP) - 1e-3).ceil().max(1.0) as u32;
         let h = dt / n as f32;
         for _ in 0..n {
@@ -1165,6 +1272,9 @@ impl Car {
             return;
         }
         let share = 1.0 / grounded as f32;
+        // (a wading hummer going over a crest pulls harder only while it is slower than a dry one would be at this height, #1021
+        // `catch_up`)
+        let harder = if self.v.length_squared() + 2.0 * GRAVITY * (self.x.y - self.run_up.at.y) < self.run_up.dry * self.run_up.dry { self.pull } else { 1.0 };
         let loads: f32 = self.wheels.iter().filter_map(|w| w.touch.map(|t| t.load)).sum();
         // (each wheel's contact from the centre of mass, its heading along the ground and across it, its grip, its share of
         // the brakes; and the pushes summed: (across, along))
@@ -1187,7 +1297,7 @@ impl Car {
                 let side = sum[i].x - vc / self.give(r, across, ii);
                 let stop = sum[i].y - va / self.give(r, along, ii);
                 let roll = match pedal {
-                    Pedal::Drive(f) => f * share * h,
+                    Pedal::Drive(f) => f * harder * share * h,
                     Pedal::Brake(f) => stop.clamp(-f * braking * h, f * braking * h),
                     Pedal::Hold => stop,
                 };
@@ -1615,6 +1725,12 @@ impl Driving {
         Driving { cars: vec![car], ..default() }
     }
 
+    /// Whether a liquid has dragged hummer `object`'s car (`Car::wade`) since its last step: for other modules' tests.
+    #[cfg(test)]
+    pub(super) fn waded(&self, object: u32) -> bool {
+        self.cars.iter().any(|c| c.object == object && c.run_up.waded)
+    }
+
     /// Stands its cars' wheels on ground that faces `normal`, where they are: for other modules' tests, which step no car.
     #[cfg(test)]
     pub(super) fn stand_on(&mut self, normal: Vec3) {
@@ -1623,11 +1739,19 @@ impl Driving {
         }
     }
 
-    /// Slows hummer `object`'s car to `factor` (0..1) of its speeds: a liquid's drag on it (#650, play_vehicle_liquid.rs). Nothing for a
-    /// hummer with no car.
+    /// Slows hummer `object`'s car to `factor` (0..1) of its speeds: a liquid's drag on a flooded one or a wreck (#650,
+    /// play_vehicle_liquid.rs). Nothing for a hummer with no car.
     pub(super) fn slow(&mut self, object: u32, factor: f32) {
         if let Some(c) = self.cars.iter_mut().find(|c| c.object == object) {
             c.slow(factor);
+        }
+    }
+
+    /// Drags hummer `object`'s car wading through a liquid (`Car::wade`, #1003 and #1021, play_vehicle_liquid.rs). Nothing for a
+    /// hummer with no car.
+    pub(super) fn wade(&mut self, object: u32, factor: f32) {
+        if let Some(c) = self.cars.iter_mut().find(|c| c.object == object) {
+            c.wade(factor);
         }
     }
 
@@ -2127,7 +2251,9 @@ fn first_drive(driving: &mut Driving, v: &Vehicle, rig: Rig, arena: &world::Aren
 /// origin is, its heading (degrees, the player's yaw convention), its speed (along its front, and all of it), its turn, the
 /// steering, the pedals, each wheel's contact (on: how far its spring is pressed and the ground's material; off), the
 /// body's contacts, the slope's pull along its front (`Car::slope`) and what the pedals make of it there (`pedal`: the
-/// engine's pull or the brakes' force, in N, or the hold); and its coming to rest (where, its heading, and since #635 how far it is tilted).
+/// engine's pull or the brakes' force, in N, or the hold), with how many times as hard a wading hummer pulls over a crest and
+/// what the water holds of its run-up ((m/s)^2, #1021); and its coming to rest (where, its heading, and since #635 how far it
+/// is tilted).
 /// A wreck's body's line (#807) has where it is, its heading and tilt, its speed, its spin and its body's contacts.
 fn step_log(car: &Car, c: Controls, now: f32, faces: usize) {
     let place = car.place();
@@ -2148,12 +2274,18 @@ fn step_log(car: &Car, c: Controls, now: f32, faces: usize) {
         None => format!("{name} off"),
     }).collect();
     let slope = car.slope();
-    let pedals = match pedal(c, car.speed(), slope) {
+    let push = pedal(c, car.speed(), slope);
+    // (what the water holds of a wading hummer's run-up, #1021: in the pull's note while the engine pulls harder for it, else on
+    // its own)
+    let harder = car.pull != 1.0 && matches!(push, Pedal::Drive(_));
+    let pedals = match push {
+        Pedal::Drive(f) if harder => format!("pull {:.0} N ({:.0}x, the water held {:.0} (m/s)^2 of its run-up)", f * car.pull, car.pull, car.run_up.held),
         Pedal::Drive(f) => format!("pull {f:.0} N"),
         Pedal::Brake(f) => format!("brakes {f:.0} N"),
         Pedal::Hold => "hold".to_string(),
     };
-    println!("t {now:.2}: {} at {:.3} heading {:.2}, speed {:.2} m/s ({:.2} all), turning {:.1} deg/s, steer {:.1} deg; throttle {:.2} brake {:.2} steer {:.2}{}{}; {}; body {} contacts, {faces} faces;               slope {slope:.2} m/s^2, {pedals}",
+    let held = if !harder && car.run_up.held > 0.0 { format!(", {:.0} (m/s)^2 held by the water", car.run_up.held) } else { String::new() };
+    println!("t {now:.2}: {} at {:.3} heading {:.2}, speed {:.2} m/s ({:.2} all), turning {:.1} deg/s, steer {:.1} deg; throttle {:.2} brake {:.2} steer {:.2}{}{}; {}; body {} contacts, {faces} faces;               slope {slope:.2} m/s^2, {pedals}{held}",
              vehicles::name_of(car.name), place.translation, (-front.x).atan2(-front.z).to_degrees(), car.speed(), car.v.length(),
              car.w.dot(place.rotation * Vec3::Y).to_degrees(), car.steer.to_degrees(), c.throttle, c.brake, c.steer, if c.stop { " Space (the brake alone)" } else { "" },
              if c.driver { "" } else { " (nobody driving)" },
@@ -2301,6 +2433,24 @@ mod tests {
         let (c, d) = (Vec3::new(500.0, y(from), from), Vec3::new(-500.0, y(from), from));
         let (e, f) = (Vec3::new(500.0, y(-500.0), -500.0), Vec3::new(-500.0, y(-500.0), -500.0));
         vec![face(a, b, d), face(b, c, d), face(d, c, f), face(c, e, f)]
+    }
+
+    /// Ground that runs toward -z, 1 km across: flat at height 0 to z = `from`, then each of `pieces` (its length along the ground
+    /// in m, its rise in degrees) one after the other, then flat.
+    fn profile(from: f32, pieces: &[(f32, f32)]) -> Vec<Face> {
+        let mut at = vec![(500.0f32, 0.0f32), (from, 0.0)];
+        for &(long, deg) in pieces {
+            let (z, y) = at[at.len() - 1];
+            at.push((z - long * deg.to_radians().cos(), y + long * deg.to_radians().sin()));
+        }
+        at.push((-500.0, at[at.len() - 1].1));
+        at.windows(2)
+            .flat_map(|p| {
+                let (a, b) = (Vec3::new(-500.0, p[0].1, p[0].0), Vec3::new(500.0, p[0].1, p[0].0));
+                let (c, d) = (Vec3::new(500.0, p[1].1, p[1].0), Vec3::new(-500.0, p[1].1, p[1].0));
+                [face(a, b, d), face(b, c, d)]
+            })
+            .collect()
     }
 
     /// Ground rising toward -z at `deg` degrees through the origin, 1 km across.
@@ -2733,11 +2883,15 @@ mod tests {
         assert!(k.speed().abs() < 0.5, "{}", k.speed());
     }
 
-    /// A frame of `dt` s of a car in a liquid whose surface is level at `surface` m, against the faces of `ground` round it (`Car::gather`, as
-    /// `drive` gathers them), the liquid's drag taken from its speed after it as play_vehicle_liquid.rs `flood` takes it from a wading hummer's
-    /// (#1003): its hubs under, their depth (`hub_drag`), the slope it climbs (`climb_share`) and `wade_drag`.
+    /// A frame of `dt` s of a car in a liquid whose surface is level at `surface` m, against the faces of `ground` round it: the drive's
+    /// step (`drive_frame`), then the liquid's drag (`drag_frame`).
     fn wade_frame(car: &mut Car, dt: f32, c: Controls, ground: &[Face], surface: f32) {
-        use super::super::vehicle_liquid::{climb_share, hub_drag, top_over_hubs, wade_drag};
+        drive_frame(car, dt, c, ground);
+        drag_frame(car, dt, surface);
+    }
+
+    /// The drive's step of `wade_frame`: against the faces of `ground` round the car (`Car::gather`, as `drive` gathers them).
+    fn drive_frame(car: &mut Car, dt: f32, c: Controls, ground: &[Face]) {
         let (lo, hi) = car.gather(dt);
         let meets = |f: &&Face| f.v[0].min(f.v[1]).min(f.v[2]).cmple(hi).all() && f.v[0].max(f.v[1]).max(f.v[2]).cmpge(lo).all();
         let faces: Vec<Face> = ground.iter().filter(meets).copied().collect();
@@ -2745,10 +2899,20 @@ mod tests {
             car.asleep = false;
             car.advance(dt, c, &faces);
         }
+    }
+
+    /// The liquid's drag of `wade_frame`, taken from the speed after the drive's step as play_vehicle_liquid.rs `flood` takes it from a
+    /// wading hummer's (#1003, `Car::wade`): its hubs under (none: nothing), their depth (`hub_drag`), the slope it climbs (`climb_share`)
+    /// and `wade_drag`.
+    fn drag_frame(car: &mut Car, dt: f32, surface: f32) {
+        use super::super::vehicle_liquid::{climb_share, hub_drag, top_over_hubs, wade_drag};
         let (place, axle) = (car.place().compute_matrix(), rig().axle);
-        let under = axle.iter().map(|&a| place.transform_point3(a).y).filter(|&y| y < surface);
-        let strength = under.map(|y| hub_drag(surface - y, top_over_hubs(&axle))).sum::<f32>() / 4.0;
-        car.slow(wade_drag(car.v.length(), strength * climb_share(car.climb()), dt));
+        let under: Vec<f32> = axle.iter().map(|&a| place.transform_point3(a).y).filter(|&y| y < surface).collect();
+        if under.is_empty() {
+            return;
+        }
+        let strength = under.iter().map(|y| hub_drag(surface - y, top_over_hubs(&axle))).sum::<f32>() / 4.0;
+        car.wade(wade_drag(car.v.length(), strength * climb_share(car.climb()), dt));
     }
 
     /// `seconds` of `wade_frame` at 15 fps.
@@ -2845,6 +3009,269 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    /// A hummer driven flat out (with `c`: tail first where it brakes) from a stop `len` m short of the foot of `pit`'s bank, `foot` m from its
+    /// middle, heading `theta` degrees off straight up it, with `depth` m of liquid on the bed (0: dry) and frames `dt` s long: when it stands on
+    /// the ground over the pit (s; None if it hasn't in 14 s) and the most its engine's pull was multiplied by (`Car::pull`) on the way.
+    fn runs_up(pit: &[Face], deep: f32, foot: f32, theta: f32, len: f32, c: Controls, depth: f32, dt: f32) -> (Option<f32>, f32) {
+        let heading = Vec2::new(theta.to_radians().sin(), theta.to_radians().cos());
+        let from = Vec2::new(0.0, foot) - len * heading;
+        let turn = if c.brake > 0.0 { 180.0 } else { 0.0 };
+        let yaw = (-heading.x).atan2(-heading.y).to_degrees() + turn;
+        let mut k = car(Mat4::from_rotation_translation(Quat::from_rotation_y(yaw.to_radians()), Vec3::new(from.x, -deep, from.y)));
+        let mut most = 1.0f32;
+        let frames = (1..=(14.0 / dt) as usize).find(|_| {
+            wade_frame(&mut k, dt, c, pit, depth - deep);
+            most = most.max(k.pull);
+            k.place().translation.y > -0.07
+        });
+        (frames.map(|n| n as f32 * dt), most)
+    }
+
+    /// #1021: and over a steep crest it takes with a run-up. A wading hummer comes to a bank at under half a dry one's speed, and it
+    /// stopped on the crest of these with its body on the edge and its front wheels over the top; so what the water held of its
+    /// run-up is given back over the crest as pull (`Car::catch_up`). The ticket's four climbs, each from a stop 14 m short of the foot, at 15
+    /// and 60 fps in 1, 1.5, 2 and 2.35 m of water: a bank 2.4 m up and up to 45 degrees straight on, 20 and 55 degrees off square, and one
+    /// 3.2 m up and up to 42, tail first. A dry one gets out of each; without the run-up given back, 24 of these 32 stick.
+    #[test]
+    fn a_wading_hummer_gets_over_a_crest_it_takes_with_a_run_up() {
+        let back = Controls { brake: 1.0, driver: true, ..default() };
+        // (the pit's radius and depth, the heading off straight up its bank, the pedals)
+        for (radius, deep, theta, c) in [(16.0, 2.4, 0.0, gas(1.0)), (16.0, 2.4, 20.0, gas(1.0)), (16.0, 2.4, 55.0, gas(1.0)), (24.0, 3.2, 20.0, back)] {
+            let pit = pit(radius, deep, 0.25);
+            for dt in [1.0 / 15.0, 1.0 / 60.0] {
+                let dry = runs_up(&pit, deep, radius * 0.75, theta, 14.0, c, 0.0, dt).0.expect("it gets out dry");
+                for depth in [1.0, 1.5, 2.0, 2.35] {
+                    let wet = runs_up(&pit, deep, radius * 0.75, theta, 14.0, c, depth, dt).0;
+                    assert!(wet.is_some(), "a bank {deep} m up, {theta} degrees off square, {depth} m deep, {dt:.3} s a frame: {wet:?}, {dry} s dry");
+                }
+            }
+        }
+    }
+
+    /// #1021: and its engine pulls harder only there. Never dry (a dry hummer drives as it did), never from a standstill at a bank's
+    /// foot, never wading on level ground, never up a bank it climbs from a stop (up to 17 degrees); and from a start no dry one gets
+    /// over (55 degrees off square up a bank of 64), no wading one does.
+    #[test]
+    fn a_wading_hummer_pulls_harder_only_over_a_crest_it_runs_at() {
+        let (m, gentle, steep) = (pit(16.0, 2.4, 0.25), pit(24.0, 3.2, 0.75), pit(8.0, 2.4, 0.25));
+        let most = |len: f32, depth: f32| runs_up(&m, 2.4, 12.0, 0.0, len, gas(1.0), depth, 1.0 / 15.0).1;
+        // (dry with a run-up; wading, from a standstill with its front wheels just short of the foot; wading with a run-up)
+        assert_eq!((most(14.0, 0.0), most(2.5, 2.0), most(14.0, 2.0)), (1.0, 1.0, CATCH_UP));
+        let (out, pulled) = runs_up(&gentle, 3.2, 6.0, 0.0, 9.0, gas(1.0), 2.0, 1.0 / 15.0);
+        assert!(out.is_some() && pulled == 1.0, "a gentle bank: {out:?}, pulled {pulled} times as hard");
+        let mut k = car(Mat4::IDENTITY);
+        for _ in 0..150 {
+            wade_frame(&mut k, 1.0 / 15.0, gas(1.0), &flat(), 2.0);
+            assert_eq!(k.pull, 1.0, "level ground");
+        }
+        for depth in [0.0, 1.0, 2.0, 2.35] {
+            let (out, _) = runs_up(&steep, 2.4, 6.0, 55.0, 8.5, gas(1.0), depth, 1.0 / 15.0);
+            assert_eq!(out, None, "{depth} m deep");
+        }
+    }
+
+    /// #1021: what the water held of a run-up is gone once the hummer is out of it and has caught up: up a beach, a long ramp and a
+    /// ramp as steep as the engine can climb from a stop, each onto the level, up a rise too gentle to be one (5 degrees), out of
+    /// water 2 m deep, and down from dry ground into a dip with water in it and up its far side onto the level (the dry one's speed
+    /// worked out for the way down is no more than its engine's top speed: uncapped, what it held would never drain).
+    #[test]
+    fn the_water_holds_nothing_once_the_hummer_is_out_of_it() {
+        // (where the ground starts to change, its pieces, the water's surface, the height it is above once out)
+        for (from, pieces, surface, above) in [
+            (-10.0f32, &[(12.0f32, 12.0f32)][..], 2.0f32, 2.0f32),
+            (-10.0, &[(60.0, 15.0)], 2.0, 2.0),
+            (-10.0, &[(24.0, 25.0)], 2.0, 2.0),
+            (-10.0, &[(40.0, 5.0)], 2.0, 2.0),
+            (-30.0, &[(10.0, -20.0), (20.0, 0.0), (3.3, 20.0)], -2.0, -2.4),
+        ] {
+            let ground = profile(from, pieces);
+            let mut k = car(Mat4::IDENTITY);
+            let mut most = 0.0f32;
+            for _ in 0..300 {
+                wade_frame(&mut k, 1.0 / 15.0, gas(1.0), &ground, surface);
+                most = most.max(k.run_up.held);
+            }
+            let (held, at) = (k.run_up.held, k.place().translation);
+            // (1 (m/s)^2 is 0.03 m of height)
+            assert!(most > 20.0 && held <= 1.0 && at.y > above, "{pieces:?}: {most} held at most, {held} in the end, at {at}");
+        }
+    }
+
+    /// #1021: and the run-up is worked out as the speed a dry one would have: wading up a ramp, its `run_up.dry` stays within 1 m/s of
+    /// what a dry hummer over the same ground does at the same place. Without the climb taken from it, it would read 3 m/s and more
+    /// too fast (3.5 and 3.1 m/s on these two; with it, 0.5 and 0.2).
+    #[test]
+    fn the_run_up_is_the_speed_a_dry_one_would_have() {
+        // (the ramp's degrees and length, from 20 m on, and the water's surface)
+        for (deg, long, surface) in [(15.0f32, 10.0f32, 6.0f32), (10.0, 20.0, 8.0)] {
+            let ground = profile(-20.0, &[(long, deg)]);
+            // (a dry one's way: where it is along z and how fast, each frame)
+            let mut dry = car(Mat4::IDENTITY);
+            let mut way = vec![(0.0f32, 0.0f32)];
+            for _ in 0..150 {
+                drive_frame(&mut dry, 1.0 / 15.0, gas(1.0), &ground);
+                way.push((dry.x.z, dry.speed()));
+            }
+            let speed_at = |z: f32| way.windows(2).find(|w| w[1].0 <= z && w[0].0 >= z).map(|w| {
+                let t = (w[0].0 - z) / (w[0].0 - w[1].0).max(1e-3);
+                w[0].1 + t * (w[1].1 - w[0].1)
+            });
+            let mut wet = car(Mat4::IDENTITY);
+            let (mut far, mut met) = (0.0f32, 0);
+            for _ in 0..300 {
+                wade_frame(&mut wet, 1.0 / 15.0, gas(1.0), &ground, surface);
+                // (from the ramp's foot on)
+                if let Some(v) = speed_at(wet.x.z).filter(|_| wet.x.z < -18.0) {
+                    far = far.max((wet.run_up.dry - v).abs());
+                    met += 1;
+                }
+            }
+            assert!(met > 100 && far < 1.0, "{deg} degrees, {long} m, surface {surface}: {far} m/s off at the most, {met} frames");
+        }
+    }
+
+    /// #1021: and nothing steeper than `CATCH_TO` is a crest: up a bank of 50 degrees, 2.4 m up, from 9 m before its foot, in 1 m of
+    /// water, a wading one gets no further than a dry one, which doesn't get up it, though it is pulled harder over some of it (without
+    /// the limit it gets up it).
+    #[test]
+    fn a_wading_hummer_is_not_pulled_up_a_bank_steeper_than_catch_to() {
+        let ground = profile(-9.0, &[(2.4 / 50f32.to_radians().sin(), 50.0)]);
+        // (whether it stands past the crest within 16 s flat out, and the most its pull was multiplied by)
+        let gets_up = |depth: f32| {
+            let mut k = car(Mat4::IDENTITY);
+            let (mut up, mut pulled) = (false, 1.0f32);
+            for _ in 0..240 {
+                wade_frame(&mut k, 1.0 / 15.0, gas(1.0), &ground, depth);
+                let at = k.place().translation;
+                up |= at.y > 2.3 && at.z < -9.0 - 2.4 / 50f32.to_radians().tan() - 2.0;
+                pulled = pulled.max(k.pull);
+            }
+            (up, pulled)
+        };
+        // (a surface under the ground: dry)
+        assert_eq!((gets_up(-1.0), gets_up(1.0)), ((false, 1.0), (false, CATCH_UP)));
+    }
+
+    /// #1021: and a run-up brought to a bank fast is given back over a crest alone, not up its face: a hummer that crosses a 6 m puddle
+    /// 0.6 m deep at 13.9 m/s, then meets the sharp foot of a bank of 45 degrees, too tall for either, with the water's cost of its
+    /// run-up still held, is pulled no harder and gets no higher than a dry one flat out from the same start. (Pulled up the face
+    /// whatever its leading wheels stood on, it got 9.2 m up, the dry one 4.9.)
+    #[test]
+    fn a_fast_wading_hummer_is_not_pulled_up_a_sharp_footed_bank() {
+        let ground = profile(-14.0, &[(12.0 / 45f32.to_radians().sin(), 45.0)]);
+        // (the highest it gets from a start at 13.9 m/s, wading where its middle is in the puddle's 6 m before the foot if `wet`,
+        // the most its pull was multiplied by and what it held when its front wheels met the foot)
+        let run = |wet: bool| {
+            let mut k = car(Mat4::IDENTITY);
+            k.v = Vec3::NEG_Z * 13.9;
+            let (mut high, mut pulled, mut at_foot) = (0.0f32, 1.0f32, None);
+            for _ in 0..150 {
+                drive_frame(&mut k, 1.0 / 15.0, gas(1.0), &ground);
+                // (the front axle is 2.1 m ahead of the middle)
+                if at_foot.is_none() && k.x.z - 2.1 <= -14.0 {
+                    at_foot = Some(k.run_up.held);
+                }
+                if wet && (-14.0..=-8.0).contains(&k.x.z) {
+                    drag_frame(&mut k, 1.0 / 15.0, 0.6);
+                }
+                (high, pulled) = (high.max(k.place().translation.y), pulled.max(k.pull));
+            }
+            (high, pulled, at_foot)
+        };
+        let (wet, dry) = (run(true), run(false));
+        assert!(wet.2.is_some_and(|held| held > 20.0), "it brought a run-up to the foot: {wet:?}");
+        assert!(wet.1 == 1.0 && wet.0 <= dry.0, "{wet:?} wading, {dry:?} dry");
+    }
+
+    /// #1021: and the run-up ends with the pedal let go or changed, nobody at the wheel, a stall, and a move or a righting.
+    #[test]
+    fn a_run_up_ends_with_the_pedal_a_stall_or_a_move() {
+        // (a hummer that has waded 5 s flat out on the level in 2 m of water)
+        let waded = || {
+            let mut k = car(Mat4::IDENTITY);
+            wade(&mut k, 5.0, gas(1.0), &flat(), 2.0);
+            assert!(k.run_up.held > 20.0, "{}", k.run_up.held);
+            k
+        };
+        let let_go = Controls { driver: true, ..default() };
+        let back = Controls { brake: 1.0, driver: true, ..default() };
+        for (what, c) in [("let go", let_go), ("braked", back), ("nobody at the wheel", Controls::default())] {
+            let mut k = waded();
+            wade_frame(&mut k, 1.0 / 15.0, c, &flat(), 2.0);
+            assert_eq!(k.run_up.held, 0.0, "{what}");
+        }
+        let mut k = waded();
+        k.v = Vec3::ZERO;
+        wade_frame(&mut k, 1.0 / 15.0, gas(1.0), &flat(), 2.0);
+        assert_eq!(k.run_up.held, 0.0, "stalled");
+        let mut k = waded();
+        k.put(k.place().compute_matrix());
+        assert_eq!(k.run_up.held, 0.0, "moved");
+        let mut k = waded();
+        k.right_among(&flat(), HULL).expect("room");
+        assert_eq!(k.run_up.held, 0.0, "righted");
+    }
+
+    /// #1021: and a frame gives no more of the run-up than the water held: within a frame the pull stops once the hummer is as fast
+    /// as a dry one would be at its height. Up the ticket's straight bank with a run-up the water held little of (1 (m/s)^2, left at
+    /// the start of each frame).
+    #[test]
+    fn a_wading_hummer_is_pulled_only_until_its_run_up_is_made_up() {
+        let pit = pit(16.0, 2.4, 0.25);
+        let mut k = car(Mat4::from_rotation_translation(Quat::from_rotation_y(std::f32::consts::PI), Vec3::new(0.0, -2.4, -2.0)));
+        let (mut boosted, mut over) = (0, f32::MIN);
+        for _ in 0..90 {
+            k.run_up.dry = (k.v.length_squared() + 1.0).sqrt();
+            drive_frame(&mut k, 1.0 / 15.0, gas(1.0), &pit);
+            if k.pull == CATCH_UP {
+                boosted += 1;
+                // (how far past the dry one's speed at this height it is after the frame, in (m/s)^2, less what the dry one's engine
+                // would have added over the way covered)
+                let reached = k.v.length_squared() + 2.0 * GRAVITY * (k.x.y - k.run_up.at.y);
+                over = over.max(reached - k.run_up.dry * k.run_up.dry - 2.0 * LAUNCH * (k.x - k.run_up.at).length());
+            }
+            drag_frame(&mut k, 1.0 / 15.0, 2.0 - 2.4);
+        }
+        assert!(boosted > 0 && over < 1.5, "{boosted} frames pulled harder, {over} (m/s)^2 past a dry one's speed");
+    }
+
+    /// #1021: and it climbs no straight bank higher than a dry one does, nor is it pulled harder on one: 40 degrees and 14 m high, too
+    /// tall for either, with no crest before the top for its run-up to be given back on. A dry one's run-up takes it about twice as
+    /// high as a wading one's (6.9 and 3.8 m at their best); a wading one pulled harder anywhere on a bank, not only at its crest,
+    /// got over the dry one's.
+    #[test]
+    fn a_wading_hummer_climbs_no_tall_bank_higher_than_a_dry_one() {
+        // (the highest it gets from `len` m before the foot, flat out for 20 s, and the most its pull was multiplied by)
+        let most = |len: f32, depth: f32| {
+            let ground = profile(-len, &[(14.0 / 40f32.to_radians().sin(), 40.0)]);
+            let mut k = car(Mat4::IDENTITY);
+            let (mut high, mut pulled) = (0.0f32, 1.0f32);
+            for _ in 0..300 {
+                wade_frame(&mut k, 1.0 / 15.0, gas(1.0), &ground, depth);
+                (high, pulled) = (high.max(k.place().translation.y), pulled.max(k.pull));
+            }
+            (high, pulled)
+        };
+        for len in [8.0, 16.0, 28.0] {
+            // (a surface under the ground: dry)
+            let (dry, wet) = (most(len, -1.0), most(len, 2.0));
+            assert!(wet.1 == 1.0 && wet.0 < dry.0, "{len} m of run-up: {wet:?} wading, {dry:?} dry");
+        }
+    }
+
+    /// #1021: and it still gets out wherever it did. Tail first up these banks from 44 to 46 degrees it did, and one whose engine
+    /// was pulled harder all the way up the bank did not (it was thrown onto the crest wrong, and backing off didn't free it).
+    #[test]
+    fn a_wading_hummer_still_gets_out_where_it_did() {
+        let back = Controls { brake: 1.0, driver: true, ..default() };
+        // (the pit's radius and depth, the heading off straight up its bank, the way to its foot, the water)
+        for (radius, deep, theta, len, depth) in [(10.0f32, 1.5f32, 12.0f32, 6.6f32, 1.2f32), (12.0, 1.75, 14.0, 7.1, 1.6), (10.0, 1.55, 18.0, 11.1, 1.95)] {
+            let pit = pit(radius, deep, 0.25);
+            let out = runs_up(&pit, deep, radius * 0.75, theta, len, back, depth, 1.0 / 15.0).0;
+            assert!(out.is_some(), "radius {radius}, {deep} m deep, {theta} degrees off square, from {len} m, {depth} m of water");
         }
     }
 

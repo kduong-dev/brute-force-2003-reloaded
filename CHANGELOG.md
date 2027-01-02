@@ -28,6 +28,7 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 - Deathmatch bots no longer go to and fro through the same pair of teleporter pads: after a second trip within half a minute, a bot keeps off them for the next half minute unless there is no other way. Nor is one beside a pad sent through it and back for an enemy it can walk to.
 - A deathmatch bot that runs into something beside its way, such as a post or a tree trunk, goes back and round it after half a second. Before, it often ran in place there for two seconds or more, or was moved along its route.
 - Deathmatch bots no longer catch in the narrow dips where a bank meets the foot of a rock, as on mp2, where they ran in place for two to four seconds at a time.
+- A hummer driven through water at a steep bank with a run-up now gets over its crest, forwards or backwards. Before, it could stop on top of the bank and stay there with the throttle held, where a dry one goes over.
 
 ## [0.2.2] - 2027-01-01
 
