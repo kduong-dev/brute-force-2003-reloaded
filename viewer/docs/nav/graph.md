@@ -573,7 +573,8 @@ AI never walks an arena, so how a route takes a pad is Reloaded's own:
   or the back of the second, into its arch or up the rock beside it. Now a deathmatch bot's move goes straight along the facing after a
   warp. (However it was to the view before, so one that stepped aside comes out at the front too: that is Reloaded's own.) Its speed is
   gone, as the game's is (FUN_00115830), and so is what was counted of a hold where it was before. The player's move is the stick's, in
-  the view's axes already. The characters that the AI steers in a mission or a squad deathmatch keep theirs in the world still ("Not done").
+  the view's axes already. The other characters that the AI steers, a mission's and the player's own squad, keep theirs in the world still ("Not done").
+  "A bot" is whoever `routes::bot` says: a deathmatch's, and with #936 also those of a squad deathmatch's other squads.
 * **A pair gone through twice is left out** (#1057, Reloaded's own; play_routes.rs `went_through`, `find_way`). Once one pair of pads has
   carried a bot twice within PAIR_AGAIN (30 s), back or the same way again, its plans leave both their entries out for PAIR_SHUT (30 s):
   it goes for what it wants on foot, or for something else. mp2's Edward Kingman (seed 106, 108.9 to 121.5 s) went through one four times,
@@ -1007,8 +1008,8 @@ BF_MAP=mp6 BF_DEATHMATCH=1 BF_TEST_HEALTH=5000 BF_TRIGGER_LOG=1 BF_CAMERA_LOG=1 
   at the new place, and then the hostiles that had the character as a contact get
   EVT_TGT_DISAPPEARED (0x11; [code-map/ai.md](../code-map/ai.md)). Reloaded's upkeep takes a point
   when it next runs (above), and the bots' contacts lose the warped one by their own sight.
-* **The move after a warp of a character the AI steers** in a mission or a squad deathmatch goes on in the world as it was, where the game's turns with the view
-  (#1057 does that for the deathmatch's bots alone). The missions' warps are scripted ones; no one has looked at what it changes there.
+* **The move after a warp of a character the AI steers** that is no bot (a mission's, the player's own squad) goes on in the world as it was, where the game's turns with the view
+  (#1057 does that for the bots alone, `routes::bot`). The missions' warps are scripted ones; no one has looked at what it changes there.
 * **The warp's fade-in** isn't drawn, as in the campaign, and what it looks like is **unknown** (#944): no take in `todo/` has a
   deathmatch warp. By the code it is the warped character's own and not the screen's: FUN_00200480 sets a living character's fade to start from nothing (char+0x734 0, +0x738 0) over the trigger's h_0ede4719
   (+0x73c; no pad of the arenas has one, so its constructor's 2 s, 0x200734), FUN_0011bd00 steps it, and FUN_00116480 draws the body, its

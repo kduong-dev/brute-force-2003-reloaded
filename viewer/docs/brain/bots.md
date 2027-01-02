@@ -992,7 +992,7 @@ The unit tests, each of which fails without its rule: play.rs `a_slide_down_a_dr
 
 play_routes.rs (`held_by`, `leave_edge`, `looked_at`, `Hold::due`, `plan_within`, `hold_to_itself`), bf/nav.rs (`Walker::itself`), play.rs (`over_dip`). Half a second after something stops a
 bot, #943 looks at its way again where that is the stop at an edge, and #944 where it's beside a teleporter pad. Anywhere else it was left to the stuck rule's 2 s and #869's 2.5 s.
-Deathmatch bots only and Reloaded's own, as those are.
+Bots only (`routes::bot`: a deathmatch's, and with #936 a squad deathmatch's other squads) and Reloaded's own, as those are.
 
 **The faults**, in 81 matches of v0.2.2 (seven bots, 3 minutes, `BF_BOTS_SEED` 101 on: 14 on mp2 and mp6, 12 on mp1, mp3, mp7 and mp8, 5 on mp4). Bots were held for 2 s or more 19
 times, in a box of 1 m with their legs going, and put on 11 times, none of them at a pad's plate:
@@ -1052,7 +1052,7 @@ one it was after stood): of the 1,875 put down, 131 were held for 2 s or more on
 trunk, where a body can't move at all. At mp4's trunk 38 of 240 were held, now 4; at mp6's edge at (-27.0, 5.8) 9, now none; by mp3's rock at (8.5, 13.9) 32, now none; in mp7's gap 15, now
 none. And by mp2's dips at 60 frames a second (five characters, nine places round each of three spots): of 135 put down without the rule 41 were held for 2 s or more, with it none of 133.
 
-Deathmatch alone: e34, the tutorial, e23, m05_c, e06 and m04_a (with its warp), 150 to 450 frames each, two squad deathmatches on sdm_e34 (`BF_MATCH=0.5,-,0,1,2` and `0.5,-,1,1,2`, 450 each),
+Without #936 only a deathmatch has bots, and nothing else changes: e34, the tutorial, e23, m05_c, e06 and m04_a (with its warp), 150 to 450 frames each, two squad deathmatches on sdm_e34 (`BF_MATCH=0.5,-,0,1,2` and `0.5,-,1,1,2`, 450 each),
 in which the player stands 64 m and more from the others and sees nobody, and three with a fight from the start (`BF_MATCH=2,-,0,0,1 BF_TEST_FIRE=1`, the player set down some 17 m from the other
 squad on sdm_e34, sdm_e40 and sdm_m03, 1,350 each, 26 deaths in all) are v0.2.2's: all 6,750 pictures, every `state` line but for the entity ids, which vary from run to run
 ([testtools/captures.md](../testtools/captures.md)), and in the fights every line of the AI's logs.
