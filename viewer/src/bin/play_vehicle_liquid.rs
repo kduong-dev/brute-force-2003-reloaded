@@ -39,8 +39,8 @@
 //!    a standstill, so the engine always moves it, and it **gives way up a slope** (`climb_share`), the more the steeper the ground under its
 //!    wheels rises the way it goes (`Driving::climb`), to nothing from `WADE_CLIMB` on: a bank's rounded crest catches the hull, which gets
 //!    over it on the way it has, and with the whole drag up the bank a hummer in deep water came there too slow and stuck. The
-//!    drag costs it the speed it brings to a bank too, and what it costs is given back there as pull (play_driving.rs `Car::wade`
-//!    and `Car::catch_up`, #1021), so that a steep crest it takes with a run-up catches it no more than a dry one.
+//!    drag costs it the speed it brings to a bank too, and what it costs is given back as pull over a steep crest (play_driving.rs
+//!    `Car::wade` and `Car::catch_up`, #1021), so that it gets over most steep crests a dry one takes with a run-up.
 //!  - **The drag and the rest of a flooded one** (`drag`): the water drags it to a stop, by 1 / (1 + (`DRAG_LINEAR` + `DRAG_QUADRATIC` x speed) x
 //!    the share of the hubs under x dt), more with the speed (a hummer at 11 m/s with every hub under stops in about 4 m) and with the hubs that
 //!    are under. No buoyancy: the liquids aren't solid (the characters walk on their beds, play_liquids.rs), so the hummer's wheels already
@@ -606,7 +606,7 @@ fn flood_among<'a>(hummers: impl Iterator<Item = &'a Vehicle>, dt: f32, liquid: 
                     println!("t {now:.2}: {name} wades at {:.2}: {depth:.2} m over its hubs, its top {short:.2} m over the surface, drag strength {strength:.2}, {speed:.2} m/s",
                              place.w_axis.truncate());
                 }
-                // (`wade`, not `slow`: the water's cost of its run-up is given back on the bank, #1021)
+                // (`wade`, not `slow`: the water's cost of its run-up is given back over a crest, #1021)
                 driving.wade(object, wade_drag(speed, strength, dt));
             }
         }
