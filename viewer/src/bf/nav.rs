@@ -236,7 +236,7 @@ const PASS_STILL: f32 = 0.01;
 /// to 1.9 m over their plates' floors and 0.4 m across from their middles at most), and the two
 /// pads of a pair are 13 m apart at the least (mp7's middle pad and the one on the platform over
 /// it). Reloaded's own.
-const PAD_ARRIVE: f32 = 3.0;
+pub const PAD_ARRIVE: f32 = 3.0;
 /// How long (s, on the plate in sum) a walk at a teleporter pad's entry waits for the warp before
 /// it steps off the plate (#858's review, `PadWait`, Reloaded's own). A plate that's on warps a
 /// character 0.1 s in (bf_play's play_triggers.rs ENTER_TIME, FUN_001f8db0); one the pair's warp
@@ -2264,6 +2264,9 @@ pub struct Walker {
     /// across) at the last step it was held (#920, Reloaded's own: bf_play's play_routes.rs
     /// `hold_to_link` sets it, `step` never does; a new route keeps it, as the corner point)
     pub close: Option<(u32, f32)>,
+    /// the point the walker goes to itself, not to its reach alone (#1057, Reloaded's own): the first of a route planned again where a bot was held (bf_play's play_routes.rs
+    /// `plan_within` sets it and `hold_to_itself` clears it, `step` never does either)
+    pub itself: Option<u32>,
 }
 
 /// The wait at a teleporter pad's entry (#858's review, Reloaded's own; `Walker::step`). A walk at

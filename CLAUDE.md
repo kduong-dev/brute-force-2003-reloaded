@@ -208,7 +208,16 @@ covered here.
   published, as its tag keeps it. Look first that it has no commit that is nowhere else
   (`git branch -d`, never `-D`). Ask the user before deleting a dropped feature's branch or any other
   whose commits are only there.
-- **After each release** the lead merges `main` into every working branch, then rebuilds
+- **Branches that merge cleanly are brought up to date by script.** `python tools/branches.py` lists
+  every working branch, how far it is behind `main` and which files would conflict, and changes
+  nothing. `python tools/branches.py merge --all` merges `main` into those without a conflict, and
+  settles the changelog where both sides only added lines. It passes over a branch in use and the
+  release branches (name one to include it); `--skip` Codex's branches and any an agent is building.
+  Then `python tools/branches.py test <slot> <branch> ...` builds and tests them. Push a feature branch
+  only once its tests pass. Only the branches it leaves behind, and those that fail, need a developer.
+- **A branch gets `main` before each round of work.** The lead checks it with the script before starting
+  a developer on it; if it is behind, `main` is merged in and tested first.
+- **After each release** the lead merges `main` into every working branch (the script first, above), then rebuilds
   `chore/unreleased-preview`: from the new `main`, every branch still in progress merged in anew, not
   more merges on top of the old one. Git remembers how a conflict was settled (`rerere`, on in the
   repository on this PC); check what it filled in before committing.
@@ -223,12 +232,17 @@ PC (the only place with the game data) and GitHub's own run, which builds with t
   goes behind the product owner's shortcut.
 
 **The board.** Tickets are tracked on the project "Brute Force Reloaded Project" (#4,
-owner `kduong-dev`). Its statuses are Backlog → Ready → In progress → In review → Done. The
-lead moves a ticket's card:
+owner `kduong-dev`). Its statuses are Backlog → Ready → In progress → In review → Ready to ship → Done,
+with Blocked beside them. The lead moves a ticket's card:
+- to **Blocked** when it waits for a decision of the user's, for footage or for another ticket (a comment
+  says which), and back to Ready when that is there;
 - to **In progress** when a developer starts it, or when the review sends it back;
-- to **In review** when the reviewer and tester start on it.
+- to **In review** when the reviewer and tester start on it;
+- to **Ready to ship** once both pass it, with the label `built`. **The ticket stays open** until its
+  release is out, also when its branch is in the release branch already.
 
-Closing the issue moves the card to **Done** by itself: the board's "Item closed" workflow.
+**Done** means released: the `Closes #N` in the commits closes the ticket when the release reaches
+`main`, and closing it moves the card by itself (the board's "Item closed" workflow).
 
 ```sh
 # the ticket's item id on the board
@@ -243,8 +257,10 @@ gh project item-edit --project-id PVT_kwHOAje2rc4Bl_qf --id "$ITEM" \
 |---|---|
 | Backlog | `f75ad846` |
 | Ready | `61e4505c` |
+| Blocked | `ec92778a` |
 | In progress | `47fc9ee4` |
 | In review | `df73e18b` |
+| Ready to ship | `80804824` |
 | Done | `98236657` |
 
 New issues are added to the board automatically. The `gh` login needs the `project` scope

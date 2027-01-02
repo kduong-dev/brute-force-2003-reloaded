@@ -85,12 +85,12 @@
   details). mp7's three raised floors, each reached by a teleporter pad, stayed off the big component
   till #858 (start_point1, 2, 5 and 15, each joined only to its own floor's points), whose pads join
   them ([graph.md](graph.md#the-teleporter-pads-858-reloadeds-own), with its own "Not done": when a
-  bot takes a pad is #810's, a fall onto a plate, what is left for a bot behind a pad since #944 (mp6's at
+  bot takes a pad is #810's, a fall onto a plate (2 of the 345 warps in #1057's 81 matches), a target that changes from frame
+  to frame as the bot steps on, which leaves it warped off its route (2 of the 300 in 46 matches at 60 frames a second), a plate that comes on under a bot that has just
+  landed and sends it back (once), what is left for a bot behind a pad since #944 and #1057 (mp6's at
   (11.4, 5.0) has a narrow way out on foot that it doesn't take, and a nook it is held in for 2 to 3 s; the first turn of
-  GOAL_INVESTIGATE can walk at a plate for up to 5 s; one that went by the pad can run off the back of the plate as it
-  comes back and go round a second time, and nothing bounds that; one held at a plate's corner in front of it can be sent
-  through the pad and back; a route or a dodge that replaces one just as the bot steps on leaves it warped off its route,
-  4 of 466 warps), the wait's limits,
+  GOAL_INVESTIGATE can walk at a plate for up to 5 s), the move after a warp of a character the AI steers outside a deathmatch,
+  the wait's limits,
   the warp's reset of the own point,
   the warp's fade-in, the squad deathmatch maps' graphs). mp2's ramp down from its plateau and
   mp7's west floor have walk points of Reloaded's own (`OWN_POINTS`), placed by hand from the floor

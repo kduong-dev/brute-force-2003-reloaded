@@ -24,6 +24,10 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 - With a folder on a network drive that can't be reached, the window could stop answering for some 20 seconds: choosing that folder in the setup, or opening the credits or the Game Files tab in Options with another copy of the files on the PC. The window keeps answering now.
 - On the results screen after a match, A, X, Y and the quit box now cut to black the moment you press, as in the original, and the black after quitting is a little shorter. Before, the screen stayed up for a moment first. Replay no longer plays a menu sound, as in the original.
 - If a map couldn't load, because the game's folder couldn't be read any more (renamed, moved, or its drive unplugged) or because of an error Reloaded didn't expect, LOADING stayed up for good and you had to close the game. You're now back in that mode's menu, with the error in the log, and can start another map once the folder is back. In the map editor, the lists of skies and music now say when they couldn't be read.
+- A deathmatch bot that comes out of a teleporter pad runs on straight out from it, as a player does in the original. Before, it kept the direction it had run onto the first pad in, so it could turn off the back of the other one and go round again, as behind mp6's pads, or run up the rock beside mp2's and stick there.
+- Deathmatch bots no longer go to and fro through the same pair of teleporter pads: after a second trip within half a minute, a bot keeps off them for the next half minute unless there is no other way. Nor is one beside a pad sent through it and back for an enemy it can walk to.
+- A deathmatch bot that runs into something beside its way, such as a post or a tree trunk, goes back and round it after half a second. Before, it often ran in place there for two seconds or more, or was moved along its route.
+- Deathmatch bots no longer catch in the narrow dips where a bank meets the foot of a rock, as on mp2, where they ran in place for two to four seconds at a time.
 
 ## [0.2.2] - 2027-01-01
 

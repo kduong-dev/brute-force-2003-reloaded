@@ -121,7 +121,7 @@ fn reach_said(reach: f32) -> String {
 /// A route on `g` from `m`'s own point to `foe`'s own point, with no budget: GOAL_PURSUE's start (0x2c630) for the close-in,
 /// refused where either has no world point or the search finds no way, or where the way is the straight one the bot was held
 /// on from here (#933, `routes::no_way`). `go`: the route started (`routes::plan`, the approach's
-/// stop point let go), else only tested (`Graph::plan`, as GOAL_ALERT's start tests its route before it ends the running
+/// stop point let go), else only tested (`routes::find_way`, by the pads it may take; as GOAL_ALERT's start tests its route before it ends the running
 /// goal, play_alert.rs `start`).
 fn route(m: &mut Player, g: &mut Graph, foe: &goals::Foe, go: bool) -> Result<(), NoRoute> {
     if m.router.own.point.is_none() {
@@ -135,7 +135,7 @@ fn route(m: &mut Player, g: &mut Graph, foe: &goals::Foe, go: bool) -> Result<()
         return Err(NoRoute::Unreachable);
     }
     if !go {
-        return g.plan(m.position, m.router.own.point, to, None, &routes::ray).map(|_| ());
+        return routes::find_way(m, g, m.router.own.point, to, None).map(|_| ());
     }
     routes::plan(m, g, to, "BOT_CLOSE_IN (#914)")?;
     m.router.stop = None;
@@ -146,7 +146,7 @@ fn route(m: &mut Player, g: &mut Graph, foe: &goals::Foe, go: bool) -> Result<()
 fn to_start(m: &mut Player, g: &mut Graph, p: u32, go: bool) -> Result<(), NoRoute> {
     let to = Dest::Point(p);
     if !go {
-        return g.plan(m.position, m.router.own.point, to, None, &routes::ray).map(|_| ());
+        return routes::find_way(m, g, m.router.own.point, to, None).map(|_| ());
     }
     routes::plan(m, g, to, "BOT_CLOSE_IN to a start point (#914)")?;
     m.router.stop = None;

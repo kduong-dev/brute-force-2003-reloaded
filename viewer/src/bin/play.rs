@@ -8872,14 +8872,43 @@ fn bot_lift(a: &world::Arena, u: &Player, feet: f32, stands: bool) -> Option<f32
 /// no floor under the middle at all, and a crack's bottom is one. On main (3ee22e17) mp2's Hunter Lord dodged at 132.53
 /// s over a crack that runs from (-44.4, -4.3) to (-44.3, -8.3), its bottom at 40.6 to 41.0 m in ground at 42.4 to
 /// 42.8, and fell 1.6 m into it; from 141 s it ran in place along it, through the stuck rule's detours at 149.00 and
-/// 157.73 s, until the third stuck put it on at 165.20 s (`BF_BOTS_SEED=6`). Everyone else keeps the ground loop's test:
-/// the game's rule is everyone's, and the campaign's characters fall into such cracks as before.
+/// 157.73 s, until the third stuck put it on at 165.20 s (`BF_BOTS_SEED=6`). Nor does a dip no deeper than a step that
+/// would hold it (#1057, `over_dip`). Everyone else keeps the ground loop's test: the game's rule is everyone's, and the
+/// campaign's characters fall into such cracks as before.
 fn bot_ground(a: &world::Arena, x: f32, z: f32, feet: f32, grace: f32, who: world::Mover) -> Option<(f32, Vec3, u8)> {
     let under = a.floor_at(x, z, feet + STEP_UP, who);
-    if under.is_some_and(|f| feet - f.0 <= STEP_UP) {
-        return under;
+    match under {
+        Some(f) if feet - f.0 <= STEP_UP => over_dip(a, (x, z), feet, f.0, grace, who).or(under),
+        _ => a.floor_around(x, z, grace, feet - GRACE_DROP, feet + STEP_UP, who).or(under),
     }
-    a.floor_around(x, z, grace, feet - GRACE_DROP, feet + STEP_UP, who).or(under)
+}
+
+/// A deathmatch bot's floor over a dip in the ground that would hold it (#1057, Reloaded's own; for `bot_ground`, with the
+/// floor under its middle at `under`, no more than a step below the feet). Two places across from each other on the ledge
+/// grace's ring, `grace` m round its middle, hold it up where the higher one's floor is over a step up from `under`, which
+/// makes it a wall to a body that stands there (`Arena::move_body`), but not from the feet, and the lower one's is no more
+/// than GRACE_DROP below the feet: it stands on the lower one, of several such pairs the lowest, as `Arena::floor_around`
+/// has it. None where there's no such dip. mp2's ground has them where a bank meets the foot of a rock or of the next bank:
+/// on the leg from h_ed785dfa to h_ee91855a it falls from 35.4 to 34.8 m within 0.4 m, and there the rock's side is 0.7 m
+/// high, at (-20.6, 19.2); on the way to h_0bffcf16 it falls 0.5 m within 0.3 to a side of 0.7, at (-41.1, -13.2), and to
+/// h_1140d287 0.4 m within 0.25 to one of 0.6, at (-43.8, -10.2). A bot's step at the captures' 15 frames a second, 0.2 to
+/// 0.5 m, goes across. At 60, as the game is played, its feet went down into the dip with its middle, and the far side put
+/// it back out each time. In 26 matches at that rate on mp2 and mp7 (`BF_BOTS_SEED` from 101) bots of v0.2.2 were held for
+/// 2 s or more 25 times, 13 of them in these three dips; now none is held in one. The game's body is a vertical cylinder
+/// that meets a floor's triangles with its whole width (FUN_00152d20), so its base comes to rest on both sides of a dip
+/// that is narrower.
+fn over_dip(a: &world::Arena, (x, z): (f32, f32), feet: f32, under: f32, grace: f32, who: world::Mover) -> Option<(f32, Vec3, u8)> {
+    // (none with the feet on the floor under the middle: no floor within a step of them is over a step from that)
+    if feet <= under {
+        return None;
+    }
+    let side = |at: Vec2| a.floor_at(x + at.x, z + at.y, feet + STEP_UP, who).filter(|f| f.0 > under && f.0 >= feet - GRACE_DROP);
+    (0..4).filter_map(|k| {
+        let to = Vec2::from_angle(k as f32 * std::f32::consts::FRAC_PI_4) * grace;
+        let (p, q) = (side(to)?, side(-to)?);
+        let (low, high) = if p.0 < q.0 { (p, q) } else { (q, p) };
+        (high.0 - under > STEP_UP).then_some(low)
+    }).reduce(|a, b| if b.0 < a.0 { b } else { a })
 }
 
 /// A move down a steep face this frame (from `prev_xz` to where it is, its feet coming down
@@ -14027,6 +14056,56 @@ mod tests {
         assert!(at(floor(2.0), -2.0), "over the trench, its bottom: {:?}", floor(2.0));
         assert!(at(floor(-1.0), 0.0), "on the flat");
         assert_eq!(floor(4.0), None, "past the map's end");
+    }
+
+    /// #1057: a deathmatch bot walks across a dip narrower than its ledge grace's ring whose far side would be a wall to it
+    /// down there (`over_dip`), on the shape of mp2's ground by h_ee91855a: level at 0 up to x 0, 0.6 m down to x 0.35 and
+    /// there a side up to level ground at 0.1, 0.7 m over the dip's bottom. Moved as the movement moves it, its body swept
+    /// (`Arena::move_body`) and its feet put on the floor there, it gets across with Hawk's grace (0.24 m) and with Brutus's
+    /// (0.4 m), at 3 and 6 m/s at 60 frames a second and at 6 at 15, its feet less than 0.45 m down. On the way back it
+    /// comes down the side and up the bank. In a dip a metre wider it goes to the bottom, and the side holds it there. One
+    /// no deeper than a step it goes down into and up again.
+    #[test]
+    fn a_bot_walks_across_a_dip_that_would_hold_it() {
+        let who = world::Mover::Ai;
+        // (the ground's height along x, 8 m wide, 30 m over the floor)
+        let arena = |profile: &[(f32, f32)]| {
+            let v = |(x, y): (f32, f32), z: f32| Vec3::new(x, y, z);
+            let tris: Vec<_> = profile.windows(2).flat_map(|w| {
+                [([v(w[1], 4.0), v(w[1], -4.0), v(w[0], -4.0)], 0u8), ([v(w[1], 4.0), v(w[0], -4.0), v(w[0], 4.0)], 0u8)]
+            }).collect();
+            world::Arena::flat(-30.0).with_piece(&tris, Mat4::IDENTITY).0
+        };
+        // (from x `from` by `step` m a frame, 4 m in all: where it gets and the lowest its feet were)
+        let walk = |a: &world::Arena, grace: f32, from: f32, step: f32| {
+            let mut at = Vec2::new(from, 0.0);
+            let mut feet = a.floor_at(from, 0.0, 1.0, who).unwrap().0;
+            let mut low = feet;
+            for _ in 0..(4.0 / step.abs()) as usize {
+                at = a.move_body(at, at + Vec2::X * step, BODY_RADIUS, feet, feet + BODY_HEIGHT, STEP_UP, None, who);
+                feet = bot_ground(a, at.x, at.y, feet, grace, who).unwrap().0;
+                low = low.min(feet);
+            }
+            (at.x, low)
+        };
+        let dip = arena(&[(-6.0, 0.0), (0.0, 0.0), (0.35, -0.6), (0.36, 0.1), (6.0, 0.1)]);
+        let wide = arena(&[(-6.0, 0.0), (0.0, 0.0), (0.35, -0.6), (1.35, -0.6), (1.36, 0.1), (6.0, 0.1)]);
+        let shallow = arena(&[(-6.0, 0.0), (0.0, 0.0), (0.35, -0.45), (0.36, -0.05), (6.0, -0.05)]);
+        for grace in [LEDGE_GRACE * 0.3, LEDGE_GRACE * 0.5] {
+            for step in [0.05, 0.1, 0.4] {
+                let what = format!("the grace {grace}, by {step} m");
+                let (x, down) = walk(&dip, grace, -1.0, step);
+                assert!(x > 2.0 && down > -0.45, "over the dip, {what}: at {x}, {down} m down");
+                let (x, _) = walk(&dip, grace, 2.0, -step);
+                assert!(x < -1.0, "back over it, {what}: at {x}");
+                let (x, down) = walk(&wide, grace, -1.0, step);
+                assert!(x < 1.0 && down < -0.55, "in the wide one, {what}: at {x}, {down} m down");
+                let (x, _) = walk(&shallow, grace, -1.0, step);
+                assert!(x > 2.0, "over the shallow one, {what}: at {x}");
+            }
+            let (_, down) = walk(&shallow, grace, -1.0, 0.05);
+            assert!(down < -0.35, "down into the shallow one, the grace {grace}: {down} m");
+        }
     }
 
     /// #870: the ledge grace is 0.8 x each type's own capsule radius (type+0x1d4). On a grid of the map editor's ground at

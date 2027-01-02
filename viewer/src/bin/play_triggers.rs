@@ -3203,6 +3203,8 @@ fn warp(tr: &mut Triggers, i: usize, objects: &[u32], level: &Level, spawns: &Sq
                 u.cam_yaw = y;
             }
         }
+        // (#1057: a deathmatch bot walks on the way it faces there, play_routes.rs `warped`)
+        routes::warped(u, yaw);
         if controlled {
             // (the follow camera cut to the new place with its wall test, Reloaded's own, #858's review: the game's
             // warp sets no cut flag (FUN_00200480, nor the place calls FUN_001158f0 / FUN_001159c0); its camera snaps

@@ -164,7 +164,8 @@ or by anything else, is put at its route's current point, but not in a frame in 
 [#970](../brain/bots.md#a-held-body-only-and-the-stuck-count-afresh-after-the-third-stucks-put-970)). Before that, held 0.5 s in a
 row by the stop, its way on is tested again from where it stands (#943, play_routes.rs `leave_edge`): walkable, its feelers go off
 for 1.5 s and it turns to its point; not walkable, its route is planned again from there
-([brain/bots.md](../brain/bots.md#at-an-edge-against-the-walls-and-the-feelers-943)). And one off its own point's level with no
+([brain/bots.md](../brain/bots.md#at-an-edge-against-the-walls-and-the-feelers-943)). Since #1057 that is so wherever anything holds it
+at one spot, and again each half second it stays ([brain/bots.md](../brain/bots.md#held-at-one-spot-by-anything-1057)). And one off its own point's level with no
 point anywhere near that it can walk to, as in mp6's pit, is put at its own point after 3 s (#942, `relevel`,
 [own-point.md](own-point.md)). The campaign's characters have only the stuck rule.
 
@@ -181,7 +182,9 @@ step of its feet so does one round its middle (`bot_lift`: mp2's overlapping lay
 floor of a step a little too high); and where the floor under its middle is more than a step down, a
 fall, the grace's floor round its middle holds it first (`bot_ground`, FUN_0012b950's rule before a
 fall: a crack narrower than the body, mp2's crack 1.8 m deep from (-44.4, -4.3) to (-44.3, -8.3), no
-longer takes it in). Since #943 what the stop leaves of its move along an edge keeps to the floor it's on (`keeps_floor`), and one
+longer takes it in). Nor, since #1057, does a dip no deeper than a step whose far side would be a wall to it from down there
+(`over_dip`: mp2's, 0.6 m deep, at the foot of the rock by h_ee91855a, where bots ran in place at 60 frames a second;
+[brain/bots.md](../brain/bots.md#held-at-one-spot-by-anything-1057)). Since #943 what the stop leaves of its move along an edge keeps to the floor it's on (`keeps_floor`), and one
 it holds on a lip beside a floor, its body in that floor's side, is stood on the floor (`stand_on_side`: mp6's deck, 0.6 m over
 its lip at (-27.0, 17.7)). Since #942 its edges are `bot_edge`'s: a drop, or a slide surface 0.2 or 0.4 m ahead, or
 where its move ends, that takes it down one (`slides_off`: followed to its foot; mp6's 59-degree slide off the deck, which the three
@@ -191,7 +194,7 @@ where the frame's one test would take it off a slope for a ledge it goes down wi
 ([brain/bots.md](../brain/bots.md#a-slide-off-a-deck-and-a-place-with-no-way-out-942)). Since #944 the plate of a teleporter pad its route doesn't take next
 is an edge to it too (play_routes.rs `plate_ahead`): the move that would take it on is undone, or slid along the plate's
 side ([graph.md](graph.md#the-teleporter-pads-858-reloadeds-own), "A bot's straight ways"). The campaign's characters keep the
-rules above: the game's grace before a fall is everyone's, and they still fall into such cracks.
+rules above: the game's grace before a fall is everyone's, and they still fall into such cracks and dips.
 
 **The test hook.** `BF_AI_STOP_LOG=1` (bf_play): each frame the stop undoes a steered
 character's move (a drop ahead, no floor under it, a liquid that burns ahead, a teleporter pad's plate ahead): who, where, the move
