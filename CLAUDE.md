@@ -44,8 +44,11 @@ them is tracked separately.
 - Game data is found at `../Brute Force/data` from `viewer/`. A worktree has no copy of it:
   set `BF_DATA_DIR="C:/Users/Kevin/projects/github/XBE Mod/Brute Force/data"`.
 - `cd viewer && cargo build --bins` must finish with **no errors and no warnings**.
-- A full build takes minutes; a rebuild after a change takes seconds (debug info is line
-  tables only, `viewer/Cargo.toml`). Agents that share a target dir queue on its lock.
+- A full build takes minutes, and so does a rebuild after a change to the game (3 to 8 with other work
+  going on: `bf_play` is one big crate, #927). Agents that share a target dir queue on its lock.
+- **Quick checks first** (the product owner, 2027-01-02): while the code still changes, `cargo check` and
+  a small sample of the tests, matches or sweeps; everything once on the final code. No check is dropped
+  for speed.
 - Builds go through sccache (machine-wide `~/.cargo/config.toml`, cache on `D:\sccache`), so a
   new worktree's build reuses the compiled dependencies. Leave it on.
 - **xemu runs at above-normal priority**, so builds and Reloaded's runs don't make the game stutter
